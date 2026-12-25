@@ -90,11 +90,11 @@ func (t pgFlushTx) addXP(ctx context.Context, rows []row) ([]stored, error) {
 		p := queries.AddXPParams{
 			GuildID: db.ID64(t.guild), MaxXp: MaxXP,
 			UserIds: make([]int64, len(part)), Xps: make([]int64, len(part)),
-			Msgs: make([]int64, len(part)),
+			Msgs: make([]int64, len(part)), Weeks: make([]time.Time, len(part)),
 		}
 		for i := range part {
 			p.UserIds[i], p.Xps[i] = db.ID64(part[i].user), int64(part[i].xp)
-			p.Msgs[i] = int64(part[i].msgs)
+			p.Msgs[i], p.Weeks[i] = int64(part[i].msgs), part[i].week.date()
 		}
 		got, err := queries.New().AddXP(ctx, t.q, p)
 		if err != nil {

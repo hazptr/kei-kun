@@ -18,7 +18,7 @@ type Rank struct {
 	Progress float64
 	Into     string
 	Total    string // "1,234,567 XP"
-	Messages string // "12,345 messages"
+	Week     string // "1,240 XP this week", "" for none
 	// Role is the member's reward role, "" for none, and RoleColor its colour (0xRRGGBB, 0 for
 	// none).
 	Role      string
@@ -225,7 +225,7 @@ func (b *brush) rankText(v *Rank, name string, accent color.RGBA, x, x1 float64)
 	w := b.put(v.Level, style{file: fontDisplay, size: 21}, left, x, 87, x1-x, accent)
 	b.put(v.Into, style{file: fontSemiBold, size: 13, tabular: true}, right, x1, 87, x1-x-w-8, white())
 	w = b.put(v.Total, small, left, x, 125, x1-x, muted())
-	b.put(v.Messages, small, right, x1, 125, x1-x-w-8, muted())
+	b.put(v.Week, small, right, x1, 125, x1-x-w-8, muted())
 }
 
 // fit draws a name at the largest of three sizes it fits in, cut at the smallest.

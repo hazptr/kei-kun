@@ -42,7 +42,7 @@ set to be public or posted with [*Post here*](#post-here).
 | `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
 | `/rank [member]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
-| `/leaderboard` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
+| `/leaderboard` | Lists the members by XP, in all or this week, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
 | `/xp set\|add\|remove <member> <amount> <reason>` | Changes a member's XP. | `levels.xp` | [levels.md](levels.md#xp) |
 | `/emoji add <emoji> [name]` | Adds up to 10 custom emoji, or one emoji link (Discord, 7TV, BTTV), to the server. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | `/emoji upload <file> <name>` | Adds an image file (≤ 256 KiB) as an emoji. | `emoji.add` | [emoji.md](emoji.md#adding) |

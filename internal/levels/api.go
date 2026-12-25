@@ -77,6 +77,7 @@ type MemberLevels struct {
 	// XP is all the member earned, the last seconds' included; Level what it reaches, Into the XP past
 	// that level and Need what the next one takes.
 	XP    int64 `json:"xp"`
+	Week  int64 `json:"week"` // earned this week, as XP
 	Level int   `json:"level"`
 	Into  int64 `json:"into"`
 	Need  int64 `json:"need"`

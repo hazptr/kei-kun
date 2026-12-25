@@ -155,22 +155,22 @@ func (e *rankEnv) slash(payload string, fail bool) answered {
 
 // TestRankGolden: a rank card's texts and description in en and en-XA, against testdata/rank.golden
 // (GOLDEN_UPDATE=1 rewrites it): ranked with a role, not ranked at level 0, at the cap, and with
-// imported XP, which shows no messages.
+// no XP this week, which isn't shown.
 func TestRankGolden(t *testing.T) {
 	t.Parallel()
 	views := []RankView{
 		{
 			Member: member1, Name: "Some *One*", Username: "someone", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
-			Rank: 2, Messages: 4321, Role: "Regular", RoleColor: 0x2ecc71,
+			Rank: 2, Week: 240, Role: "Regular", RoleColor: 0x2ecc71,
 		},
-		{Member: member2, Name: "# plain\nname", Username: "plain", Level: 0, XP: 40, Into: 40, Need: Need(0), Messages: 1},
+		{Member: member2, Name: "# plain\nname", Username: "plain", Level: 0, XP: 40, Into: 40, Need: Need(0), Week: 40},
 		{
 			Member: member3, Name: "top", Username: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel),
-			Need: Need(MaxLevel), Rank: 1, Messages: 1_000_000,
+			Need: Need(MaxLevel), Rank: 1, Week: 12_345,
 		},
 		{
-			Member: member4, Name: "moved", Username: "moved", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
-			Rank: 2, Messages: 1, Imported: true, Role: "Regular", RoleColor: 0x2ecc71,
+			Member: member4, Name: "idle", Username: "idle", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
+			Rank: 2, Role: "Regular", RoleColor: 0x2ecc71,
 		},
 	}
 	h := newHarness(t, enabled(), newClock().now, maxHeld)
@@ -235,7 +235,7 @@ func TestProgress(t *testing.T) {
 	}
 }
 
-// TestRankAnswers: the answers over the fake: unsaved XP added to the shown XP and messages (the
+// TestRankAnswers: the answers over the fake: unsaved XP added to the shown XP and this week's (the
 // rank stays the stored one), a member with only unsaved XP not ranked, the invoker by default,
 // a bot refused, a member with no XP, levels off; each ephemeral, pinging nobody.
 func TestRankAnswers(t *testing.T) {
@@ -243,7 +243,7 @@ func TestRankAnswers(t *testing.T) {
 	clk := newClock()
 	h := newHarness(t, enabled(), clk.now, maxHeld)
 	h.db.setXP(member1, 300)
-	h.db.msgs[member1] = 10
+	h.db.setWeek(member1, weekOf(clk.now()), 40)
 	h.db.setXP(member2, 500)
 	e := newRankEnv(t, h)
 
@@ -264,8 +264,8 @@ func TestRankAnswers(t *testing.T) {
 	if v := rankOf(t, mc).Total; v != fmt.Sprint(total)+" XP" {
 		t.Errorf("XP = %q, want stored plus unsaved %d", v, total)
 	}
-	if v := mc.rank.Messages; v != "11 messages" {
-		t.Errorf("messages = %q, want 11", v)
+	if v := mc.rank.Week; v != fmt.Sprintf("%d XP this week", 40+got.xp) {
+		t.Errorf("this week %q, want stored plus unsaved %d", v, 40+got.xp)
 	}
 	if v := mc.rank.Place; v != "#2" {
 		t.Errorf("rank = %q, want #2", v)
@@ -428,7 +428,7 @@ func TestRankViewKeepsMember(t *testing.T) {
 	nick, avatar := "nick", "abc"
 	mem := &discord.Member{Nick: &nick, Avatar: &avatar}
 	who := h.m.memberOf(discord.User{ID: member1, Username: "u"}, mem)
-	v := h.m.rankView(&who, storedRank{xp: 10})
+	v := h.m.rankView(&who, storedRank{xp: 10}, h.m.thisWeek())
 	if mem.User.ID != 0 || mem.GuildID != 0 {
 		t.Errorf("member changed: user %d, guild %d", mem.User.ID, mem.GuildID)
 	}
@@ -500,7 +500,7 @@ func TestRankPseudo(t *testing.T) {
 	for _, mc := range got {
 		texts := []string{mc.content, strings.ReplaceAll(mc.alt, "Some *One*", "")}
 		if r := mc.rank; r != nil {
-			texts = append(texts, r.Level, r.Into, r.Total, r.Messages, r.Place)
+			texts = append(texts, r.Level, r.Into, r.Total, r.Week, r.Place)
 		}
 		for _, text := range texts {
 			if text == "" {
@@ -560,7 +560,7 @@ func TestRankQuery(t *testing.T) {
 		{zero, true, 0, true},
 		{member5, false, 0, false},
 	} {
-		got, ok, err := r.rank(t.Context(), c.user)
+		got, ok, err := r.rank(t.Context(), c.user, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -571,8 +571,7 @@ func TestRankQuery(t *testing.T) {
 }
 
 // TestRankCommandPostgres: through the module over Postgres, a member who left is shown with their
-// XP, not ranked; a member with a stored row of 0 XP has none yet; one whose XP an import set shows
-// no messages, unlike one whose XP staff changed or another server imported.
+// XP, not ranked; a member with a stored row of 0 XP has none yet.
 func TestRankCommandPostgres(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -584,7 +583,7 @@ func TestRankCommandPostgres(t *testing.T) {
 	h := pgModule(t, pool, discordtest.GuildID, newClock())
 	e := newRankEnv(t, h)
 	mc := e.run(rankCall{by: member1, perms: permSend, target: member2})
-	if rankOf(t, mc).Place != "" || mc.rank.Total != "5,000 XP" || mc.rank.Messages != "90 messages" {
+	if rankOf(t, mc).Place != "" || mc.rank.Total != "5,000 XP" || mc.rank.Week != "" {
 		t.Errorf("left member: %+v, want 5,000 XP, not ranked", mc.rank)
 	}
 	if mc.rank.Name != "Some *One* 102" {
@@ -595,18 +594,6 @@ func TestRankCommandPostgres(t *testing.T) {
 	}
 	if mc := e.run(rankCall{by: member1, perms: permSend, target: member3, member: true}); mc.content != "No XP yet." {
 		t.Errorf("0 XP: %+v, want No XP yet.", mc)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO xp_changes (guild_id, user_id, via, old_xp, new_xp)
-		VALUES ($1, $3, 'import', 0, 5000), ($1, $3, 'command', 5000, 5000), ($1, $4, 'command', 0, 300), ($2, $4, 'import', 0, 300)`,
-		db.ID64(discordtest.GuildID), db.ID64(otherGuild), db.ID64(member2), db.ID64(member1)); err != nil {
-		t.Fatal(err)
-	}
-	imported := e.run(rankCall{by: member1, perms: permSend, target: member2})
-	if r := rankOf(t, imported); r.Messages != "" || r.Total != "5,000 XP" || strings.Contains(imported.alt, "message") {
-		t.Errorf("imported: %+v described as %q, want no messages", r, imported.alt)
-	}
-	if mc := e.run(rankCall{by: member1, perms: permSend}); rankOf(t, mc).Messages != "9 messages" || !strings.HasSuffix(mc.alt, ", 9 messages") {
-		t.Errorf("not imported: %+v described as %q, want 9 messages", mc.rank, mc.alt)
 	}
 }
 
@@ -635,7 +622,7 @@ func TestRankPlan(t *testing.T) {
 			name string
 			fn   func(testing.TB, db.DBTX, string, ...any) testdb.Plan
 		}{{"custom", testdb.Explain}, {"generic", testdb.ExplainGeneric}} {
-			p := explain.fn(t, tx, q, db.ID64(discordtest.GuildID), int64(1_000_000+rows/2))
+			p := explain.fn(t, tx, q, db.ID64(discordtest.GuildID), int64(1_000_000+rows/2), week(20_000).date())
 			found, imported := false, false
 			for _, n := range nodes(p.Root) {
 				if (n.Relation == "xp" || n.Relation == "xp_changes") && strings.HasSuffix(n.Type, "Seq Scan") {

@@ -46,6 +46,8 @@ type xpEdit struct {
 	request string
 	// base is the member's newest change the edit was made on; nil to take whichever there is.
 	base *int64
+	// week is the one it is made in, set by changeXP: what is taken is taken from its XP too.
+	week week
 }
 
 // xpEdited is what a change did.
@@ -135,6 +137,7 @@ func (m *Module) changeXP(ctx context.Context, e *xpEdit) (xpEdited, error) {
 	if err := m.flushHeld(wait); err != nil {
 		return xpEdited{}, fmt.Errorf("%w: %w", errXPUnsaved, err)
 	}
+	e.week = m.thisWeek()
 	got, err := m.applyXP(ctx, e)
 	asked := xpRequest{actor: e.actor, request: e.request}
 	if err != nil {
@@ -298,7 +301,7 @@ func (p pgChanges) made(ctx context.Context, tx db.DBTX, e *xpEdit) (xpEdited, e
 // write saves c, what e does, records it and, when the level changes, queues the role sync.
 func (p pgChanges) write(ctx context.Context, tx db.DBTX, e *xpEdit, c xpEdited) error {
 	q, g, user := queries.New(), db.ID64(p.guild), db.ID64(e.user)
-	if err := q.SetXP(ctx, tx, queries.SetXPParams{GuildID: g, UserID: user, Xp: c.new, InServer: e.inServer}); err != nil {
+	if err := q.SetXP(ctx, tx, queries.SetXPParams{GuildID: g, UserID: user, Xp: c.new, InServer: e.inServer, Week: e.week.date()}); err != nil {
 		return fmt.Errorf("write xp: %w", err)
 	}
 	if err := q.InsertChange(ctx, tx, queries.InsertChangeParams{

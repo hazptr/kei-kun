@@ -25,6 +25,7 @@ const shown = [
   "Event prize",
   "3 days ago",
   "1,500",
+  "240",
   "1,234",
   "R",
   "5",

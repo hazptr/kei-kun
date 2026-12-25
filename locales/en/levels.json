@@ -302,6 +302,18 @@
   "@lb.next": {
     "description": "/leaderboard answer: the button that shows the ten members ranked below this page."
   },
+  "lb.this_week": "This week",
+  "@lb.this_week": {
+    "description": "/leaderboard answer: the button that shows the members by the XP they got this week, in place of all their XP."
+  },
+  "lb.all_time": "All time",
+  "@lb.all_time": {
+    "description": "/leaderboard answer, on this week's leaderboard: the button that goes back to the members by all their XP."
+  },
+  "lb.week_empty": "No one has XP this week.",
+  "@lb.week_empty": {
+    "description": "/leaderboard answer after pressing This week, while no member in the server has got XP this week."
+  },
   "not_allowed": "Not allowed.",
   "@not_allowed": {
     "description": "Answer to a /leaderboard page button pressed by anyone but the member who ran the command."
@@ -647,11 +659,11 @@
       }
     }
   },
-  "card.messages": "{n, plural, one {# message} other {# messages}}",
-  "@card.messages": {
-    "description": "Level card image (/rank and /leaderboard answer with a picture): under the progress bar: how many messages of the member were counted.",
+  "card.week": "{xp, number} XP this week",
+  "@card.week": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): under the progress bar, small: the XP the member got since Monday. Keep it short.",
     "placeholders": {
-      "n": {
+      "xp": {
         "type": "int"
       }
     }
@@ -677,14 +689,14 @@
       }
     }
   },
-  "card.alt_messages": "{card}, {messages}",
-  "@card.alt_messages": {
-    "description": "Text description of the rank card image of a member whose messages are shown: card is the description without them, messages the card's text ('8 messages').",
+  "card.alt_week": "{card}, {week}",
+  "@card.alt_week": {
+    "description": "Text description of the rank card image of a member who got XP this week: card is the description without it, week the card's text ('1,240 XP this week').",
     "placeholders": {
       "card": {
         "type": "Msg"
       },
-      "messages": {
+      "week": {
         "type": "Msg"
       }
     }
@@ -704,6 +716,10 @@
   "lb.title": "Leaderboard",
   "@lb.title": {
     "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard."
+  },
+  "lb.week_title": "This week",
+  "@lb.week_title": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard of the XP members got this week."
   },
   "lb.level": "Level",
   "@lb.level": {
@@ -938,13 +954,13 @@
   "@privacy.seen": {
     "description": "Public privacy page, under who sees it."
   },
-  "privacy.xp.what": "Your XP, how many messages you sent, when you last got XP, and when you left",
+  "privacy.xp.what": "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left",
   "@privacy.xp.what": {
     "description": "Public privacy page, table of what is kept, column What."
   },
   "privacy.xp.why": "For levels and the leaderboard, and to give your level back when you return",
   "@privacy.xp.why": {
-    "description": "Public privacy page, table of what is kept, column Why: your XP, how many messages you sent, when you last got XP, and when you left."
+    "description": "Public privacy page, table of what is kept, column Why: your XP, in all and this week, how many messages you sent, when you last got XP, and when you left."
   },
   "privacy.changes.what": "Changes of your XP by staff: the amount, who did it, and why",
   "@privacy.changes.what": {

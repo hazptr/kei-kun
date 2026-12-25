@@ -6,7 +6,7 @@
 // leave handler and back by the join handler, and a job corrects the marks against the member
 // cache. The flush's level-ups are announced, and members get the reward roles of
 // the levels they reach through a durable outbox of role syncs run on an action queue.
-// /rank shows a member's level, XP and rank, /leaderboard the members by XP,
+// /rank shows a member's level, XP and rank, /leaderboard the members by XP, in all or this week's (week.go),
 // both as images (cards.go), and the dashboard's Levels section configures the reward roles
 // and the cards' look. Staff change a member's XP with /xp or on the member's page
 // (change.go).
@@ -319,6 +319,16 @@ func (m *Module) baseCtx() context.Context { return *m.base.Load() }
 // a step of the wall clock (NTP) neither freezes cooldowns nor holds entries past theirs. Under a
 // clock without monotonic readings (a test's manual clock, synctest) it is now.
 func (m *Module) mono() time.Time { return m.start.Add(m.now().Sub(m.start)) }
+
+// clocks is the steady clock (mono) and how far the wall clock is ahead of it, in milliseconds.
+func (m *Module) clocks() (steady, skew int64) {
+	now := m.now()
+	steady = m.start.Add(now.Sub(m.start)).UnixMilli()
+	return steady, now.UnixMilli() - steady
+}
+
+// thisWeek is the week it is now.
+func (m *Module) thisWeek() week { return weekOf(m.now()) }
 
 // Name implements core.Module.
 func (*Module) Name() string { return "levels" }

@@ -1055,6 +1055,7 @@ const messages = {
   "levels.rank": "Rank",
   "levels.place": "#{rank}",
   "levels.unranked": "Not ranked",
+  "levels.week": "This week",
   "levels.messages": "Messages",
   "levels.changes": "XP changes",
   "levels.changed": "{old} → {new}",

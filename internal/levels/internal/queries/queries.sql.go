@@ -11,13 +11,19 @@ import (
 )
 
 const addXP = `-- name: AddXP :many
-INSERT INTO xp AS x (guild_id, user_id, xp, messages)
+INSERT INTO xp AS x (guild_id, user_id, xp, messages, week_start, week_xp)
 SELECT $1::bigint, u.user_id, LEAST(($2::bigint[])[u.n], $3::bigint),
-       ($4::bigint[])[u.n]
-FROM unnest($5::bigint[]) WITH ORDINALITY AS u (user_id, n)
+       ($4::bigint[])[u.n],
+       CASE WHEN ($2::bigint[])[u.n] > 0 THEN ($5::date[])[u.n] END,
+       LEAST(($2::bigint[])[u.n], $3::bigint)
+FROM unnest($6::bigint[]) WITH ORDINALITY AS u (user_id, n)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET xp       = LEAST(x.xp + EXCLUDED.xp, $3::bigint),
-    messages = x.messages + EXCLUDED.messages
+SET xp         = LEAST(x.xp + EXCLUDED.xp, $3::bigint),
+    messages   = x.messages + EXCLUDED.messages,
+    week_xp    = CASE WHEN EXCLUDED.week_start IS NULL OR EXCLUDED.week_start < x.week_start THEN x.week_xp
+                      WHEN EXCLUDED.week_start = x.week_start THEN LEAST(x.week_xp + EXCLUDED.week_xp, $3::bigint)
+                      ELSE EXCLUDED.week_xp END,
+    week_start = GREATEST(x.week_start, EXCLUDED.week_start) -- the one there is when the other is NULL
 RETURNING x.user_id, x.xp
 `
 
@@ -26,6 +32,7 @@ type AddXPParams struct {
 	Xps     []int64
 	MaxXp   int64
 	Msgs    []int64
+	Weeks   []time.Time
 	UserIds []int64
 }
 
@@ -35,13 +42,16 @@ type AddXPRow struct {
 }
 
 // One batch's rows, sorted by user_id: each member's XP, capped at max_xp, and messages added
-// to their row. Returns each member's new XP, from which the flush finds the level-ups.
+// to their row. XP in the row's week adds to that week's, XP of a newer one starts it over, and XP of
+// an older one (a batch that waited) leaves the week alone, as does a row without XP. Returns each
+// member's new XP, from which the flush finds the level-ups.
 func (q *Queries) AddXP(ctx context.Context, db DBTX, arg AddXPParams) ([]AddXPRow, error) {
 	rows, err := db.Query(ctx, addXP,
 		arg.GuildID,
 		arg.Xps,
 		arg.MaxXp,
 		arg.Msgs,
+		arg.Weeks,
 		arg.UserIds,
 	)
 	if err != nil {
@@ -1038,6 +1048,7 @@ func (q *Queries) MemberChanges(ctx context.Context, db DBTX, arg MemberChangesP
 
 const memberRank = `-- name: MemberRank :one
 SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       (CASE WHEN x.week_start = $3::date THEN x.week_xp ELSE 0 END)::bigint AS week_xp,
        EXISTS (SELECT 1 FROM xp_changes c
                WHERE c.guild_id = $1 AND c.user_id = $2 AND c.via = 'import')::boolean AS imported,
        (CASE WHEN x.left_at IS NULL AND x.xp > 0
@@ -1051,12 +1062,14 @@ WHERE x.guild_id = $1 AND x.user_id = $2
 type MemberRankParams struct {
 	GuildID int64
 	UserID  int64
+	Week    time.Time
 }
 
 type MemberRankRow struct {
 	Xp       int64
 	Messages int64
 	InServer bool
+	WeekXp   int64
 	Imported bool
 	Rank     int64
 }
@@ -1064,14 +1077,16 @@ type MemberRankRow struct {
 // `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
 // one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
 // or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
-// imported is whether an import set their XP, read through xp_changes_member_idx.
+// imported is whether an import set their XP, read through xp_changes_member_idx; week_xp their XP of
+// the week given.
 func (q *Queries) MemberRank(ctx context.Context, db DBTX, arg MemberRankParams) (MemberRankRow, error) {
-	row := db.QueryRow(ctx, memberRank, arg.GuildID, arg.UserID)
+	row := db.QueryRow(ctx, memberRank, arg.GuildID, arg.UserID, arg.Week)
 	var i MemberRankRow
 	err := row.Scan(
 		&i.Xp,
 		&i.Messages,
 		&i.InServer,
+		&i.WeekXp,
 		&i.Imported,
 		&i.Rank,
 	)
@@ -1400,9 +1415,12 @@ func (q *Queries) SaveCustomCardLook(ctx context.Context, db DBTX, arg SaveCusto
 }
 
 const setXP = `-- name: SetXP :exec
-INSERT INTO xp (guild_id, user_id, xp, left_at)
+INSERT INTO xp AS x (guild_id, user_id, xp, left_at)
 VALUES ($1, $2, $3, CASE WHEN $4::boolean THEN NULL ELSE now() END)
-ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET xp      = EXCLUDED.xp,
+    week_xp = CASE WHEN x.week_start = $5::date AND EXCLUDED.xp < x.xp THEN GREATEST(x.week_xp - (x.xp - EXCLUDED.xp), 0)
+                   ELSE x.week_xp END
 `
 
 type SetXPParams struct {
@@ -1410,16 +1428,19 @@ type SetXPParams struct {
 	UserID   int64
 	Xp       int64
 	InServer bool
+	Week     time.Time
 }
 
 // The member's XP set, their messages, last award and left_at kept; a new row reads as left when the
-// member isn't in the server.
+// member isn't in the server. What it takes is taken from the XP of week too, down to 0; what it gives
+// isn't earned this week.
 func (q *Queries) SetXP(ctx context.Context, db DBTX, arg SetXPParams) error {
 	_, err := db.Exec(ctx, setXP,
 		arg.GuildID,
 		arg.UserID,
 		arg.Xp,
 		arg.InServer,
+		arg.Week,
 	)
 	return err
 }
@@ -1511,6 +1532,236 @@ func (q *Queries) TryImportLock(ctx context.Context, db DBTX, guildID int64) (bo
 	return locked, err
 }
 
+const weekAfter = `-- name: WeekAfter :many
+SELECT p.user_id, p.week_xp, p.xp FROM (
+  (SELECT t.user_id, t.week_xp, t.xp FROM xp t
+   WHERE t.guild_id = $1 AND t.week_start = $2::date AND t.left_at IS NULL AND t.week_xp > 0
+     AND t.week_xp = $3 AND t.user_id > $4
+   ORDER BY t.week_xp DESC, t.user_id LIMIT $5)
+  UNION ALL
+  (SELECT b.user_id, b.week_xp, b.xp FROM xp b
+   WHERE b.guild_id = $1 AND b.week_start = $2::date AND b.left_at IS NULL AND b.week_xp > 0
+     AND b.week_xp < $3
+   ORDER BY b.week_xp DESC, b.user_id LIMIT $5)
+) p
+ORDER BY p.week_xp DESC, p.user_id
+LIMIT $5
+`
+
+type WeekAfterParams struct {
+	GuildID int64
+	Week    time.Time
+	WeekXp  int64
+	UserID  int64
+	N       int32
+}
+
+type WeekAfterRow struct {
+	UserID int64
+	WeekXp int64
+	Xp     int64
+}
+
+// The n rows after (week_xp, user_id), in order.
+func (q *Queries) WeekAfter(ctx context.Context, db DBTX, arg WeekAfterParams) ([]WeekAfterRow, error) {
+	rows, err := db.Query(ctx, weekAfter,
+		arg.GuildID,
+		arg.Week,
+		arg.WeekXp,
+		arg.UserID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeekAfterRow
+	for rows.Next() {
+		var i WeekAfterRow
+		if err := rows.Scan(&i.UserID, &i.WeekXp, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const weekBefore = `-- name: WeekBefore :many
+SELECT p.user_id, p.week_xp, p.xp FROM (
+  (SELECT t.user_id, t.week_xp, t.xp FROM xp t
+   WHERE t.guild_id = $1 AND t.week_start = $2::date AND t.left_at IS NULL AND t.week_xp > 0
+     AND t.week_xp = $3 AND t.user_id < $4
+   ORDER BY t.week_xp, t.user_id DESC LIMIT $5)
+  UNION ALL
+  (SELECT a.user_id, a.week_xp, a.xp FROM xp a
+   WHERE a.guild_id = $1 AND a.week_start = $2::date AND a.left_at IS NULL AND a.week_xp > 0
+     AND a.week_xp > $3
+   ORDER BY a.week_xp, a.user_id DESC LIMIT $5)
+) p
+ORDER BY p.week_xp, p.user_id DESC
+LIMIT $5
+`
+
+type WeekBeforeParams struct {
+	GuildID int64
+	Week    time.Time
+	WeekXp  int64
+	UserID  int64
+	N       int32
+}
+
+type WeekBeforeRow struct {
+	UserID int64
+	WeekXp int64
+	Xp     int64
+}
+
+// The n rows before (week_xp, user_id), nearest first.
+func (q *Queries) WeekBefore(ctx context.Context, db DBTX, arg WeekBeforeParams) ([]WeekBeforeRow, error) {
+	rows, err := db.Query(ctx, weekBefore,
+		arg.GuildID,
+		arg.Week,
+		arg.WeekXp,
+		arg.UserID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeekBeforeRow
+	for rows.Next() {
+		var i WeekBeforeRow
+		if err := rows.Scan(&i.UserID, &i.WeekXp, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const weekBottom = `-- name: WeekBottom :many
+SELECT user_id, week_xp, xp FROM xp
+WHERE guild_id = $1 AND week_start = $2::date AND left_at IS NULL AND week_xp > 0
+ORDER BY week_xp, user_id DESC
+LIMIT $3
+`
+
+type WeekBottomParams struct {
+	GuildID int64
+	Week    time.Time
+	N       int32
+}
+
+type WeekBottomRow struct {
+	UserID int64
+	WeekXp int64
+	Xp     int64
+}
+
+// The last n rows, last first.
+func (q *Queries) WeekBottom(ctx context.Context, db DBTX, arg WeekBottomParams) ([]WeekBottomRow, error) {
+	rows, err := db.Query(ctx, weekBottom, arg.GuildID, arg.Week, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeekBottomRow
+	for rows.Next() {
+		var i WeekBottomRow
+		if err := rows.Scan(&i.UserID, &i.WeekXp, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const weekPosition = `-- name: WeekPosition :one
+SELECT (SELECT count(*) FROM xp a
+        WHERE a.guild_id = $1 AND a.week_start = $2::date AND a.left_at IS NULL AND a.week_xp > 0
+          AND a.week_xp > $3::bigint)::bigint AS above,
+       (SELECT count(*) FROM xp t
+        WHERE t.guild_id = $1 AND t.week_start = $2::date AND t.left_at IS NULL AND t.week_xp > 0
+          AND t.week_xp = $3::bigint AND t.user_id < $4::bigint)::bigint AS tied_before
+`
+
+type WeekPositionParams struct {
+	GuildID int64
+	Week    time.Time
+	WeekXp  int64
+	UserID  int64
+}
+
+type WeekPositionRow struct {
+	Above      int64
+	TiedBefore int64
+}
+
+// Where (week_xp, user_id) stands: the members with more XP in week, and those with equal and a lower ID.
+func (q *Queries) WeekPosition(ctx context.Context, db DBTX, arg WeekPositionParams) (WeekPositionRow, error) {
+	row := db.QueryRow(ctx, weekPosition,
+		arg.GuildID,
+		arg.Week,
+		arg.WeekXp,
+		arg.UserID,
+	)
+	var i WeekPositionRow
+	err := row.Scan(&i.Above, &i.TiedBefore)
+	return i, err
+}
+
+const weekTop = `-- name: WeekTop :many
+SELECT user_id, week_xp, xp FROM xp
+WHERE guild_id = $1 AND week_start = $2::date AND left_at IS NULL AND week_xp > 0
+ORDER BY week_xp DESC, user_id
+LIMIT $3
+`
+
+type WeekTopParams struct {
+	GuildID int64
+	Week    time.Time
+	N       int32
+}
+
+type WeekTopRow struct {
+	UserID int64
+	WeekXp int64
+	Xp     int64
+}
+
+// The weekly leaderboard's first n rows: the members in the server with XP in week, in the order
+// (week_xp DESC, user_id), read through xp_week_idx. Its statements are the leaderboard's, with the
+// week in front; xp is all the member's, for their level.
+func (q *Queries) WeekTop(ctx context.Context, db DBTX, arg WeekTopParams) ([]WeekTopRow, error) {
+	rows, err := db.Query(ctx, weekTop, arg.GuildID, arg.Week, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeekTopRow
+	for rows.Next() {
+		var i WeekTopRow
+		if err := rows.Scan(&i.UserID, &i.WeekXp, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const writeImportedXP = `-- name: WriteImportedXP :execrows
 INSERT INTO xp AS x (guild_id, user_id, xp)
 SELECT $1::bigint, u.user_id, ($2::bigint[])[u.n]
@@ -1526,7 +1777,7 @@ type WriteImportedXPParams struct {
 }
 
 // The import's rows, sorted by user_id: each member's XP set, a new row in the server with no
-// messages (reconcile corrects left_at); messages and left_at of a held row untouched.
+// messages (reconcile corrects left_at); messages, week and left_at of a held row untouched.
 func (q *Queries) WriteImportedXP(ctx context.Context, db DBTX, arg WriteImportedXPParams) (int64, error) {
 	result, err := db.Exec(ctx, writeImportedXP, arg.GuildID, arg.Xps, arg.UserIds)
 	if err != nil {

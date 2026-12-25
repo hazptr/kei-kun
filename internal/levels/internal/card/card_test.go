@@ -176,7 +176,7 @@ func TestContrast(t *testing.T) {
 }
 
 func sample() *Rank {
-	return &Rank{Person: Person{Name: "Marlowe"}, Place: "#1", Medal: 1, Level: "Level 1", Progress: 0.5, Into: "1 / 2 XP", Total: "1 XP", Messages: "1 message"}
+	return &Rank{Person: Person{Name: "Marlowe"}, Place: "#1", Medal: 1, Level: "Level 1", Progress: 0.5, Into: "1 / 2 XP", Total: "1 XP", Week: "1 XP this week"}
 }
 
 // TestConcurrent: Concurrent cards are drawn at once and no more; one waiting gives up with its

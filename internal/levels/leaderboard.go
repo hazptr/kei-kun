@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -24,8 +26,12 @@ const (
 	// cmdLeaderboard is /leaderboard's name and interaction path.
 	cmdLeaderboard = "leaderboard"
 	// lbPath is the page buttons' path under the module's "/levels": the custom ID is
-	// "/levels/lb/<n|p>/<invoker>/<xp>/<user>/<rank>/<ordinal>", base 36 (lbID).
-	lbPath = "/lb"
+	// "/levels/lb/<n|p>/<invoker>/<xp>/<user>/<rank>/<ordinal>", base 36 (lbID); the weekly
+	// leaderboard's is "/levels/week/<week>/<n|p>/…".
+	lbPath, weekPath = "/lb", "/week"
+	// weekOpenPath and lbOpenPath are the paths of the buttons that lead from one leaderboard to the
+	// other's first page: "/levels/this-week/<invoker>" (openID).
+	weekOpenPath, lbOpenPath = "/this-week", "/all-time"
 	// lbPageSize is a page's rows (ADR 0015 §9).
 	lbPageSize = 10
 	// lbMemberPath is the path of the menu of a page's members.
@@ -36,9 +42,11 @@ const (
 	lbNext, lbPrev = "n", "p"
 )
 
-// LeaderboardView is one page of the leaderboard: its rows in order and the page buttons' custom
+// LeaderboardView is one page of a leaderboard: its rows in order and the page buttons' custom
 // IDs, each with whether there is a page that way.
 type LeaderboardView struct {
+	// Week: this week's leaderboard, not the one of all time.
+	Week bool
 	// Invoker ran the command; their row is marked.
 	Invoker          snowflake.ID
 	Rows             []LeaderboardRow
@@ -53,12 +61,13 @@ type LeaderboardRow struct {
 	// Name, Username and Avatar are as in RankView.
 	Name, Username, Avatar string
 	Level                  int
-	XP                     int64 // stored
+	XP                     int64 // stored; this week's on the weekly leaderboard
+	Total                  int64 // all their XP, stored: what Level goes by
 }
 
 // boardComponents are the controls under a page: a menu of its members, each entry opening that
 // member's rank card for whoever picks it (the image can't be tapped), then the Previous and Next
-// buttons.
+// buttons and the one to the other leaderboard.
 func boardComponents(p *i18n.Printer, v *LeaderboardView) []discord.LayoutComponent {
 	options := make([]discord.StringSelectMenuOption, len(v.Rows))
 	for i := range v.Rows {
@@ -71,19 +80,29 @@ func boardComponents(p *i18n.Printer, v *LeaderboardView) []discord.LayoutCompon
 		discord.NewActionRow(
 			discord.NewSecondaryButton(p.Text(msgLbPrevious()), v.PrevID).WithDisabled(!v.HasPrev),
 			discord.NewSecondaryButton(p.Text(msgLbNext()), v.NextID).WithDisabled(!v.HasNext),
+			openButton(p, !v.Week, v.Invoker),
 		),
 	}
 }
 
-// lbRow is a leaderboard row as stored.
-type lbRow struct {
-	user snowflake.ID
-	xp   int64
+// openButton opens this week's leaderboard, or the one of all time, for invoker.
+func openButton(p *i18n.Printer, week bool, invoker snowflake.ID) discord.ButtonComponent {
+	path, label := lbOpenPath, msgLbAllTime()
+	if week {
+		path, label = weekOpenPath, msgLbThisWeek()
+	}
+	return discord.NewSecondaryButton(p.Text(label), "/levels"+path+"/"+strconv.FormatUint(uint64(invoker), 36))
 }
 
-// lbReader reads the leaderboard: the members in the server with XP, in the order (xp DESC,
+// lbRow is a leaderboard row as stored: xp is what it is ranked by, total all the member's XP.
+type lbRow struct {
+	user      snowflake.ID
+	xp, total int64
+}
+
+// pageReader reads a leaderboard's pages: the members in the server with XP, in the order (xp DESC,
 // user), inside one read.
-type lbReader interface {
+type pageReader interface {
 	// top is the first n rows.
 	top(ctx context.Context, n int) ([]lbRow, error)
 	// after is the n rows after (xp, user), in order.
@@ -94,6 +113,11 @@ type lbReader interface {
 	bottom(ctx context.Context, n int) ([]lbRow, error)
 	// position is the rows with more XP than xp, and those with xp and a lower ID than user.
 	position(ctx context.Context, xp int64, user snowflake.ID) (above, tiedBefore int64, err error)
+}
+
+// lbReader reads the leaderboard of all time, for the dashboard's too.
+type lbReader interface {
+	pageReader
 	// of is the first n rows after (xp, user) of the members ids, in order, each at its place among
 	// all.
 	of(ctx context.Context, ids []snowflake.ID, xp int64, user snowflake.ID, n int) ([]lbEntry, error)
@@ -101,9 +125,10 @@ type lbReader interface {
 	messages(ctx context.Context, ids []snowflake.ID) (map[snowflake.ID]int64, error)
 }
 
-// leaderboardDB runs fn in one read of the leaderboard.
+// leaderboardDB runs fn in one read of a leaderboard: of all time, or of week w.
 type leaderboardDB interface {
 	readBoard(ctx context.Context, fn func(r lbReader) error) error
+	readWeek(ctx context.Context, w week, fn func(r pageReader) error) error
 }
 
 // pgBoard is leaderboardDB over the pool, for guild: one db.Read.
@@ -141,7 +166,7 @@ func boardRows[R ~struct {
 			UserID int64
 			Xp     int64
 		}(r)
-		out[i] = lbRow{user: snowflake.ID(s.UserID), xp: s.Xp} //nolint:gosec // a snowflake stored as bigint
+		out[i] = lbRow{user: snowflake.ID(s.UserID), xp: s.Xp, total: s.Xp} //nolint:gosec // a snowflake stored as bigint
 	}
 	return out, nil
 }
@@ -189,7 +214,7 @@ func (t pgBoardTx) of(ctx context.Context, ids []snowflake.ID, xp int64, user sn
 	}
 	out := make([]lbEntry, len(rows))
 	for i, r := range rows {
-		out[i] = lbEntry{lbRow: lbRow{user: db.FromDB(r.UserID), xp: r.Xp}, rank: r.Rank, ordinal: r.Ordinal}
+		out[i] = lbEntry{lbRow: lbRow{user: db.FromDB(r.UserID), xp: r.Xp, total: r.Xp}, rank: r.Rank, ordinal: r.Ordinal}
 	}
 	return out, nil
 }
@@ -211,6 +236,7 @@ func (t pgBoardTx) messages(ctx context.Context, ids []snowflake.ID) (map[snowfl
 // lbCursor is a page button's position (ADR 0015 §9): Next carries the page's last row, Previous
 // its first, each with its rank and ordinal (its place counting ties apart, from 1).
 type lbCursor struct {
+	week          week // the weekly leaderboard's week, 0 on the one of all time
 	next          bool
 	invoker       snowflake.ID
 	xp            int64
@@ -234,7 +260,7 @@ type lbPage struct {
 // placing the rows from its rank and ordinal without counting; Previous reads the ten before its
 // row and places the first by two counts. Previous with fewer than ten rows before it shows the
 // first page; Next with none after it (rows left or lost XP since) shows the last.
-func readPage(ctx context.Context, r lbReader, c *lbCursor) (lbPage, error) {
+func readPage(ctx context.Context, r pageReader, c *lbCursor) (lbPage, error) {
 	switch {
 	case c == nil:
 		return firstPage(ctx, r)
@@ -263,7 +289,7 @@ func readPage(ctx context.Context, r lbReader, c *lbCursor) (lbPage, error) {
 func (c *lbCursor) lbRow() lbRow { return lbRow{user: c.user, xp: c.xp} }
 
 // firstPage reads the top page.
-func firstPage(ctx context.Context, r lbReader) (lbPage, error) {
+func firstPage(ctx context.Context, r pageReader) (lbPage, error) {
 	rows, err := r.top(ctx, lbPageSize+1)
 	if err != nil {
 		return lbPage{}, err
@@ -272,7 +298,7 @@ func firstPage(ctx context.Context, r lbReader) (lbPage, error) {
 }
 
 // lastPage reads the bottom page; empty when no member has XP.
-func lastPage(ctx context.Context, r lbReader) (lbPage, error) {
+func lastPage(ctx context.Context, r pageReader) (lbPage, error) {
 	rows, err := r.bottom(ctx, lbPageSize)
 	if err != nil || len(rows) == 0 {
 		return lbPage{}, err
@@ -282,7 +308,7 @@ func lastPage(ctx context.Context, r lbReader) (lbPage, error) {
 }
 
 // placeFrom places rows (in order, at least one) from the first's counted position.
-func placeFrom(ctx context.Context, r lbReader, rows []lbRow, more bool) (lbPage, error) {
+func placeFrom(ctx context.Context, r pageReader, rows []lbRow, more bool) (lbPage, error) {
 	above, tied, err := r.position(ctx, rows[0].xp, rows[0].user)
 	if err != nil {
 		return lbPage{}, err
@@ -305,17 +331,21 @@ func placeRows(rows []lbRow, prev lbEntry) []lbEntry {
 	return out
 }
 
-// lbID is the custom ID of a page button: dir, the invoker and the position of e, base 36. At the
-// largest values (two snowflakes of 2^64 − 1, MaxXP, ranks of 2^63 − 1) it is 75 characters,
-// inside Discord's 100.
-func lbID(dir string, invoker snowflake.ID, e lbEntry) string {
+// lbID is the custom ID of a page button: the week w (none when 0), dir, the invoker and the position
+// of e, base 36. At the largest values (a week of 2^31 − 1, two snowflakes of 2^64 − 1, MaxXP, ranks of
+// 2^63 − 1) it is 84 characters, inside Discord's 100.
+func lbID(w week, dir string, invoker snowflake.ID, e lbEntry) string {
 	b36 := func(v uint64) string { return strconv.FormatUint(v, 36) }
-	return "/levels" + lbPath + "/" + dir + "/" + b36(uint64(invoker)) + "/" + b36(uint64(e.xp)) + "/" + //nolint:gosec // xp ≥ 0
+	path := lbPath
+	if w != 0 {
+		path = weekPath + "/" + b36(uint64(w)) //nolint:gosec // days since 1970
+	}
+	return "/levels" + path + "/" + dir + "/" + b36(uint64(invoker)) + "/" + b36(uint64(e.xp)) + "/" + //nolint:gosec // xp ≥ 0
 		b36(uint64(e.user)) + "/" + b36(uint64(e.rank)) + "/" + b36(uint64(e.ordinal)) //nolint:gosec // ranks ≥ 1
 }
 
 // parseCursor reads a page button's custom ID variables: the direction, two non-zero
-// snowflakes, XP in 1..MaxXP and a rank and ordinal from 1, rank ≤ ordinal.
+// snowflakes, XP in 1..MaxXP and a rank and ordinal from 1, rank ≤ ordinal; and the week, if any.
 func parseCursor(vars map[string]string) (lbCursor, error) {
 	var c lbCursor
 	switch vars["dir"] {
@@ -347,6 +377,13 @@ func parseCursor(vars map[string]string) (lbCursor, error) {
 	}
 	c.invoker, c.xp, c.user = snowflake.ID(vals[0]), int64(vals[1]), snowflake.ID(vals[2]) //nolint:gosec // xp ≤ MaxXP
 	c.rank, c.ordinal = int64(vals[3]), int64(vals[4])                                     //nolint:gosec // < 2^63
+	if _, weekly := vars["week"]; weekly {
+		v, err := num("week", 1, math.MaxInt32)
+		if err != nil {
+			return c, err
+		}
+		c.week = week(v) //nolint:gosec // ≤ MaxInt32
+	}
 	if c.rank > c.ordinal {
 		return c, fmt.Errorf("rank %d past ordinal %d", c.rank, c.ordinal)
 	}
@@ -356,17 +393,29 @@ func parseCursor(vars map[string]string) (lbCursor, error) {
 // errBoardEmpty is a page read with no member on the leaderboard.
 var errBoardEmpty = errors.New("leaderboard empty")
 
-// boardView reads the page c leads to (nil: the first) in one read and builds its view, its
-// buttons carrying invoker; errBoardEmpty when no member has XP.
-func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, c *lbCursor) (LeaderboardView, error) {
+// boardView reads the page c leads to (nil: the first) of the leaderboard, this week's if weekly, in
+// one read and builds its view, its buttons carrying invoker; errBoardEmpty when no member has XP.
+// A page of a week that is over leads to the first of this one.
+func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, weekly bool, c *lbCursor) (LeaderboardView, error) {
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
 	var page lbPage
-	err := m.board.readBoard(ctx, func(r lbReader) error {
+	read := func(r pageReader) error {
 		var err error
 		page, err = readPage(ctx, r, c)
 		return err
-	})
+	}
+	var w week
+	var err error
+	if weekly {
+		w = m.thisWeek()
+		if c != nil && c.week != w {
+			c = nil
+		}
+		err = m.board.readWeek(ctx, w, read)
+	} else {
+		err = m.board.readBoard(ctx, func(r lbReader) error { return read(r) })
+	}
 	if err != nil {
 		return LeaderboardView{}, err
 	}
@@ -375,13 +424,13 @@ func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, c *lbCurso
 	}
 	first, last := page.rows[0], page.rows[len(page.rows)-1]
 	v := LeaderboardView{
-		Invoker: invoker,
-		Rows:    make([]LeaderboardRow, len(page.rows)),
-		PrevID:  lbID(lbPrev, invoker, first), NextID: lbID(lbNext, invoker, last),
+		Week: weekly, Invoker: invoker,
+		Rows:   make([]LeaderboardRow, len(page.rows)),
+		PrevID: lbID(w, lbPrev, invoker, first), NextID: lbID(w, lbNext, invoker, last),
 		HasPrev: first.ordinal > 1, HasNext: page.more,
 	}
 	for i, e := range page.rows {
-		v.Rows[i] = LeaderboardRow{Rank: int(e.rank), Member: e.user, Level: Level(e.xp), XP: e.xp}
+		v.Rows[i] = LeaderboardRow{Rank: int(e.rank), Member: e.user, Level: Level(e.total), XP: e.xp, Total: e.total}
 	}
 	return v, nil
 }
@@ -399,22 +448,32 @@ func (m *Module) leaderboardCommand() core.Command {
 	}
 }
 
-// lbPattern is the page buttons' pattern under the module's mount.
-const lbPattern = lbPath + "/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
+// The buttons' patterns under the module's mount.
+const (
+	lbPattern       = lbPath + "/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
+	weekPattern     = weekPath + "/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
+	lbOpenPattern   = lbOpenPath + "/{invoker}"
+	weekOpenPattern = weekOpenPath + "/{invoker}"
+)
 
-// Components implements core.Interactive: the leaderboard's page buttons (lbID), its menu of
-// members, and the cards' Post here.
+// Components implements core.Interactive: the leaderboards' page buttons (lbID), those from one to the
+// other, the menu of members, and the cards' Post here.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent(lbPattern, m.leaderboardPage)
+	r.ButtonComponent(weekPattern, m.leaderboardPage)
+	r.ButtonComponent(lbOpenPattern, m.leaderboardOpen(false))
+	r.ButtonComponent(weekOpenPattern, m.leaderboardOpen(true))
 	r.SelectMenuComponent(lbMemberPath, m.leaderboardMember)
 	m.postHere.Mount(r)
 }
 
-// ComponentCaps implements core.Interactive: the page buttons are public at the gate, their handler
+// ComponentCaps implements core.Interactive: the leaderboards' buttons are public at the gate, their handler
 // answering only the member who ran the command, as Post here does; the menu answers anyone,
 // ephemerally.
 func (m *Module) ComponentCaps() map[string]core.CapID {
-	caps := map[string]core.CapID{lbPattern: core.Public, lbMemberPath: core.Public}
+	caps := map[string]core.CapID{
+		lbPattern: core.Public, weekPattern: core.Public, lbOpenPattern: core.Public, weekOpenPattern: core.Public, lbMemberPath: core.Public,
+	}
 	m.postHere.Caps(caps)
 	return caps
 }
@@ -422,7 +481,7 @@ func (m *Module) ComponentCaps() map[string]core.CapID {
 // slashLeaderboard answers /leaderboard (ADR 0015 §9) with the first page: one read, then the
 // image, deferred. Private or public as leaderboard_answers says (answerCard).
 func (m *Module) slashLeaderboard(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	v, err := m.boardView(e.Ctx, e.User().ID, nil)
+	v, err := m.boardView(e.Ctx, e.User().ID, false, nil)
 	if errors.Is(err, errBoardEmpty) {
 		p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 		return answer(e, ephemeralText(p.Text(msgLbEmpty())), "answer /leaderboard")
@@ -464,20 +523,38 @@ func (m *Module) nameRows(ctx context.Context, rows []LeaderboardRow) {
 	}
 }
 
-// leaderboardPage turns a leaderboard message to the page its button leads to (ADR 0015 §9). It
-// needs nothing kept in memory, so a message's buttons work across restarts. Only the member who
-// ran the command may press (anyone else: Not allowed., ephemeral); then one read, and the page's
-// image in place of the last, in the server's locale for a public page and the member's for an
-// ephemeral one, which keeps its Post here. A posted page keeps the line naming who asked. A cursor gone stale finds the nearest page: past the end the last, above the top
-// the first; with no member left on the leaderboard the message says so and loses its image and
-// controls.
+// leaderboardPage turns a leaderboard message to the page its button leads to (ADR 0015 §9). A cursor
+// gone stale finds the nearest page: past the end the last, above the top the first.
 func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	c, err := parseCursor(e.Vars)
 	if err != nil {
 		return fmt.Errorf("/leaderboard page: %w", err)
 	}
+	return m.turnBoard(e, c.invoker, c.week != 0, &c)
+}
+
+// leaderboardOpen turns a leaderboard message to the first page of this week's leaderboard, or of the
+// one of all time.
+func (m *Module) leaderboardOpen(weekly bool) handler.ButtonComponentHandler {
+	return func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+		id, err := strconv.ParseUint(e.Vars["invoker"], 36, 64)
+		if err != nil || id == 0 {
+			return fmt.Errorf("/leaderboard: invoker %q", e.Vars["invoker"])
+		}
+		return m.turnBoard(e, snowflake.ID(id), weekly, nil)
+	}
+}
+
+// turnBoard turns e's message to the page c leads to (nil: the first) of the leaderboard, this week's if
+// weekly. It needs nothing kept in memory, so a message's buttons work across restarts. Only the member
+// who ran the command may press (anyone else: Not allowed., ephemeral); then one read, and the page's
+// image in place of the last, in the server's locale for a public page and the member's for an
+// ephemeral one, which keeps its Post here. A posted page keeps the line naming who asked. With no
+// member on the leaderboard the message says so and loses its image and controls; in a week without XP
+// the way to the leaderboard of all time stays.
+func (m *Module) turnBoard(e *handler.ComponentEvent, invoker snowflake.ID, weekly bool, c *lbCursor) error {
 	p := m.locales.ForInteraction(e.ComponentInteraction)
-	if e.User().ID != c.invoker {
+	if e.User().ID != invoker {
 		return answerComponent(e, ephemeralText(p.Text(msgNotAllowed())), "refuse /leaderboard page")
 	}
 	private := e.Message.Flags.Has(discord.MessageFlagEphemeral)
@@ -487,11 +564,11 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 	if err := e.DeferUpdateMessage(); err != nil {
 		return fmt.Errorf("defer /leaderboard page: %w", err)
 	}
-	if err := m.editCard(e.Ctx, e.UpdateInteractionResponse, e.Message.Content, func(ctx context.Context) (discord.MessageUpdate, error) {
-		v, err := m.boardView(ctx, c.invoker, &c)
+	line := askedLine(&e.Message)
+	if err := m.editCard(e.Ctx, e.UpdateInteractionResponse, line, func(ctx context.Context) (discord.MessageUpdate, error) {
+		v, err := m.boardView(ctx, invoker, weekly, c)
 		if errors.Is(err, errBoardEmpty) {
-			empty := p.Text(msgLbEmpty())
-			return discord.MessageUpdate{Content: &empty, Components: &[]discord.LayoutComponent{}}, nil
+			return emptyBoard(p, invoker, weekly, line), nil
 		}
 		if err != nil {
 			return discord.MessageUpdate{}, err
@@ -505,6 +582,28 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 		return fmt.Errorf("answer /leaderboard page: %w", err)
 	}
 	return nil
+}
+
+// emptyBoard is the message of a leaderboard without members, line naming who asked for it.
+func emptyBoard(p *i18n.Printer, invoker snowflake.ID, weekly bool, line string) discord.MessageUpdate {
+	text, comps := p.Text(msgLbEmpty()), []discord.LayoutComponent{}
+	if weekly {
+		text = p.Text(msgLbWeekEmpty())
+		if line != "" {
+			text = line + "\n" + text
+		}
+		comps = append(comps, discord.NewActionRow(openButton(p, false, invoker)))
+	}
+	return discord.MessageUpdate{Content: &text, Components: &comps}
+}
+
+// askedLine is the text above a leaderboard's image: who asked, on a posted one. A message without an
+// image is an empty week's (emptyBoard), whose last line says so.
+func askedLine(msg *discord.Message) string {
+	if len(msg.Attachments) > 0 {
+		return msg.Content
+	}
+	return msg.Content[:max(strings.LastIndexByte(msg.Content, '\n'), 0)]
 }
 
 // leaderboardMember answers a pick in a page's menu, by anyone, with that member's rank card under

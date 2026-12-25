@@ -91,6 +91,7 @@ export interface MemberLevels {
    * that level and Need what the next one takes.
    */
   xp: number /* int64 */;
+  week: number /* int64 */; // earned this week, as XP
   level: number /* int */;
   into: number /* int64 */;
   need: number /* int64 */;

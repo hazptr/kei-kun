@@ -42,13 +42,15 @@ type RankView struct {
 	Avatar         string // people.Person's: a path on the CDN, "" for the default
 	Level          int
 	XP             int64 // total, stored plus unsaved
+	Week           int64 // earned this week, stored plus unsaved
 	Into           int64 // XP - Cum(Level)
 	Need           int64 // Need(Level)
 	// Rank is the member's place by stored XP among the members in the server with XP; 0 when
 	// not ranked (no stored XP, or left).
-	Rank     int
+	Rank int
+	// Messages is for the member page, the card doesn't show it. Imported: an import set the XP, so
+	// Messages, counted only since, isn't shown there either.
 	Messages int64
-	// Imported: an import set the XP, so Messages, counted only since, isn't shown.
 	Imported bool
 	// Role is the highest reward role the member holds, "" for none, and RoleColor its colour
 	// (0xRRGGBB, 0 for none).
@@ -58,13 +60,14 @@ type RankView struct {
 
 // rankDB reads a member's stored XP and rank.
 type rankDB interface {
-	// rank is user's stored row: ok false without one.
-	rank(ctx context.Context, user snowflake.ID) (row storedRank, ok bool, err error)
+	// rank is user's stored row, with their XP of week w: ok false without one.
+	rank(ctx context.Context, user snowflake.ID, w week) (row storedRank, ok bool, err error)
 }
 
 // storedRank is a member's xp row as /rank reads it.
 type storedRank struct {
 	xp, messages int64
+	week         int64 // XP of the week asked for
 	inServer     bool
 	imported     bool  // an import set their XP
 	rank         int64 // 0: not ranked (left, or no XP)
@@ -76,11 +79,11 @@ type pgRank struct {
 	guild snowflake.ID
 }
 
-func (p pgRank) rank(ctx context.Context, user snowflake.ID) (storedRank, bool, error) {
+func (p pgRank) rank(ctx context.Context, user snowflake.ID, w week) (storedRank, bool, error) {
 	var r queries.MemberRankRow
 	err := db.Read(ctx, p.pool, func(q db.DBTX) error {
 		var err error
-		r, err = queries.New().MemberRank(ctx, q, queries.MemberRankParams{GuildID: db.ID64(p.guild), UserID: db.ID64(user)})
+		r, err = queries.New().MemberRank(ctx, q, queries.MemberRankParams{GuildID: db.ID64(p.guild), UserID: db.ID64(user), Week: w.date()})
 		return err //nolint:wrapcheck // wrapped below
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -89,7 +92,7 @@ func (p pgRank) rank(ctx context.Context, user snowflake.ID) (storedRank, bool, 
 	if err != nil {
 		return storedRank{}, false, fmt.Errorf("read rank: %w", err)
 	}
-	return storedRank{xp: r.Xp, messages: r.Messages, inServer: r.InServer, imported: r.Imported, rank: r.Rank}, true, nil
+	return storedRank{xp: r.Xp, messages: r.Messages, week: r.WeekXp, inServer: r.InServer, imported: r.Imported, rank: r.Rank}, true, nil
 }
 
 // answerLocales pick the printer of each output (i18n.Locales): the member's for what only they
@@ -177,24 +180,28 @@ func (m *Module) slashRank(data discord.SlashCommandInteractionData, e *handler.
 func (m *Module) readRank(ctx context.Context, who *rankMember) (RankView, error) {
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
-	stored, _, err := m.rankDB.rank(ctx, who.person.ID)
+	w := m.thisWeek()
+	stored, _, err := m.rankDB.rank(ctx, who.person.ID, w)
 	if err != nil {
 		return RankView{}, err
 	}
-	return m.rankView(who, stored), nil
+	return m.rankView(who, stored, w), nil
 }
 
-// rankView is the view of who from their stored row (zero without one) and the buffer's unsaved
-// counts.
-func (m *Module) rankView(who *rankMember, stored storedRank) RankView {
+// rankView is the view of who in week w from their stored row (zero without one) and the buffer's
+// unsaved counts.
+func (m *Module) rankView(who *rankMember, stored storedRank, w week) RankView {
 	id := who.person.ID
-	xp, msgs := m.buf.unsavedCounts(id)
-	total := min(stored.xp+int64(xp), MaxXP)
+	e := m.buf.entryOf(id)
+	total, inWeek := min(stored.xp+int64(e.xp), MaxXP), stored.week
+	if _, skew := m.clocks(); e.week(skew) == w {
+		inWeek = min(inWeek+int64(e.xp), MaxXP)
+	}
 	level := Level(total)
 	return RankView{
 		Member: id, Name: cmp.Or(who.person.Name, id.String()), Username: cmp.Or(who.username, id.String()), Avatar: who.person.Avatar,
-		Level: level, XP: total, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
-		Messages: stored.messages + int64(msgs), Imported: stored.imported,
+		Level: level, XP: total, Week: inWeek, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
+		Messages: stored.messages + int64(e.msgs), Imported: stored.imported,
 	}
 }
 

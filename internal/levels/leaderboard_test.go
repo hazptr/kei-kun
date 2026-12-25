@@ -66,6 +66,7 @@ type boardPress struct {
 	pick      string // the menu's value; a button when ""
 	ephemeral bool
 	content   string // the message's text
+	bare      bool   // the message has no image
 	locale    string
 }
 
@@ -79,6 +80,10 @@ func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	if p.pick != "" {
 		data = fmt.Sprintf(`{"component_type":3,"custom_id":%q,"values":[%q]}`, p.id, p.pick)
 	}
+	files := `[{"id":"8","filename":"leaderboard.png","size":3,"url":"https://cdn.discordapp.com/x","proxy_url":"https://cdn.discordapp.com/x"}]`
+	if p.bare {
+		files = "[]"
+	}
 	flags := 0
 	if p.ephemeral {
 		flags = int(discord.MessageFlagEphemeral)
@@ -86,11 +91,11 @@ func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	ev, got := discordtest.Interaction(e.h.client, fmt.Sprintf(`{"type":3,"id":"1","application_id":"2","token":"t",
 		"guild_id":"%d","channel_id":"%d","channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
-		"message":{"id":"9","channel_id":"%d","type":20,"content":%q,"flags":%d,"timestamp":"2026-12-13T00:00:00Z",
+		"message":{"id":"9","channel_id":"%d","type":20,"content":%q,"flags":%d,"attachments":%s,"timestamp":"2026-12-13T00:00:00Z",
 			"author":{"id":"1","username":"kei-kun","bot":true},
 			"components":[{"type":1,"components":[{"type":2,"style":2,"label":"Next","custom_id":%q}]}]},
 		"data":%s}`,
-		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, p.content, flags,
+		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, p.content, flags, files,
 		p.id, data))
 	before := len(e.h.rest.Edits())
 	e.host.OnEvent(ev)
@@ -109,6 +114,7 @@ type page struct {
 	levels     []int
 	xp         []int64
 	prev, next discord.ButtonComponent
+	other      discord.ButtonComponent // leads to the other leaderboard
 }
 
 func atoi(t *testing.T, s string) int64 {
@@ -146,7 +152,7 @@ func pageOf(t *testing.T, a answered) page {
 			t.Errorf("menu entry %d is %+v, want %s %s", i, options[i], r.Place, r.Name)
 		}
 	}
-	pg.prev, pg.next = buttons(t, a.comps)
+	pg.prev, pg.next, pg.other = buttons(t, a.comps)
 	return pg
 }
 
@@ -167,25 +173,27 @@ func menu(t *testing.T, comps []discord.LayoutComponent) []discord.StringSelectM
 	return m.Options
 }
 
-// buttons are a page's Previous and Next buttons, on a private one before Post here.
-func buttons(t *testing.T, comps []discord.LayoutComponent) (prev, next discord.ButtonComponent) {
+// buttons are a page's Previous and Next buttons and the one to the other leaderboard, on a private one
+// before Post here.
+func buttons(t *testing.T, comps []discord.LayoutComponent) (prev, next, other discord.ButtonComponent) {
 	t.Helper()
 	if len(comps) != 2 {
 		t.Fatalf("components %+v, want two rows", comps)
 	}
 	row, ok := comps[1].(discord.ActionRowComponent)
-	if !ok || len(row.Components) != 2 && (len(row.Components) != 3 || postheretest.Button(comps[1:]) == "") {
-		t.Fatalf("components %+v, want two buttons, or Post here third", comps)
+	if !ok || len(row.Components) != 3 && (len(row.Components) != 4 || postheretest.Button(comps[1:]) == "") {
+		t.Fatalf("components %+v, want three buttons, or Post here fourth", comps)
 	}
 	prev, ok1 := row.Components[0].(discord.ButtonComponent)
 	next, ok2 := row.Components[1].(discord.ButtonComponent)
-	if !ok1 || !ok2 {
-		t.Fatalf("components %+v, want two buttons", comps)
+	other, ok3 := row.Components[2].(discord.ButtonComponent)
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("components %+v, want three buttons", comps)
 	}
-	if len(prev.CustomID) > 100 || len(next.CustomID) > 100 {
-		t.Errorf("custom IDs %q, %q: longer than 100", prev.CustomID, next.CustomID)
+	if len(prev.CustomID) > 100 || len(next.CustomID) > 100 || len(other.CustomID) > 100 {
+		t.Errorf("custom IDs %q, %q, %q: longer than 100", prev.CustomID, next.CustomID, other.CustomID)
 	}
-	return prev, next
+	return prev, next, other
 }
 
 // turn is the page a press turned to.
@@ -389,6 +397,10 @@ func TestLeaderboardRefusals(t *testing.T) {
 		"/levels/lb/n/1/1/1/2/1",                // rank past ordinal
 		"/levels/lb/n/1/1/1/1/!",                // not base 36
 		"/levels/lb/n/1/1/1/1/1z1z1z1z1z1z1z1z", // too large
+		"/levels/week/0/n/1/1/1/1/1",            // no week
+		"/levels/week/zzzzzzz/n/1/1/1/1/1",      // too late a week
+		"/levels/this-week/0",                   // invoker 0
+		"/levels/all-time/!",                    // not base 36
 	} {
 		if r, updated := e.press(boardPress{by: member1, id: id}); updated || !r.ephemeral || r.content == "" {
 			t.Errorf("%s: %+v, want the host's error", id, r)
@@ -397,29 +409,36 @@ func TestLeaderboardRefusals(t *testing.T) {
 }
 
 // TestLeaderboardCustomID: at the largest values a custom ID stays within Discord's 100
-// characters and reads back as written.
+// characters and reads back as written, on both leaderboards.
 func TestLeaderboardCustomID(t *testing.T) {
 	t.Parallel()
 	maxID := snowflake.ID(math.MaxUint64)
 	e := lbEntry{lbRow: lbRow{user: maxID, xp: MaxXP}, rank: math.MaxInt64, ordinal: math.MaxInt64}
-	for _, dir := range []string{lbNext, lbPrev} {
-		id := lbID(dir, maxID, e)
-		if len(id) > 100 {
-			t.Errorf("%q: %d characters, want ≤ 100", id, len(id))
+	for _, w := range []week{0, math.MaxInt32} {
+		pattern := lbPattern
+		if w != 0 {
+			pattern = weekPattern
 		}
-		parts := strings.Split(strings.TrimPrefix(id, "/levels/lb/"), "/")
-		if len(parts) != 6 {
-			t.Fatalf("%q: %d parts", id, len(parts))
-		}
-		c, err := parseCursor(map[string]string{
-			"dir": parts[0], "invoker": parts[1], "xp": parts[2], "user": parts[3], "rank": parts[4], "ord": parts[5],
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.next != (dir == lbNext) || c.invoker != maxID || c.user != maxID || c.xp != MaxXP ||
-			c.rank != math.MaxInt64 || c.ordinal != math.MaxInt64 {
-			t.Errorf("%q read back as %+v", id, c)
+		for _, dir := range []string{lbNext, lbPrev} {
+			id := lbID(w, dir, maxID, e)
+			if len(id) > 100 {
+				t.Errorf("%q: %d characters, want ≤ 100", id, len(id))
+			}
+			names, parts := strings.Split(pattern, "/"), strings.Split(strings.TrimPrefix(id, "/levels"), "/")
+			if len(parts) != len(names) || parts[1] != names[1] {
+				t.Fatalf("%q doesn't fit %q", id, pattern)
+			}
+			vars := map[string]string{}
+			for i, name := range names[2:] {
+				vars[strings.Trim(name, "{}")] = parts[i+2]
+			}
+			c, err := parseCursor(vars)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := (lbCursor{week: w, next: dir == lbNext, invoker: maxID, xp: MaxXP, user: maxID, rank: math.MaxInt64, ordinal: math.MaxInt64}); c != want {
+				t.Errorf("%q read back as %+v", id, c)
+			}
 		}
 	}
 }
@@ -557,7 +576,7 @@ func TestLeaderboardPostHere(t *testing.T) {
 	if len(posts) != 1 || len(posts[0].Files) != 1 || postheretest.Button(posts[0].Message.Components) != "" {
 		t.Fatalf("posts %+v, want the page without the button", posts)
 	}
-	_, next := buttons(t, posts[0].Message.Components)
+	_, next, _ := buttons(t, posts[0].Message.Components)
 	if n := len(menu(t, posts[0].Message.Components)); n != 10 {
 		t.Errorf("%d entries in the menu, want 10", n)
 	}
@@ -580,10 +599,10 @@ func TestLeaderboardGolden(t *testing.T) {
 	v := LeaderboardView{
 		Invoker: member2,
 		Rows: []LeaderboardRow{
-			{Rank: 1, Member: member1, Name: "Top", Username: "top", Level: MaxLevel, XP: MaxXP},
-			{Rank: 2, Member: member2, Name: "Two\nlines", Username: "two", Level: 5, XP: 1234},
-			{Rank: 2, Member: member3, Name: "*Three*", Username: "three", Level: 5, XP: 1234},
-			{Rank: 4, Member: member4, Name: "Four", Username: "four", Level: 0, XP: 20},
+			{Rank: 1, Member: member1, Name: "Top", Username: "top", Level: MaxLevel, XP: MaxXP, Total: MaxXP},
+			{Rank: 2, Member: member2, Name: "Two\nlines", Username: "two", Level: 5, XP: 1234, Total: 1234},
+			{Rank: 2, Member: member3, Name: "*Three*", Username: "three", Level: 5, XP: 1234, Total: 1234},
+			{Rank: 4, Member: member4, Name: "Four", Username: "four", Level: 0, XP: 20, Total: 20},
 		},
 		PrevID: "/levels/lb/p/1/2/3/1/1", NextID: "/levels/lb/n/1/2/3/4/4", HasNext: true,
 	}
@@ -618,8 +637,8 @@ func TestLeaderboardPseudo(t *testing.T) {
 		if a.board == nil {
 			return
 		}
-		prev, next := buttons(t, a.comps)
-		texts = append(texts, prev.Label, next.Label, a.board.Title, a.board.LevelHead, a.board.XPHead)
+		prev, next, other := buttons(t, a.comps)
+		texts = append(texts, prev.Label, next.Label, other.Label, a.board.Title, a.board.LevelHead, a.board.XPHead)
 		texts = append(texts, strings.Split(a.alt, "\n")...)
 		for _, o := range menu(t, a.comps) {
 			texts = append(texts, o.Label)
@@ -627,7 +646,7 @@ func TestLeaderboardPseudo(t *testing.T) {
 	}
 	mc := e.board(boardCall{by: member1, perms: permSend})
 	add(mc)
-	_, next := buttons(t, mc.comps)
+	_, next, _ := buttons(t, mc.comps)
 	add(e.board(boardCall{by: member1, perms: permSend, public: true}))
 	add(e.board(boardCall{by: member1, perms: permSend, public: true}))
 	add(e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}))

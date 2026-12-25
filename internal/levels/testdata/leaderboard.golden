@@ -105,6 +105,12 @@ Leaderboard
         "style": 2,
         "label": "Next",
         "custom_id": "/levels/lb/n/1/2/3/4/4"
+      },
+      {
+        "type": 2,
+        "style": 2,
+        "label": "This week",
+        "custom_id": "/levels/this-week/98bdjygtmo2u"
       }
     ]
   }
@@ -216,6 +222,12 @@ en-XA
         "style": 2,
         "label": "⟦Ñéẋţ⟧",
         "custom_id": "/levels/lb/n/1/2/3/4/4"
+      },
+      {
+        "type": 2,
+        "style": 2,
+        "label": "⟦Ţĥîŝ ŵééķ⟧",
+        "custom_id": "/levels/this-week/98bdjygtmo2u"
       }
     ]
   }

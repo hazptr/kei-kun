@@ -56,7 +56,7 @@ in Go with Postgres, as one container.
 - **Reports** ([docs](docs/reports.md)): members report a message (*Report to staff*) or a person (`/report`)
   in private; staff get one post with a copy of the message, the reports and a Done button. Off by default.
 - **Levels** ([docs](docs/levels.md)): XP for chatting, reward roles, level-up announcements, `/rank` and
-  `/leaderboard` as cards; staff change XP with `/xp`. Imports Amari's leaderboard.
+  `/leaderboard`, in all or this week, as cards; staff change XP with `/xp`. Imports Amari's leaderboard.
 - **GitHub** ([docs](docs/github.md)): replies to issue references with the issue's state, `/issue search`,
   hints in support channels when a message names an extension with open issues, and a notice when an issue
   someone asked about is fixed.

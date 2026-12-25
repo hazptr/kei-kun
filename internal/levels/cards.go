@@ -235,12 +235,12 @@ func cardFile(name, alt string, b []byte) *discord.File {
 }
 
 // rankTexts are a rank card's numbers in words, for the image and its alt text.
-type rankTexts struct{ level, place, into, total, messages core.Msg }
+type rankTexts struct{ level, place, into, total, week core.Msg }
 
 func textsOf(v *RankView) rankTexts {
 	t := rankTexts{
 		level: msgCardLevel(v.Level), place: msgRankUnranked(), into: msgCardInto(int(v.Into), int(v.Need)),
-		total: msgCardTotal(int(v.XP)), messages: msgCardMessages(int(v.Messages)),
+		total: msgCardTotal(int(v.XP)), week: msgCardWeek(int(v.Week)),
 	}
 	if v.Rank > 0 {
 		t.place = msgRankPlace(v.Rank)
@@ -278,8 +278,8 @@ func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look *cardLook, 
 	if v.Rank > 0 {
 		r.Place = p.Text(t.place)
 	}
-	if !v.Imported {
-		r.Messages = p.Text(t.messages)
+	if v.Week > 0 {
+		r.Week = p.Text(t.week)
 	}
 	r.Avatar = c.avatars.get(ctx, []string{v.Avatar}, card.AvatarPx)[0]
 	b, err := c.draw.Rank(ctx, c.theme(look), r)
@@ -298,8 +298,8 @@ func person(name, username string, id snowflake.ID) card.Person {
 func rankAlt(p *i18n.Printer, v *RankView) string {
 	t := textsOf(v)
 	alt := msgCardAlt(oneLine(v.Name), t.level, t.place, t.into, t.total)
-	if !v.Imported {
-		alt = msgCardAltMessages(alt, t.messages)
+	if v.Week > 0 {
+		alt = msgCardAltWeek(alt, t.week)
 	}
 	if v.Role != "" {
 		alt = msgCardAltRole(alt, oneLine(v.Role))
@@ -310,10 +310,18 @@ func rankAlt(p *i18n.Printer, v *RankView) string {
 // oneLine is s with its line breaks as spaces.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
+// boardTitle is v's heading.
+func boardTitle(v *LeaderboardView) core.Msg {
+	if v.Week {
+		return msgLbWeekTitle()
+	}
+	return msgLbTitle()
+}
+
 // boardImage draws v in look.
 func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look *cardLook, v *LeaderboardView) ([]byte, error) {
 	b := &card.Board{
-		Title: p.Text(msgLbTitle()), LevelHead: p.Text(msgLbLevel()), XPHead: p.Text(msgLbXp()),
+		Title: p.Text(boardTitle(v)), LevelHead: p.Text(msgLbLevel()), XPHead: p.Text(msgLbXp()),
 		Rows: make([]card.Row, len(v.Rows)),
 	}
 	paths := make([]string, len(v.Rows))
@@ -323,7 +331,7 @@ func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look *cardLook,
 		b.Rows[i] = card.Row{
 			Person: person(r.Name, r.Username, r.Member), Place: p.Text(msgCardNumber(r.Rank)), Medal: medal(r.Rank),
 			Level: p.Text(msgCardNumber(r.Level)), XP: p.Text(msgCardNumber(int(r.XP))),
-			Progress: progress(r.Level, r.XP-Cum(r.Level), Need(r.Level)), Self: r.Member == v.Invoker,
+			Progress: progress(r.Level, r.Total-Cum(r.Level), Need(r.Level)), Self: r.Member == v.Invoker,
 		}
 	}
 	for i, img := range c.avatars.get(ctx, paths, card.BoardAvatarPx) {
@@ -339,7 +347,7 @@ func (c *cards) boardImage(ctx context.Context, p *i18n.Printer, look *cardLook,
 // boardAlt describes v's card: the heading and a line per member.
 func boardAlt(p *i18n.Printer, v *LeaderboardView) string {
 	lines := make([]string, 0, 1+len(v.Rows))
-	lines = append(lines, p.Text(msgLbTitle()))
+	lines = append(lines, p.Text(boardTitle(v)))
 	for i := range v.Rows {
 		r := &v.Rows[i]
 		lines = append(lines, p.Text(msgLbAltLine(msgRankPlace(r.Rank), oneLine(r.Name), msgCardLevel(r.Level), msgCardTotal(int(r.XP)))))

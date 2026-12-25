@@ -73,9 +73,15 @@ Awards go into an in-memory buffer, one entry per member (24 B): unsaved XP and 
 of their last award and its channel. An entry is held while the member has unsaved counts or an
 award inside the cooldown, and is evicted at the first flush after both end.
 
+**This week's XP** is kept beside the XP in all: each row carries the week (from Monday 00:00 UTC, for every
+server) the member last earned in, and the XP of that week. Nothing is reset when a week begins: a row of an earlier
+week reads as none and starts over with the member's next award. A batch's XP counts for the week of the member's last
+award in it, so some seconds' XP earned just before a week's turn, or an outage's, may count for the newer week; a failed
+batch written after the member already earned in a newer week counts for none. The XP in all is the same either way.
+
 **The flush** runs every 10 s. It moves every member's unsaved counts into a batch sorted by user,
 and writes it in one transaction (15 s at most): per 5,000 rows one statement adding each member's
-XP (capped), messages and last award to their `xp` row. Nothing unsaved, no statement.
+XP (capped, in all and this week's) and messages to their `xp` row. Nothing unsaved, no statement.
 
 **The sequence.** Each batch has a number. The transaction that writes batch `N` first moves the
 guild's `levels_flush.seq` from `N − 1` to `N`, so batch `N` has landed exactly when the row reads
@@ -90,7 +96,8 @@ batches on from it: a restart continues the stored sequence, a new database star
 - **A sequence that isn't the process's** (the row reads anything else: a database restore, or a
   second instance against the same guild) fails the conditional update. The transaction rolls back,
   `flush sequence mismatch` is logged at error, the flush reads the row again and renumbers the
-  batch on it, which counts it once in the database it now writes to.
+  batch on it, which counts it once in the database it now writes to. A batch kept after a failed flush is the
+  exception: when a second instance has written its number meanwhile, it reads as landed and its XP is lost. Run one instance per server.
 - **A batch whose number isn't known** (the row couldn't be read, or the rewrite failed the same
   way) is kept without a number: it is never taken for landed, and the transaction that writes it
   numbers it on the row it reads.
@@ -338,7 +345,7 @@ from the dashboard or the command, is refused (`409` `import_running`; the comma
 `import running`). The dashboard also reads one upload at a time: another upload while one is read
 is `409` `import_running` too. A write then takes the flush's lock, so a flush waits and adds its XP on top, and
 locks the members' rows in user order. Every member whose XP differs from the mapping's gets it
-(a member without a row gets one, in the server until reconcile says otherwise; messages and
+(a member without a row gets one, in the server until reconcile says otherwise; messages, this week's XP and
 `left_at` of a held row are kept; a written dashboard import runs reconcile at once, the command's
 waits for the hourly run, and one while the module is Off for the next start in Shadow or On), with one `xp_changes` row each (`via 'import'`, the actor:
 the dashboard's viewer or `--by`, reason `Amari import`). Members kept here that the file lacks are
@@ -397,11 +404,10 @@ member who ran it.
 The answer is an image, the member's [card](#cards): their avatar and display name (server ones
 first), `Level <level>`, their place (`#<rank>`, gold, silver or bronze for the first three), a bar
 of their progress through the level with `<into> / <need> XP` (at the top level, 838, a full bar and
-`Max level`), all their XP, their messages (left out for a member whose XP an import set, as they
-are counted only since), and the reward role of the highest level among those they hold now, with
+`Max level`), all their XP, [this week's](#saving-xp) (`1,240 XP this week`, left out when there is none), and the reward role of the highest level among those they hold now, with
 its colour. Its description (alt text) says the same in words. Numbers are in the reader's language.
 
-- **XP and messages** are the stored counts plus what the buffer holds unsaved, so a message's award
+- **XP**, in all and this week's, is the stored count plus what the buffer holds unsaved, so a message's award
   shows at once. **The rank** is by stored XP, up to 10 s behind: one plus the number of members in
   the server with more stored XP, so equal XP is an equal rank (1, 2, 2, 4). Members who left and
   members with no XP are not counted.
@@ -422,13 +428,18 @@ its colour. Its description (alt text) says the same in words. Numbers are in th
 
 The answer is an image, a [card](#cards): the heading *Leaderboard*, then a row per member with their
 place, avatar, display name (server ones first), level, XP and progress through the level. Under it
-are the buttons *Previous* and *Next*, each disabled when there is no page that way, and the menu
+are the buttons *Previous* and *Next*, each disabled when there is no page that way, *This week*, and the menu
 *Member*. The image's description (alt text) has a line per member, `#<rank> <name>: Level <level>,
 <xp> XP`. It pings nobody (`allowed_mentions` empty). Numbers are in the reader's language.
 
 - **Who is listed**: members in the server with stored XP, by stored XP (up to 10 s behind; unsaved
   XP isn't counted, as for `/rank`'s rank). Members who left and rows at 0 XP are not listed. Equal
   XP is an equal rank (1, 2, 2, 4), and a tie is ordered by user ID, so the order is stable.
+- **This week** turns the same message to the members by the XP they earned this week, headed *This week*: their place
+  and XP are the week's, their level and progress those of all their XP. Everything else is as on the leaderboard of all time, to
+  which *All time*, in the button's place, goes back. The week is the one of [Saving XP](#saving-xp); XP from staff or the
+  import isn't in it. A week without XP yet says `No one has XP this week.`, with *All time*. A page of a week that has
+  ended turns to the first page of the new one.
 - **Paging** is by position, not page number: *Next* continues after the page's last member,
   *Previous* shows the ten before its first. XP changing between presses may skip or repeat a
   member. Past the end (members left or lost XP since) a press shows the last page; with fewer than
@@ -448,7 +459,7 @@ are the buttons *Previous* and *Next*, each disabled when there is no page that 
   posted page stay with the member who asked, the menu is for everyone, and turned pages are in the server's language.
 - One database read (2 s at most) for the command and for each press, which defer and then edit in
   the image. A page reads at
-  most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
+  most 22 entries of `xp_rank_idx` (this week's of `xp_week_idx`), inside a tie of thousands too; *Previous* and the last page also
   count the members above (the index near the top, at worst one pass over `xp` lower down).
 
 ### /xp
@@ -458,7 +469,8 @@ takes it. *Adjust XP* on the [member page](#dashboard) makes the same change. Th
 is what it did: `XP: 1,500 → 1,600 (level 5)`.
 
 - **Amount**: 0 to 1,000,000,000 to set, from 1 to add or remove. The result stays within 0 and
-  1,000,000,000: removing more than there is leaves 0. **Reason**: required, at most 512 characters.
+  1,000,000,000: removing more than there is leaves 0. **This week's XP** goes down by as much as the XP does, to 0 at
+  the least, and never up: what staff give isn't earned this week. **Reason**: required, at most 512 characters.
 - **Whose**: any user but a bot, members who left included (by ID). They keep the change for
   when they rejoin.
 - **What the member has earned counts.** A change first saves everything unsaved, then works on the
@@ -557,7 +569,7 @@ The Levels [page](dashboard.md#feature-pages)'s tabs besides Settings, under `da
   counts, and the rewards that differ, and sends the file again. Changing the file or a choice drops
   the report. The cutover steps follow with their links.
 - **The member page's Levels panel** (left out while the module is Off): the member's level, rank (*Not ranked* for one who left or has
-  no stored XP), XP, messages and progress to the next level, for every viewer. Holders of
+  no stored XP), XP, this week's XP, messages and progress to the next level, for every viewer. Holders of
   `levels.xp` also see the last 10 changes to their XP and **Adjust XP**: *Add*, *Remove* or *Set*,
   an amount and a reason, as [`/xp`](#xp). Setting XP that someone else changed since the panel was
   loaded is held back and shows their change; adding and removing go on top of it. Holders of
@@ -575,7 +587,7 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `GET /api/m/levels/resync` | `{"members", "syncs"}`: how many members a resync would queue now (`syncs` as in the rewards), counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged; `422` `validation`, nothing queued, while they are `off` or `feature_off`. |
 | `GET /api/m/levels/leaderboard` | `{"items": [row…], "next", "people"}`: the members in the server with saved XP, most first, ties by ID. A row is `rank` (equal XP, equal rank), `user`, `level`, `xp` and `messages` (`null` after an import); `people` names them. `?limit=` 1 to 100 (50), `?before=` the last page's `next`, `?q=` only members whose name contains it or whose ID (or mention) it is, still at their place among all. The cursor carries the last row's place, so the next page doesn't count. A page reads its own rows through `xp_rank_idx`; a search passes over the ranked members once (50,000 members, a name matching all: under 0.1 s). |
-| `GET /api/m/levels/members/{user}` | `{"xp", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
+| `GET /api/m/levels/members/{user}` | `{"xp", "week", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP, `week` (this week's) and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
 | `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change, and while the module is Off; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |
 | `GET /api/m/levels/cards` | `{"accent", "background", "version", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), how often these two were saved, whether an image is uploaded, and a number that changes with it. |
 | `POST /api/m/levels/cards` | Saves `{"baseVersion", "accent", "background"}` and answers the look. `422` `validation` for `accent` (not `#RRGGBB`) or `background` (unknown, or `custom` with no image), `409` `conflict`, its `data` the look as it is now, when it isn't at `baseVersion` any more. Audited. |
@@ -651,6 +663,8 @@ version)`, the [cards'](#cards) look, the uploaded background in it; no row whil
 Migration `00066_levels_imports.sql` adds `levels_imports (guild_id, imported_at, inserted, changed, marked_at,
 synced_at)`, the last import and whether members who left were marked, and all roles synced, since (by
 a sync that began after it).
+Migration `00080_levels_week.sql` adds `xp.week_start` (a Monday, NULL before the member's first award since) and `xp.week_xp`, and
+`xp_week_idx (guild_id, week_start, week_xp DESC, user_id) WHERE left_at IS NULL AND week_xp > 0`.
 
 ## Permissions
 

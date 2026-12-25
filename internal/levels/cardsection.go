@@ -212,7 +212,7 @@ func sampleRank(p *i18n.Printer, who *rankMember, accent int) *RankView {
 	const level = 27
 	return &RankView{
 		Member: who.person.ID, Name: who.person.Name, Username: who.username, Avatar: who.person.Avatar, Level: level,
-		XP: Cum(level) + Need(level)*3/5, Into: Need(level) * 3 / 5, Need: Need(level), Rank: 4, Messages: 2_314,
+		XP: Cum(level) + Need(level)*3/5, Into: Need(level) * 3 / 5, Need: Need(level), Rank: 4, Week: 1_240,
 		Role: p.Text(msgCardsSampleRole()), RoleColor: accent,
 	}
 }
@@ -222,9 +222,9 @@ func sampleBoard(p *i18n.Printer, who *rankMember) *LeaderboardView {
 	v := &LeaderboardView{Invoker: who.person.ID, Rows: make([]LeaderboardRow, lbPageSize)}
 	for i := range v.Rows {
 		level := 40 - 3*i
+		xp := Cum(level) + Need(level)*int64(9-(i*4)%9)/10
 		v.Rows[i] = LeaderboardRow{
-			Rank: i + 1, Member: snowflake.ID(i + 1), Name: p.Text(msgCardsSampleName(i + 1)),
-			Level: level, XP: Cum(level) + Need(level)*int64(9-(i*4)%9)/10,
+			Rank: i + 1, Member: snowflake.ID(i + 1), Name: p.Text(msgCardsSampleName(i + 1)), Level: level, XP: xp, Total: xp,
 		}
 	}
 	me := &v.Rows[3]

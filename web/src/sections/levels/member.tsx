@@ -72,7 +72,7 @@ export function MemberPanel({ userId, can }: MemberPanelProps) {
   );
 }
 
-/** Level, XP, rank and messages, and how far the next level is. */
+/** Level, rank, XP in all and this week, and messages, and how far the next level is. */
 function Standing({ levels: l }: { readonly levels: MemberLevels }) {
   return (
     <div className="flex flex-col gap-3">
@@ -82,6 +82,7 @@ function Standing({ levels: l }: { readonly levels: MemberLevels }) {
           {l.rank === 0 ? t("levels.unranked") : t("levels.place", { rank: l.rank })}
         </Stat>
         <Stat label="levels.xp">{l.xp.toLocaleString()}</Stat>
+        <Stat label="levels.week">{l.week.toLocaleString()}</Stat>
         {l.messages !== null && <Stat label="levels.messages">{l.messages.toLocaleString()}</Stat>}
       </dl>
       <div className="flex items-center gap-3">

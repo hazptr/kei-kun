@@ -112,6 +112,7 @@ export function memberLevels(over: Partial<MemberLevels> = {}): MemberLevels {
   return {
     xp: 1500,
     level: 5,
+    week: 240,
     into: 350,
     need: 475,
     rank: 2,

@@ -1,4 +1,4 @@
-en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 4,321 messages, role Regular
+en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 240 XP this week, role Regular
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -10,11 +10,11 @@ en Some *One*: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, 4,321 messages
   "Progress": 0.17684210526315788,
   "Into": "84 / 475 XP",
   "Total": "1,234 XP",
-  "Messages": "4,321 messages",
+  "Week": "240 XP this week",
   "Role": "Regular",
   "RoleColor": 3066993
 }
-en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 1 message
+en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 40 XP this week
 {
   "Name": "# plain\nname",
   "Username": "plain",
@@ -26,11 +26,11 @@ en # plain name: Level 0, Not ranked, progress 40 / 100 XP, total 40 XP, 1 messa
   "Progress": 0.4,
   "Into": "40 / 100 XP",
   "Total": "40 XP",
-  "Messages": "1 message",
+  "Week": "40 XP this week",
   "Role": "",
   "RoleColor": 0
 }
-en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 1,000,000 messages
+en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 12,345 XP this week
 {
   "Name": "top",
   "Username": "top",
@@ -42,14 +42,14 @@ en top: Level 838, #1, progress Max level, total 1,000,000,000 XP, 1,000,000 mes
   "Progress": 1,
   "Into": "Max level",
   "Total": "1,000,000,000 XP",
-  "Messages": "1,000,000 messages",
+  "Week": "12,345 XP this week",
   "Role": "",
   "RoleColor": 0
 }
-en moved: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
+en idle: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
 {
-  "Name": "moved",
-  "Username": "moved",
+  "Name": "idle",
+  "Username": "idle",
   "Avatar": null,
   "Seed": 1215000000000000104,
   "Place": "#2",
@@ -58,11 +58,11 @@ en moved: Level 5, #2, progress 84 / 475 XP, total 1,234 XP, role Regular
   "Progress": 0.17684210526315788,
   "Into": "84 / 475 XP",
   "Total": "1,234 XP",
-  "Messages": "",
+  "Week": "",
   "Role": "Regular",
   "RoleColor": 3066993
 }
-en-XA ⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦4,321 ɱéŝŝåĝéŝ⟧⟧, ŕöļé Regular⟧
+en-XA ⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ⟦240 ẊÞ ţĥîŝ ŵééķ⟧⟧, ŕöļé Regular⟧
 {
   "Name": "Some *One*",
   "Username": "someone",
@@ -74,11 +74,11 @@ en-XA ⟦⟦⟦Some *One*: ⟦Ļéṽéļ 5⟧, ⟦#�
   "Progress": 0.17684210526315788,
   "Into": "⟦84 / 475 ẊÞ⟧",
   "Total": "⟦1,234 ẊÞ⟧",
-  "Messages": "⟦4,321 ɱéŝŝåĝéŝ⟧",
+  "Week": "⟦240 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "Regular",
   "RoleColor": 3066993
 }
-en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ ŕåñķéð⟧, þŕöĝŕéŝŝ ⟦40 / 100 ẊÞ⟧, ţöţåļ ⟦40 ẊÞ⟧⟧, ⟦1 ɱéŝŝåĝé⟧⟧
+en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ ŕåñķéð⟧, þŕöĝŕéŝŝ ⟦40 / 100 ẊÞ⟧, ţöţåļ ⟦40 ẊÞ⟧⟧, ⟦40 ẊÞ ţĥîŝ ŵééķ⟧⟧
 {
   "Name": "# plain\nname",
   "Username": "plain",
@@ -90,11 +90,11 @@ en-XA ⟦⟦# plain name: ⟦Ļéṽéļ 0⟧, ⟦Ñöţ
   "Progress": 0.4,
   "Into": "⟦40 / 100 ẊÞ⟧",
   "Total": "⟦40 ẊÞ⟧",
-  "Messages": "⟦1 ɱéŝŝåĝé⟧",
+  "Week": "⟦40 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "",
   "RoleColor": 0
 }
-en-XA ⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦1,000,000 ɱéŝŝåĝéŝ⟧⟧
+en-XA ⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧, þŕöĝŕéŝŝ ⟦Ṁåẋ ļéṽéļ⟧, ţöţåļ ⟦1,000,000,000 ẊÞ⟧⟧, ⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧⟧
 {
   "Name": "top",
   "Username": "top",
@@ -106,14 +106,14 @@ en-XA ⟦⟦top: ⟦Ļéṽéļ 838⟧, ⟦#1⟧�
   "Progress": 1,
   "Into": "⟦Ṁåẋ ļéṽéļ⟧",
   "Total": "⟦1,000,000,000 ẊÞ⟧",
-  "Messages": "⟦1,000,000 ɱéŝŝåĝéŝ⟧",
+  "Week": "⟦12,345 ẊÞ ţĥîŝ ŵééķ⟧",
   "Role": "",
   "RoleColor": 0
 }
-en-XA ⟦⟦moved: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ŕöļé Regular⟧
+en-XA ⟦⟦idle: ⟦Ļéṽéļ 5⟧, ⟦#2⟧, þŕöĝŕéŝŝ ⟦84 / 475 ẊÞ⟧, ţöţåļ ⟦1,234 ẊÞ⟧⟧, ŕöļé Regular⟧
 {
-  "Name": "moved",
-  "Username": "moved",
+  "Name": "idle",
+  "Username": "idle",
   "Avatar": null,
   "Seed": 1215000000000000104,
   "Place": "⟦#2⟧",
@@ -122,7 +122,7 @@ en-XA ⟦⟦moved: ⟦Ļéṽéļ 5⟧, ⟦#2⟧�
   "Progress": 0.17684210526315788,
   "Into": "⟦84 / 475 ẊÞ⟧",
   "Total": "⟦1,234 ẊÞ⟧",
-  "Messages": "",
+  "Week": "",
   "Role": "Regular",
   "RoleColor": 3066993
 }

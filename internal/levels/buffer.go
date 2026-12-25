@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 )
@@ -27,12 +28,17 @@ type entry struct {
 // unsaved reports whether e has counts no flush has taken.
 func (e *entry) unsaved() bool { return e.xp != 0 || e.msgs != 0 }
 
+// week is the week of e's last award, the wall clock being skew ms ahead of the steady one.
+func (e *entry) week(skew int64) week { return weekOf(time.UnixMilli(e.last + skew)) }
+
 // row is one member's counts in a batch.
 type row struct {
 	user snowflake.ID
 	ch   snowflake.ID
 	xp   int32
 	msgs int32
+	// week is the one the XP counts for: their last award's.
+	week week
 }
 
 // batch is what one flush writes: the rows sorted by user (the order every writer of many xp
@@ -105,8 +111,9 @@ func addSat(a, d int32) int32 {
 
 // take moves every entry's unsaved counts into a batch sorted by user, zeroing them in the map,
 // after evicting the entries with nothing unsaved whose cooldown (ms) has passed at now (steady
-// ms). It returns a batch with no rows when nothing is unsaved. The sort runs after the lock is released.
-func (b *buffer) take(now, cooldown int64) *batch {
+// ms). skew (ms) is how far the wall clock, which weeks go by, is ahead of the steady one. It returns a
+// batch with no rows when nothing is unsaved. The sort runs after the lock is released.
+func (b *buffer) take(now, cooldown, skew int64) *batch {
 	b.mu.Lock()
 	n := 0
 	for user, e := range b.m {
@@ -122,7 +129,7 @@ func (b *buffer) take(now, cooldown int64) *batch {
 		if !e.unsaved() {
 			continue
 		}
-		out.rows = append(out.rows, row{user: user, ch: e.ch, xp: e.xp, msgs: e.msgs})
+		out.rows = append(out.rows, row{user: user, ch: e.ch, xp: e.xp, msgs: e.msgs, week: e.week(skew)})
 		e.xp, e.msgs = 0, 0
 		b.m[user] = e
 	}
@@ -139,12 +146,11 @@ func (b *buffer) unsavedXP(user snowflake.ID) int32 {
 	return b.m[user].xp
 }
 
-// unsavedCounts are user's XP and messages no flush has taken.
-func (b *buffer) unsavedCounts(user snowflake.ID) (xp, msgs int32) {
+// entryOf is user's entry, zero when they aren't held.
+func (b *buffer) entryOf(user snowflake.ID) entry {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	e := b.m[user]
-	return e.xp, e.msgs
+	return b.m[user]
 }
 
 // unsavedMembers is the number of members with unsaved counts.

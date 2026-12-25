@@ -172,6 +172,8 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /github/filing/drop/{draft}", "component /github/filing/send/{draft}/{hash}",
 		"component /github/dismiss/{author}/{thread}", "command /rank", "command /leaderboard",
 		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}", "component /levels/lb-member",
+		"component /levels/week/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",
+		"component /levels/this-week/{invoker}", "component /levels/all-time/{invoker}",
 		"component /extannounce/open/{post}", "component /extannounce/page/{post}/{lang}/{nav}/{page}",
 		"component /extannounce/lang/{post}",
 		"component /extlookup/post/{caller}/{embeds}", "component /github/post/{caller}/{embeds}", "component /levels/post/{caller}/{embeds}",

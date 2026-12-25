@@ -69,6 +69,7 @@ type fakeDB struct {
 	seq     int64
 	xp      map[snowflake.ID]int64
 	msgs    map[snowflake.ID]int64
+	weeks   map[snowflake.ID]weekXP
 	landed  []int64 // the batches committed, in order
 	txs     int     // transactions begun
 	faults  []fault
@@ -77,6 +78,12 @@ type fakeDB struct {
 	// rewards are level_roles; syncs level_role_syncs, which committed level-ups merge into.
 	rewards []reward
 	syncs   map[snowflake.ID]*fakeSync
+}
+
+// weekXP is a row's week.
+type weekXP struct {
+	week week
+	xp   int64
 }
 
 // fakeSync is one level_role_syncs row.
@@ -90,7 +97,7 @@ type fakeSync struct {
 
 func newFakeDB() *fakeDB {
 	return &fakeDB{
-		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{},
+		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{}, weeks: map[snowflake.ID]weekXP{},
 		syncs: map[snowflake.ID]*fakeSync{},
 	}
 }
@@ -157,6 +164,13 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 	for _, r := range tx.rows {
 		f.xp[r.user] = min(f.xp[r.user]+int64(r.xp), MaxXP)
 		f.msgs[r.user] += int64(r.msgs)
+		switch wk := f.weeks[r.user]; {
+		case r.xp == 0 || r.week < wk.week:
+		case r.week == wk.week:
+			f.weeks[r.user] = weekXP{r.week, wk.xp + int64(r.xp)}
+		default:
+			f.weeks[r.user] = weekXP{r.week, int64(r.xp)}
+		}
 	}
 	f.adds += tx.adds
 	f.rowsAdd += len(tx.rows)
@@ -588,7 +602,7 @@ func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil
 func fixedLocales(p *i18n.Printer) testLocales { return testLocales{i18ntest.Fixed{Printer: p}} }
 
 // rank is rankDB over the fake's stored XP: every member in the server, ranked as the query does.
-func (f *fakeDB) rank(_ context.Context, user snowflake.ID) (storedRank, bool, error) {
+func (f *fakeDB) rank(_ context.Context, user snowflake.ID, w week) (storedRank, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	xp, ok := f.xp[user]
@@ -596,6 +610,9 @@ func (f *fakeDB) rank(_ context.Context, user snowflake.ID) (storedRank, bool, e
 		return storedRank{}, false, nil
 	}
 	r := storedRank{xp: xp, messages: f.msgs[user], inServer: true}
+	if wk := f.weeks[user]; wk.week == w {
+		r.week = wk.xp
+	}
 	if xp > 0 {
 		r.rank = 1
 		for _, o := range f.xp {
@@ -613,21 +630,41 @@ func (f *fakeDB) readBoard(_ context.Context, fn func(r lbReader) error) error {
 	rows := make(fakeBoard, 0, len(f.xp))
 	for u, xp := range f.xp {
 		if xp > 0 {
-			rows = append(rows, lbRow{user: u, xp: xp})
+			rows = append(rows, lbRow{user: u, xp: xp, total: xp})
 		}
 	}
 	f.mu.Unlock()
-	slices.SortFunc(rows, func(a, b lbRow) int {
-		if a.xp != b.xp {
-			return cmp.Compare(b.xp, a.xp)
-		}
-		return cmp.Compare(a.user, b.user)
-	})
+	rows.sort()
 	return fn(rows)
+}
+
+// readWeek is leaderboardDB over the fake's XP of week w.
+func (f *fakeDB) readWeek(_ context.Context, w week, fn func(r pageReader) error) error {
+	f.mu.Lock()
+	var rows fakeBoard
+	for u, wk := range f.weeks {
+		if wk.week == w && wk.xp > 0 {
+			rows = append(rows, lbRow{user: u, xp: wk.xp, total: f.xp[u]})
+		}
+	}
+	f.mu.Unlock()
+	rows.sort()
+	return fn(rows)
+}
+
+// setWeek gives user xp of week w, out of all they have.
+func (f *fakeDB) setWeek(user snowflake.ID, w week, xp int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.weeks[user] = weekXP{w, xp}
 }
 
 // fakeBoard is lbReader over rows in the leaderboard's order.
 type fakeBoard []lbRow
+
+func (b fakeBoard) sort() {
+	slices.SortFunc(b, func(a, c lbRow) int { return cmp.Or(cmp.Compare(c.xp, a.xp), cmp.Compare(a.user, c.user)) })
+}
 
 // ahead reports whether a comes before (xp, user) in the leaderboard's order.
 func ahead(a lbRow, xp int64, user snowflake.ID) bool {

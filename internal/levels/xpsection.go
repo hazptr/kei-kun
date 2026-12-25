@@ -34,7 +34,7 @@ func (m *Module) getMember(r *http.Request) (MemberLevels, error) {
 		return MemberLevels{}, fmt.Errorf("member levels: %w", err)
 	}
 	out := MemberLevels{
-		XP: v.XP, Level: v.Level, Into: v.Into, Need: v.Need, Rank: int64(v.Rank), People: map[snowflake.ID]people.Person{},
+		XP: v.XP, Week: v.Week, Level: v.Level, Into: v.Into, Need: v.Need, Rank: int64(v.Rank), People: map[snowflake.ID]people.Person{},
 	}
 	if !v.Imported {
 		out.Messages = &v.Messages

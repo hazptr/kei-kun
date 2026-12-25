@@ -186,21 +186,21 @@ func msgCardAlt(name string, level, place, progress, total core.Msg) core.Msg {
 	}
 }
 
-// msgCardAltMessages: "{card}, {messages}"
-func msgCardAltMessages(card, messages core.Msg) core.Msg {
-	return core.Msg{
-		ID:      "levels.card.alt_messages",
-		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "messages", Value: messages}},
-		Pattern: "{card}, {messages}",
-	}
-}
-
 // msgCardAltRole: "{card}, role {role}"
 func msgCardAltRole(card core.Msg, role string) core.Msg {
 	return core.Msg{
 		ID:      "levels.card.alt_role",
 		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "role", Value: role}},
 		Pattern: "{card}, role {role}",
+	}
+}
+
+// msgCardAltWeek: "{card}, {week}"
+func msgCardAltWeek(card, week core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.alt_week",
+		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "week", Value: week}},
+		Pattern: "{card}, {week}",
 	}
 }
 
@@ -230,15 +230,6 @@ func msgCardMaxLevel() core.Msg {
 	}
 }
 
-// msgCardMessages: "{n, plural, one {# message} other {# messages}}"
-func msgCardMessages(n int) core.Msg {
-	return core.Msg{
-		ID:      "levels.card.messages",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, plural, one {# message} other {# messages}}",
-	}
-}
-
 // msgCardNumber: "{n, number}"
 func msgCardNumber(n int) core.Msg {
 	return core.Msg{
@@ -254,6 +245,15 @@ func msgCardTotal(xp int) core.Msg {
 		ID:      "levels.card.total",
 		Args:    []core.Arg{{Name: "xp", Value: xp}},
 		Pattern: "{xp, number} XP",
+	}
+}
+
+// msgCardWeek: "{xp, number} XP this week"
+func msgCardWeek(xp int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.week",
+		Args:    []core.Arg{{Name: "xp", Value: xp}},
+		Pattern: "{xp, number} XP this week",
 	}
 }
 
@@ -598,6 +598,14 @@ func msgImportRunning() core.Msg {
 	}
 }
 
+// msgLbAllTime: "All time"
+func msgLbAllTime() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.all_time",
+		Pattern: "All time",
+	}
+}
+
 // msgLbAltLine: "{place} {name}: {level}, {total}"
 func msgLbAltLine(place core.Msg, name string, level, total core.Msg) core.Msg {
 	return core.Msg{
@@ -656,11 +664,35 @@ func msgLbPrevious() core.Msg {
 	}
 }
 
+// msgLbThisWeek: "This week"
+func msgLbThisWeek() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.this_week",
+		Pattern: "This week",
+	}
+}
+
 // msgLbTitle: "Leaderboard"
 func msgLbTitle() core.Msg {
 	return core.Msg{
 		ID:      "levels.lb.title",
 		Pattern: "Leaderboard",
+	}
+}
+
+// msgLbWeekEmpty: "No one has XP this week."
+func msgLbWeekEmpty() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.week_empty",
+		Pattern: "No one has XP this week.",
+	}
+}
+
+// msgLbWeekTitle: "This week"
+func msgLbWeekTitle() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.week_title",
+		Pattern: "This week",
 	}
 }
 
@@ -805,11 +837,11 @@ func msgPrivacySeen() core.Msg {
 	}
 }
 
-// msgPrivacyXpWhat: "Your XP, how many messages you sent, when you last got XP, and when you left"
+// msgPrivacyXpWhat: "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left"
 func msgPrivacyXpWhat() core.Msg {
 	return core.Msg{
 		ID:      "levels.privacy.xp.what",
-		Pattern: "Your XP, how many messages you sent, when you last got XP, and when you left",
+		Pattern: "Your XP, in all and this week, how many messages you sent, when you last got XP, and when you left",
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -50,16 +51,16 @@ func TestSamples(t *testing.T) {
 		return p
 	}
 	ranks := map[string]Rank{
-		"rank-typical":        {Person: p("Marlowe", 1), Place: "#12", Level: "Level 45", Progress: 0.39, Into: "4,821 / 12,475 XP", Total: "165,071 XP", Messages: "8,214 messages", Role: "Regular", RoleColor: 0x2ecc71},
-		"rank-first":          {Person: p("Juniper Vale", 2), Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.81, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Messages: "71,940 messages", Role: "Veteran", RoleColor: 0xe67e22},
-		"rank-long":           {Person: p("Bartholomew Wintergreen-Ashworth", 3), Place: "#12,345", Level: "Level 7", Progress: 0.5, Into: "350 / 695 XP", Total: "1,825 XP", Messages: "92 messages", Role: "A role with quite a long name for a reward, really", RoleColor: 0x9b59b6},
-		"rank-cjk":            {Person: p("桜庭ひなた 한별", 4), Place: "#3", Medal: 3, Level: "Level 61", Progress: 0.12, Into: "2,701 / 21,755 XP", Total: "462,316 XP", Messages: "23,001 messages", Role: "常連さん", RoleColor: 0xff7eb6},
-		"rank-arabic":         {Person: p("نور الهدى", 5), Place: "#48", Level: "Level 23", Progress: 0.66, Into: "2,576 / 3,895 XP", Total: "28,551 XP", Messages: "1,420 messages", Role: "عضو نشط", RoleColor: 0x1abc9c},
-		"rank-emoji":          {Person: p("🦊 Pip ❤️‍🔥 👩‍🚀 🇧🇷 1️⃣", 0), Place: "#207", Level: "Level 14", Progress: 0.93, Into: "1,674 / 1,780 XP", Total: "9,969 XP", Messages: "502 messages"},
-		"rank-zero":           {Person: p("Wren", 0), Level: "Level 0", Progress: 0.2, Into: "20 / 100 XP", Total: "20 XP", Messages: "1 message"},
-		"rank-imported":       {Person: p("Rowan", 9), Place: "#31", Level: "Level 48", Progress: 0.57, Into: "7,980 / 14,020 XP", Total: "196,480 XP", Role: "Regular", RoleColor: 0x2ecc71},
-		"rank-imported-plain": {Person: p("Rowan", 9), Place: "#31", Level: "Level 48", Progress: 0.57, Into: "7,980 / 14,020 XP", Total: "196,480 XP"},
-		"rank-max":            {Person: p("𝓞𝓻𝓲𝓸𝓷 ★", 8), Place: "#1", Medal: 1, Level: "Level 838", Progress: 1, Into: "Max level", Total: "1,000,000,000 XP", Messages: "4,120,556 messages", Role: "Legend", RoleColor: 0xf1c40f},
+		"rank-typical":    {Person: p("Marlowe", 1), Place: "#12", Level: "Level 45", Progress: 0.39, Into: "4,821 / 12,475 XP", Total: "165,071 XP", Week: "1,240 XP this week", Role: "Regular", RoleColor: 0x2ecc71},
+		"rank-first":      {Person: p("Juniper Vale", 2), Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.81, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Week: "12,480 XP this week", Role: "Veteran", RoleColor: 0xe67e22},
+		"rank-long":       {Person: p("Bartholomew Wintergreen-Ashworth", 3), Place: "#12,345", Level: "Level 7", Progress: 0.5, Into: "350 / 695 XP", Total: "1,825 XP", Role: "A role with quite a long name for a reward, really", RoleColor: 0x9b59b6},
+		"rank-cjk":        {Person: p("桜庭ひなた 한별", 4), Place: "#3", Medal: 3, Level: "Level 61", Progress: 0.12, Into: "2,701 / 21,755 XP", Total: "462,316 XP", Week: "940 XP this week", Role: "常連さん", RoleColor: 0xff7eb6},
+		"rank-arabic":     {Person: p("نور الهدى", 5), Place: "#48", Level: "Level 23", Progress: 0.66, Into: "2,576 / 3,895 XP", Total: "28,551 XP", Role: "عضو نشط", RoleColor: 0x1abc9c},
+		"rank-emoji":      {Person: p("🦊 Pip ❤️‍🔥 👩‍🚀 🇧🇷 1️⃣", 0), Place: "#207", Level: "Level 14", Progress: 0.93, Into: "1,674 / 1,780 XP", Total: "9,969 XP", Week: "60 XP this week"},
+		"rank-zero":       {Person: p("Wren", 0), Level: "Level 0", Progress: 0.2, Into: "20 / 100 XP", Total: "20 XP", Week: "20 XP this week"},
+		"rank-idle":       {Person: p("Rowan", 9), Place: "#31", Level: "Level 48", Progress: 0.57, Into: "7,980 / 14,020 XP", Total: "196,480 XP", Role: "Regular", RoleColor: 0x2ecc71},
+		"rank-idle-plain": {Person: p("Rowan", 9), Place: "#31", Level: "Level 48", Progress: 0.57, Into: "7,980 / 14,020 XP", Total: "196,480 XP"},
+		"rank-max":        {Person: p("𝓞𝓻𝓲𝓸𝓷 ★", 8), Place: "#1", Medal: 1, Level: "Level 838", Progress: 1, Into: "Max level", Total: "1,000,000,000 XP", Week: "1,000,000,000 XP this week", Role: "Legend", RoleColor: 0xf1c40f},
 	}
 	for name, v := range ranks {
 		b, err := r.Rank(ctx, th, &v)
@@ -95,6 +96,18 @@ func TestSamples(t *testing.T) {
 	}
 	b, err = r.Board(ctx, th, &three)
 	save(t, "board-three", b, err)
+	week := Board{Title: "This week", LevelHead: page.LevelHead, XPHead: page.XPHead}
+	for i, from := range []int{5, 0, 8, 1, 6, 3, 9, 4, 7, 2} {
+		r := page.Rows[from]
+		r.Place, r.Medal = strconv.Itoa(i+1), 0
+		if i < 3 {
+			r.Medal = i + 1
+		}
+		r.XP = []string{"4,820", "4,115", "3,960", "2,480", "1,240", "980", "615", "340", "60", "20"}[i]
+		week.Rows = append(week.Rows, r)
+	}
+	b, err = r.Board(ctx, th, &week)
+	save(t, "board-week", b, err)
 	big := page
 	big.Rows = append([]Row(nil), page.Rows...)
 	for i := range big.Rows {
@@ -127,7 +140,7 @@ func benchAvatar(b *testing.B) *image.RGBA { b.Helper(); return genAvatar(3, Boa
 func BenchmarkRank(b *testing.B) {
 	r := NewRenderer()
 	th := Theme{Accent: rgb(0x6d7cff), Background: BackgroundGlow}
-	v := Rank{Person: Person{Name: "Juniper Vale", Avatar: genAvatar(2, AvatarPx)}, Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.8, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Messages: "71,940 messages", Role: "Veteran"}
+	v := Rank{Person: Person{Name: "Juniper Vale", Avatar: genAvatar(2, AvatarPx)}, Place: "#1", Medal: 1, Level: "Level 92", Progress: 0.8, Into: "38,204 / 47,020 XP", Total: "1,482,664 XP", Week: "9,310 XP this week", Role: "Veteran"}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := r.Rank(b.Context(), th, &v); err != nil {

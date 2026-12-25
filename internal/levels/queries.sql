@@ -15,14 +15,22 @@ WHERE guild_id = $1 AND seq = sqlc.arg(seq)::bigint - 1;
 
 -- name: AddXP :many
 -- One batch's rows, sorted by user_id: each member's XP, capped at max_xp, and messages added
--- to their row. Returns each member's new XP, from which the flush finds the level-ups.
-INSERT INTO xp AS x (guild_id, user_id, xp, messages)
+-- to their row. XP in the row's week adds to that week's, XP of a newer one starts it over, and XP of
+-- an older one (a batch that waited) leaves the week alone, as does a row without XP. Returns each
+-- member's new XP, from which the flush finds the level-ups.
+INSERT INTO xp AS x (guild_id, user_id, xp, messages, week_start, week_xp)
 SELECT sqlc.arg(guild_id)::bigint, u.user_id, LEAST((sqlc.arg(xps)::bigint[])[u.n], sqlc.arg(max_xp)::bigint),
-       (sqlc.arg(msgs)::bigint[])[u.n]
+       (sqlc.arg(msgs)::bigint[])[u.n],
+       CASE WHEN (sqlc.arg(xps)::bigint[])[u.n] > 0 THEN (sqlc.arg(weeks)::date[])[u.n] END,
+       LEAST((sqlc.arg(xps)::bigint[])[u.n], sqlc.arg(max_xp)::bigint)
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET xp       = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
-    messages = x.messages + EXCLUDED.messages
+SET xp         = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
+    messages   = x.messages + EXCLUDED.messages,
+    week_xp    = CASE WHEN EXCLUDED.week_start IS NULL OR EXCLUDED.week_start < x.week_start THEN x.week_xp
+                      WHEN EXCLUDED.week_start = x.week_start THEN LEAST(x.week_xp + EXCLUDED.week_xp, sqlc.arg(max_xp)::bigint)
+                      ELSE EXCLUDED.week_xp END,
+    week_start = GREATEST(x.week_start, EXCLUDED.week_start) -- the one there is when the other is NULL
 RETURNING x.user_id, x.xp;
 
 -- name: QueueLevelUps :execrows
@@ -167,8 +175,10 @@ SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;
 -- `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
 -- one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
 -- or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
--- imported is whether an import set their XP, read through xp_changes_member_idx.
+-- imported is whether an import set their XP, read through xp_changes_member_idx; week_xp their XP of
+-- the week given.
 SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       (CASE WHEN x.week_start = sqlc.arg(week)::date THEN x.week_xp ELSE 0 END)::bigint AS week_xp,
        EXISTS (SELECT 1 FROM xp_changes c
                WHERE c.guild_id = $1 AND c.user_id = $2 AND c.via = 'import')::boolean AS imported,
        (CASE WHEN x.left_at IS NULL AND x.xp > 0
@@ -234,6 +244,63 @@ SELECT (SELECT count(*) FROM xp a
         WHERE t.guild_id = sqlc.arg(guild_id) AND t.left_at IS NULL AND t.xp > 0
           AND t.xp = sqlc.arg(xp)::bigint AND t.user_id < sqlc.arg(user_id)::bigint)::bigint AS tied_before;
 
+-- name: WeekTop :many
+-- The weekly leaderboard's first n rows: the members in the server with XP in week, in the order
+-- (week_xp DESC, user_id), read through xp_week_idx. Its statements are the leaderboard's, with the
+-- week in front; xp is all the member's, for their level.
+SELECT user_id, week_xp, xp FROM xp
+WHERE guild_id = sqlc.arg(guild_id) AND week_start = sqlc.arg(week)::date AND left_at IS NULL AND week_xp > 0
+ORDER BY week_xp DESC, user_id
+LIMIT sqlc.arg(n);
+
+-- name: WeekAfter :many
+-- The n rows after (week_xp, user_id), in order.
+SELECT p.user_id, p.week_xp, p.xp FROM (
+  (SELECT t.user_id, t.week_xp, t.xp FROM xp t
+   WHERE t.guild_id = sqlc.arg(guild_id) AND t.week_start = sqlc.arg(week)::date AND t.left_at IS NULL AND t.week_xp > 0
+     AND t.week_xp = sqlc.arg(week_xp) AND t.user_id > sqlc.arg(user_id)
+   ORDER BY t.week_xp DESC, t.user_id LIMIT sqlc.arg(n))
+  UNION ALL
+  (SELECT b.user_id, b.week_xp, b.xp FROM xp b
+   WHERE b.guild_id = sqlc.arg(guild_id) AND b.week_start = sqlc.arg(week)::date AND b.left_at IS NULL AND b.week_xp > 0
+     AND b.week_xp < sqlc.arg(week_xp)
+   ORDER BY b.week_xp DESC, b.user_id LIMIT sqlc.arg(n))
+) p
+ORDER BY p.week_xp DESC, p.user_id
+LIMIT sqlc.arg(n);
+
+-- name: WeekBefore :many
+-- The n rows before (week_xp, user_id), nearest first.
+SELECT p.user_id, p.week_xp, p.xp FROM (
+  (SELECT t.user_id, t.week_xp, t.xp FROM xp t
+   WHERE t.guild_id = sqlc.arg(guild_id) AND t.week_start = sqlc.arg(week)::date AND t.left_at IS NULL AND t.week_xp > 0
+     AND t.week_xp = sqlc.arg(week_xp) AND t.user_id < sqlc.arg(user_id)
+   ORDER BY t.week_xp, t.user_id DESC LIMIT sqlc.arg(n))
+  UNION ALL
+  (SELECT a.user_id, a.week_xp, a.xp FROM xp a
+   WHERE a.guild_id = sqlc.arg(guild_id) AND a.week_start = sqlc.arg(week)::date AND a.left_at IS NULL AND a.week_xp > 0
+     AND a.week_xp > sqlc.arg(week_xp)
+   ORDER BY a.week_xp, a.user_id DESC LIMIT sqlc.arg(n))
+) p
+ORDER BY p.week_xp, p.user_id DESC
+LIMIT sqlc.arg(n);
+
+-- name: WeekBottom :many
+-- The last n rows, last first.
+SELECT user_id, week_xp, xp FROM xp
+WHERE guild_id = sqlc.arg(guild_id) AND week_start = sqlc.arg(week)::date AND left_at IS NULL AND week_xp > 0
+ORDER BY week_xp, user_id DESC
+LIMIT sqlc.arg(n);
+
+-- name: WeekPosition :one
+-- Where (week_xp, user_id) stands: the members with more XP in week, and those with equal and a lower ID.
+SELECT (SELECT count(*) FROM xp a
+        WHERE a.guild_id = sqlc.arg(guild_id) AND a.week_start = sqlc.arg(week)::date AND a.left_at IS NULL AND a.week_xp > 0
+          AND a.week_xp > sqlc.arg(week_xp)::bigint)::bigint AS above,
+       (SELECT count(*) FROM xp t
+        WHERE t.guild_id = sqlc.arg(guild_id) AND t.week_start = sqlc.arg(week)::date AND t.left_at IS NULL AND t.week_xp > 0
+          AND t.week_xp = sqlc.arg(week_xp)::bigint AND t.user_id < sqlc.arg(user_id)::bigint)::bigint AS tied_before;
+
 -- name: LockRewards :exec
 -- Takes the guild's rewards lock until the transaction ends, so additions run one at a time and
 -- the cap holds.
@@ -283,7 +350,7 @@ FOR UPDATE;
 
 -- name: WriteImportedXP :execrows
 -- The import's rows, sorted by user_id: each member's XP set, a new row in the server with no
--- messages (reconcile corrects left_at); messages and left_at of a held row untouched.
+-- messages (reconcile corrects left_at); messages, week and left_at of a held row untouched.
 INSERT INTO xp AS x (guild_id, user_id, xp)
 SELECT sqlc.arg(guild_id)::bigint, u.user_id, (sqlc.arg(xps)::bigint[])[u.n]
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n)
@@ -325,10 +392,14 @@ SELECT COALESCE(max(id), 0)::bigint AS id FROM xp_changes WHERE guild_id = $1 AN
 
 -- name: SetXP :exec
 -- The member's XP set, their messages, last award and left_at kept; a new row reads as left when the
--- member isn't in the server.
-INSERT INTO xp (guild_id, user_id, xp, left_at)
+-- member isn't in the server. What it takes is taken from the XP of week too, down to 0; what it gives
+-- isn't earned this week.
+INSERT INTO xp AS x (guild_id, user_id, xp, left_at)
 VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(xp), CASE WHEN sqlc.arg(in_server)::boolean THEN NULL ELSE now() END)
-ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp;
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET xp      = EXCLUDED.xp,
+    week_xp = CASE WHEN x.week_start = sqlc.arg(week)::date AND EXCLUDED.xp < x.xp THEN GREATEST(x.week_xp - (x.xp - EXCLUDED.xp), 0)
+                   ELSE x.week_xp END;
 
 -- name: InsertChange :exec
 -- One member's XP change by staff.

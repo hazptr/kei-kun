@@ -182,6 +182,22 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [levels.md](.
 - **An uploaded image is stored only as a new JPEG** the bot wrote. Size is checked before decoding (4 MiB, 4 megapixels) and
   one is decoded at a time: a small file can hold minutes of work.
 
+### 18. This week
+
+- **Two columns on the member's row**: the week they last earned in, and its XP. A table per week, or a job that resets the
+  counts, would be something to run at midnight and to miss while the bot is down. An old row isn't listed and starts over
+  with the next award.
+- **The flush writes them in the statement that writes the XP**, under the same batch number, so a week's XP can be neither
+  lost nor doubled when the XP isn't. A batch that waited past the turn never overwrites a newer week.
+- **XP belongs to the week of the member's last award in the batch**, taken when the batch is made. Exact weeks would need a
+  second count per member in memory, for some seconds' XP a week.
+- **Monday, 00:00 UTC, for every server.** No setting: nobody asked for another day, and a changed one would leave rows of
+  two calendars.
+- **What staff take is taken from the week too**, or a caught farmer would stay on top of it. What they give, and the import,
+  isn't earned this week.
+- **A page button carries its week**, so a press after the turn finds the new week's first page, not a mix of both.
+- On the rank card it stands where the messages stood, which were blank for everyone whose XP was imported.
+
 ## Consequences
 
 - A crash costs up to 10 seconds of XP. A crash during a database outage costs everything since the outage began.

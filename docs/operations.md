@@ -215,22 +215,23 @@ migrations, with the old version as `KEIKUN_VERSION` in `.env`,
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00078_mod_unread 00077_binding_unread 00076_extannounce_unread 00075_extindex_unread \
+  for m in 00080_levels_week 00078_mod_unread 00077_binding_unread 00076_extannounce_unread 00075_extindex_unread \
     00074_levels_unread 00073_antispam_unread 00072_modlog_unread 00070_member_events_names; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 79;' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 80;' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction. The columns `00072` to `00078` dropped come back empty or with the time of the rollback; no version shows them.
-`00071` and `00079` have nothing to take back. A later upgrade migrates again.
+`00080` takes the weeks' XP with it; the XP in all stays. `00071` and `00079` have nothing to take back. A later upgrade migrates again.
 
 **To an older one**, restore the dump from before the upgrade ([Restore](#restore)) and start that version. What happened since
 the dump is lost.
 
-A migration after these needs its name at the front of the loop and its number in the range: left out, the later upgrade fails
+A migration after these needs its name at the front of the loop, or here when it has nothing to take back, and its number in the range
+(`TestRollbackSteps` checks both): left out, the later upgrade fails
 (`missing (out-of-order) migrations`) and the bot doesn't start.
 
 ## Backups

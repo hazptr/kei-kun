@@ -116,7 +116,7 @@ describe("member page's Levels panel", () => {
     renderApp(api, { path: `/members/${ana}`, sections: [section] });
     const panel = await screen.findByRole("region", { name: "Levels" });
     await within(panel).findByText("1,500");
-    expect(panel.textContent).toBe("LevelsLevel5Rank#2XP1,500Messages1,234350 / 475");
+    expect(panel.textContent).toBe("LevelsLevel5Rank#2XP1,500This week240Messages1,234350 / 475");
     expect(within(panel).queryByRole("button")).toBeNull();
   });
 

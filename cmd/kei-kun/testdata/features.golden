@@ -30,7 +30,7 @@ welcome on, invalid: stand-in
 levels off: stand-in; section
 levels off, invalid: stand-in
 levels shadow: module; step; section; events GuildMemberJoin GuildMemberLeave GuildReady; jobs flush reconcile rolesync role-actions actions
-levels on: module; step; section; events GuildMemberJoin GuildMemberLeave GuildReady; jobs flush reconcile rolesync role-actions actions; gates command /rank, command /leaderboard, command /xp/set, command /xp/add, command /xp/remove, component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}, component /levels/lb-member, component /levels/post/{caller}/{embeds}
+levels on: module; step; section; events GuildMemberJoin GuildMemberLeave GuildReady; jobs flush reconcile rolesync role-actions actions; gates command /rank, command /leaderboard, command /xp/set, command /xp/add, command /xp/remove, component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}, component /levels/week/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}, component /levels/all-time/{invoker}, component /levels/this-week/{invoker}, component /levels/lb-member, component /levels/post/{caller}/{embeds}
 levels on, invalid: stand-in
 github off: stand-in
 github off, invalid: stand-in
