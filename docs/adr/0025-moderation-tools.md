@@ -1,6 +1,6 @@
 # 0025. Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions
 
-- Status: Accepted (2026-12-22)
+- Status: Accepted
 - Date: 2026-12-22
 - Deciders: the maintainer
 
@@ -14,7 +14,7 @@ Two facts of Discord decide much of it. A ban's reason can be read back as it wa
 banned succeeds, changes nothing, and appears nowhere, not even in the audit log.
 
 What staff see is in [commands.md](../commands.md), [channels.md](../channels.md) and [cases.md](../cases.md); how the parts
-fit together is in [architecture.md](../architecture.md#moderation-actions).
+fit together is in [architecture.md](../architecture.md).
 
 ## Options
 

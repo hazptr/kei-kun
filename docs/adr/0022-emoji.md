@@ -1,6 +1,6 @@
 # 0022. Emoji: adding emoji from messages, links, 7TV and BTTV
 
-- Status: Accepted (2026-12-21)
+- Status: Accepted
 - Date: 2026-12-21
 - Deciders: the maintainer
 

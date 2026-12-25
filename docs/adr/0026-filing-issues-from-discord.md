@@ -1,6 +1,6 @@
 # 0026. Filing GitHub issues from Discord
 
-- Status: Accepted (2026-12-22)
+- Status: Accepted
 - Date: 2026-12-22
 - Deciders: the maintainer
 

@@ -1,6 +1,6 @@
 # 0012. Server binding: first-time setup without GUILD_ID
 
-- Status: Accepted (2026-12-12)
+- Status: Accepted
 - Date: 2026-12-12
 - Deciders: the maintainer
 

@@ -1,6 +1,6 @@
 # 0004. Settings in the database
 
-- Status: Accepted (2026-12-12)
+- Status: Accepted
 - Date: 2026-12-12
 - Deciders: the maintainer
 

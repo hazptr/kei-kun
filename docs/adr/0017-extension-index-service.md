@@ -1,6 +1,6 @@
 # 0017. The extension index as a shared service
 
-- Status: Accepted (2026-12-13)
+- Status: Accepted
 - Date: 2026-12-13
 - Deciders: the maintainer
 

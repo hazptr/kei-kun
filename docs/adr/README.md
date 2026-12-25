@@ -42,24 +42,24 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0012](0012-server-binding.md) | Server binding: first-time setup without GUILD_ID | Accepted |
 | [0013](0013-dashboard-history-and-actions.md) | Dashboard history and actions | Accepted |
 | [0014](0014-action-queue.md) | A shared action queue, and event handlers never wait on Discord | Accepted |
-| [0015](0015-levels.md) | Levels: XP, role rewards, /rank and /leaderboard | Accepted (2026-12-13) |
-| [0016](0016-tags.md) | Tags | Accepted (2026-12-13) |
-| [0017](0017-extension-index-service.md) | The extension index as a shared service | Accepted (2026-12-13) |
-| [0018](0018-access-control.md) | Access control: capabilities and role groups | Accepted (2026-12-13) |
+| [0015](0015-levels.md) | Levels: XP, role rewards, /rank and /leaderboard | Accepted |
+| [0016](0016-tags.md) | Tags | Accepted |
+| [0017](0017-extension-index-service.md) | The extension index as a shared service | Accepted |
+| [0018](0018-access-control.md) | Access control: capabilities and role groups | Accepted |
 | [0019](0019-dashboard-first.md) | Dashboard first | Accepted |
 | [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Accepted |
 | [0021](0021-honeypot-notice.md) | Honeypot notice | Accepted |
-| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted (2026-12-21) |
-| [0023](0023-auto-responses.md) | Auto responses | Accepted (2026-12-22) |
-| [0024](0024-sticky-messages.md) | Sticky messages | Accepted (2026-12-22) |
-| [0025](0025-moderation-tools.md) | Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions | Accepted (2026-12-22) |
-| [0026](0026-filing-issues-from-discord.md) | Filing GitHub issues from Discord | Accepted (2026-12-22) |
-| [0027](0027-fixed-replies.md) | Fixed replies | Accepted (2026-12-22) |
-| [0028](0028-text-in-images.md) | Text in images | Accepted (2026-12-22) |
-| [0029](0029-live-dashboard.md) | Live dashboard | Accepted (2026-12-22) |
+| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted |
+| [0023](0023-auto-responses.md) | Auto responses | Accepted |
+| [0024](0024-sticky-messages.md) | Sticky messages | Accepted |
+| [0025](0025-moderation-tools.md) | Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions | Accepted |
+| [0026](0026-filing-issues-from-discord.md) | Filing GitHub issues from Discord | Accepted |
+| [0027](0027-fixed-replies.md) | Fixed replies | Accepted |
+| [0028](0028-text-in-images.md) | Text in images | Accepted |
+| [0029](0029-live-dashboard.md) | Live dashboard | Accepted |
 | [0030](0030-follows.md) | Follows | Proposed |
-| [0031](0031-shadow-log.md) | Shadow log | Accepted (2026-12-23) |
-| [0032](0032-feature-pages.md) | One page per feature | Accepted (2026-12-24) |
+| [0031](0031-shadow-log.md) | Shadow log | Accepted |
+| [0032](0032-feature-pages.md) | One page per feature | Accepted |
 | [0033](0033-post-here.md) | Post here | Accepted |
 | [0034](0034-saved-timeouts.md) | Saved timeouts | Accepted |
 | [0035](0035-saved-commands.md) | Saved commands and saved reasons | Accepted |
