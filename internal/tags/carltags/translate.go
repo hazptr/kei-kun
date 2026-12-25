@@ -12,7 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/tags/tagdate"
 )
 
-// The translation (docs/tags.md#carl): Carl's TagScript is not run. Each top-level block of a body
+// The translation (docs/tags.md#carl-bot): Carl's TagScript is not run. Each top-level block of a body
 // that has a kei-kun equivalent becomes it ({delete} the Delete command message option, {require} the
 // allowed roles, the embed blocks the embed's parts, Carl's properties kei-kun's placeholders),
 // one that does nothing is dropped, the reply-target mention is dropped (a prefix call answering

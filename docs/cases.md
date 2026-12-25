@@ -125,7 +125,7 @@ gets `Not allowed.` Answers are ephemeral: only the member who ran the command s
 language; the DMs, the mod log and Discord's audit log use the server's ([translating.md](translating.md)).
 
 The dashboard gives staff the same edit of a reason and the same actions about a person ([dashboard.md](dashboard.md#moderation)).
-Both run one core per action (`Prepare…` and its `Run`, [architecture.md](architecture.md#moderation-actions)),
+Both run one core per action (`Prepare…` and its `Run`, [commands.md](commands.md#moderation-actions)),
 so the refusals below, the case, the DM and the post are the same on both.
 
 | Command | Answer |
@@ -287,3 +287,16 @@ Log.
 Cases record actions that happened, so shadow mode never opens one: anti-spam in shadow mode opens no
 case, and its alert goes out on its own (as does the alert of an action that failed). The commands
 ignore it: a warning, note, timeout, kick or ban given with the commands is carried out and recorded as usual.
+
+## In the code
+
+- **One case per action.** The module that takes an action opens its case and posts it after its transaction commits.
+  The case post is the alert too, so there is one message per action.
+- **Actions from Discord** (`internal/mod/native.go`, [ADR 0025](adr/0025-moderation-tools.md) §9) come by their event
+  and by the job `native`, which reads the audit log from the cursors in `mod_audit_cursors`. A page's cases and its
+  cursor are one transaction. `cases.CreateAudit` numbers an entry once: one already recorded takes no number. When two
+  transactions meet at the same entry, the second gets `ErrRecordedMeanwhile`. A handler is done then; the job
+  records its page again.
+- **Lock order.** A transaction that opens a case and touches `scheduled_actions` takes the case's number first.
+- **One poster.** `main` hands `modlog` the `core.NativeCases` of `mod`. While it is `Active`, `mod` posts these actions
+  and `modlog` doesn't.

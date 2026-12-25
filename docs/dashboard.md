@@ -1048,7 +1048,7 @@ its ID. A purge that stopped or failed on Discord's side still answers `200` wit
 shown to the owner and Administrators only.
 
 An action runs the same checks and the same steps as its command
-([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the
+([commands.md](commands.md#moderation-actions)); its case has the source `dashboard`, and the
 viewer as its moderator. For an action about a person the viewer and the person are read from Discord
 for each request, never from the session or the bot's cache. The viewer's capability, Discord
 permission, roles and timeout count as they are then: without the capability, or gone from the server,

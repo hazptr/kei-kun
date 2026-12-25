@@ -113,7 +113,7 @@ func TestTagNamesConstraints(t *testing.T) {
 	})
 }
 
-// TestTagNameRules runs the statements docs/architecture.md prescribes for the tags package:
+// TestTagNameRules runs the statements docs/tags.md prescribes for the tags package:
 // promoting an alias (demote, then promote) and removing an alias (never the primary name).
 func TestTagNameRules(t *testing.T) {
 	t.Parallel()

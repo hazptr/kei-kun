@@ -260,7 +260,7 @@ mention and the ID: most unbans, and a ban by ID of a user who isn't a member (r
 request to Discord is made for the name, so a wave of bans doesn't hold up other logging.
 Other audit entries are ignored. Entries for actions the bot took itself (anti-spam's, and the
 moderation commands' such as `/ban`) are skipped: the module that acted posts its case and alert as
-one message ([architecture.md](architecture.md#cases-and-the-audit-log)), so each action shows once.
+one message ([cases.md](cases.md#cases-and-the-audit-log)), so each action shows once.
 These posts don't create cases.
 
 ## Missed events

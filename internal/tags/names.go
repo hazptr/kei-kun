@@ -11,8 +11,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
-// cleanName is name as stored and compared: trimmed and NFC-normalised (docs/architecture.md,
-// tag names). Case is kept; comparisons go through SQL's lower().
+// cleanName is name as stored and compared: trimmed and NFC-normalised (docs/tags.md,
+// Names in the database). Case is kept; comparisons go through SQL's lower().
 func cleanName(name string) string {
 	return norm.NFC.String(strings.TrimSpace(name))
 }

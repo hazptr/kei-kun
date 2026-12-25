@@ -131,7 +131,7 @@ skip entries by the bot, so each action has one case and one mod-log post
 ### Refusals
 
 Checked before anything is deferred, sent or written, in this order (after the capability), by the
-action's `Prepare` ([architecture.md](architecture.md#moderation-actions)), which the dashboard's
+action's `Prepare` ([below](#moderation-actions)), which the dashboard's
 actions run too:
 
 | Target | Answer |
@@ -304,3 +304,60 @@ Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members
 without it that shows only at the ban's end), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
 They are part of the bot's required set, which the `kei-kun invite` link grants on first invite and the `permissions` row of
 `/status` checks ([setup.md](setup.md#permissions)).
+
+## In the code
+
+### Moderation actions
+
+Every action of `mod` has one path, shared by its command and its dashboard route
+([ADR 0025](adr/0025-moderation-tools.md) §1):
+
+- **`Prepare…`** makes every check but the capability, in the order of [Refusals](#refusals), and changes nothing. It
+  answers a `Prepared`, or the refusal the moderator reads.
+- **`Prepared.Run`** carries it out: Discord's call, the DM, the case, its post. It answers an `Outcome`, or a refusal only
+  Discord or the database can give. `Outcome.Unanswered` means the action may have happened; it is never told
+  as a failure.
+- **`Actor`** is who acts and **`Target`** who is acted on, never from the member cache. For an action about a person both are
+  read for this action. For a channel, a lockdown or a reason the dashboard takes the session's member, read at most 30 s
+  before.
+
+| | Command (`actions.go`) | Dashboard (`sectionactions.go`) |
+|---|---|---|
+| Capability | the host's gate | the dashboard's gate; for an action about a person again, on the member as read from Discord |
+| Refusal | the private answer | `409` `refused` |
+| Outcome | `Outcome.Answer()` | `ActionResult`, or `502` |
+| Discord can't be read | `Discord unavailable. Nothing done.` | `503` `discord_unavailable` |
+| Sent twice | – | done once (`once.go`), for actions about a person |
+
+**To add one**, write its `Prepare…` with the signature `prepareFunc`. The command is `runAction` with it. One without a
+target, or whose `Prepare…` reads Discord, defers itself and then calls `runDeferred`. The route is
+`actOnce` with it: its path and types go in `api.go`, its name in `memberActions`, its capability in `memberCap`. On the web
+it is an entry in `web/src/sections/mod/actions.tsx`. `TestSameOnBothSurfaces` gets a row. No permission or hierarchy
+check goes in a command handler or a route.
+
+**About a channel**, the target is a `place` (`place.go`): the channel, and the one whose overwrites count, which for a
+thread is its parent. `placeRefusal` holds every permission check, the moderator's and the bot's. `begin` and `finish` keep
+the action's row in the history. A purge has two steps: `preparePurge` picks the messages, `prepareDelete` checks
+again and deletes those and no others. The route is `actInChannel`. On the
+web it is an entry in `actions` in `web/src/sections/mod/channels.tsx`, and its name goes in `channelActionLabels`
+(`channels-model.ts`), for the filter and the label in *History*.
+
+### Temporary bans in the code
+
+[ADR 0025](adr/0025-moderation-tools.md) §2 and §3. A row in `scheduled_actions` is `pending` until it ends as `done` or
+`cancelled`. A user has at most one pending row, so an old one never lifts a later ban.
+
+- **The ban lock** (`banlock.go`) is one mutex per user, held from the read of the ban to the last record of the change.
+  Everything in `mod` that bans or unbans runs inside `withBan`, or under `tryLock` in the loop.
+- **The row comes first.** It is committed before the DM and the ban, so whatever stops the bot, something looks at
+  the ban later. `settle` reads the ban and brings the row in line, for the commands and the loop alike.
+- **The marker.** The ban's reason starts with `Tempban <row id>`, never translated. Only a ban with the pending row's
+  marker, and no later `ban` or `softban` case by the bot, is ever lifted.
+- **`started_at`** is written before the unban, and cleared when Discord refuses it. So a ban found gone was lifted by
+  the bot if it is set, by someone else if not.
+- **`wake_at`** is when the loop looks next. After a look it is written only if nobody changed it meanwhile, so a wake-up
+  during a look isn't lost.
+- **The loop** is the job `unban`: one goroutine, the oldest due row first. It pauses while Discord's global rate
+  limit lasts.
+
+`TestStops` stops the bot between every two steps. A new step gets a point there.

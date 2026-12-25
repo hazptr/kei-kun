@@ -423,3 +423,16 @@ within 30 s.
 View Channels, Send Messages, Send Messages in Threads, Read Message History (needed to reply to a
 message), and Manage Messages (deleting another member's message: the calls of tags set to
 delete them). Embed Links and Attach Files for [*Post here*](commands.md#post-here).
+
+## Names in the database
+
+A tag's name and its aliases share one list per server, `tag_names`, so an alias can't take another tag's name. The code
+keeps these rules (`TestTagNameRules`):
+
+- A name is trimmed and NFC-normalised before it is stored or compared. Upper and lower case are compared by SQL's
+  `lower()` only, never in Go. It follows the database's locale, so `É` and `é` are the same name.
+- The schema refuses an empty name, one over 64 characters, spaces at either end, and control characters.
+- A tag gets its main name in the transaction that creates it, and always has exactly one.
+- Removing an alias deletes with `AND NOT is_primary`, so it can't take the main name. All names go only with the tag.
+- Making an alias the main name takes two statements in one transaction: first the old one is demoted, then the alias
+  promoted. One `UPDATE` that swaps both can fail, since the index checks row by row.

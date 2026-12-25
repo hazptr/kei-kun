@@ -248,3 +248,34 @@ A normal stop lets running and waiting purges finish within the [shutdown
 budget](architecture.md#shutdown-budget) and otherwise ends one between two requests, with its count. At
 the next start, purges and slowmodes still `running` become `interrupted` and are posted; they aren't resumed.
 Locks, unlocks and lockdowns are.
+
+## Locks in the code
+
+[ADR 0025](adr/0025-moderation-tools.md) §7 and §8.
+
+- **A command only records** (`locks.go`). It writes the action and the lock's state (`applying`, `active`, `lifting`,
+  `ended`) in one transaction, wakes the feeder, and waits up to 10 s for the result.
+- **The feeder** (`lockwork.go`, job `locks`) is the only code that queues lock work, one item per channel. It runs at
+  start, at a signal and every minute. It waits until the bot's member and the server's roles are cached: planned
+  without them, a lock would shut staff out.
+- **An item starts from what is there.** It reads the lock and the channel and makes what is missing. One that stopped
+  anywhere is simply run again.
+- **The plan** (`lockplan.go`) is stored before the first change. For each permission it holds the state before and the one
+  set. A permission at neither is someone else's change and is left alone.
+- **`unsure_until`.** A write without a clear answer may still land. The lock counts as made or ended only when a read a
+  minute later finds the channel as it should be.
+- **Locking again** (`lockScene.again`) plans from the channel as an unlock would leave it now, so the unlock gives back
+  the same as before (`TestLockAgainPlan`).
+
+A **lockdown** (`lockdown.go`) also only records: one row for itself and a lock per channel, marked with its
+`lockdown_id`.
+
+- A lock that was there before is held: it doesn't end while the lockdown lasts, and is let go at the end.
+- `lockScene.public` picks the channels. A preview's `version` is a hash of their IDs, compared in the
+  transaction that starts the lockdown.
+- A transaction takes the lockdown's row before its locks' rows. An item changes only its own lock, and the feeder
+  does the counting, so two items never wait for each other.
+- Whoever sets `counted` in the row makes the post, so it is made once.
+
+`TestLockStops` stops the bot before and after every step. `TestLockRestores` locks and unlocks random overwrites, with
+random edits in between.

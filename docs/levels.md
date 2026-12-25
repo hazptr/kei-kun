@@ -672,18 +672,6 @@ Embed Links and Attach Files too, for posted cards ([Post here](commands.md#post
 
 ## Memory
 
-The [cards](#cards): at most 8 MiB of decoded avatars; four drawn backgrounds of at most 2.6 MiB;
-the fonts used so far, 22 MiB with all of them read (Latin and Cyrillic alone ~2 MiB, the CJK font 7.5, the
-emoji 4.4; measured); two cards drawn at once, ~6 MiB of garbage each. Reading an uploaded
-background takes up to ~120 MiB for a moment (measured: the largest progressive JPEG accepted), one
-at a time and within its request's 30 s, whatever the file.
-
-The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
-their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.
-
-Measured at the bound (`TestScaleBufferMemory`): the buffer at 100,000 members 5.0 MiB, a batch of
-100,000 rows 3.05 MiB; a kept batch and the final one coexist only in `Drain`, ~11 MiB in all. A few
-thousand members normally, ~0.2 MiB. The module's own event queues (joins, leaves, `GuildReady`)
-hold at most 4 MiB, the role queue at most 1,000 items and 1 MiB estimated (~0 normally). A message
-from a held member allocates nothing
-(`TestScaleNoAllocHeld`, ~130 ns each).
+What levels keeps in memory, and the limits, are in the [memory budget](architecture.md#memory-budget). With a few
+thousand members the XP not yet saved is about 0.2 MiB. The cards' fonts are read when first needed: about 2 MiB for
+Latin and Cyrillic, 22 MiB with all of them.
