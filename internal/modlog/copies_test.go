@@ -104,7 +104,7 @@ func newCopyHarness(tb testing.TB) *copyHarness {
 	cfg := baseConfig()
 	set := &liveSettings{s: DefaultSettings()}
 	set.s = cfg.Channels.in(set.s)
-	set.s.IgnoredChannels, set.s.AttachmentCopies = cfg.IgnoredChannels, true
+	set.s.IgnoredChannels, set.s.AttachmentCopies, set.s.AttachmentUploads = cfg.IgnoredChannels, true, true
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)

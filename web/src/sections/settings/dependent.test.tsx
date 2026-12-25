@@ -173,7 +173,7 @@ const rows: readonly Row[] = [
     choice: "attachment_copies",
     on: [true],
     off: false,
-    settings: ["attachment_max_size"],
+    settings: ["attachment_uploads", "attachment_max_size"],
   },
   {
     group: "antispam",

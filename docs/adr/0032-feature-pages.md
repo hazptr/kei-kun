@@ -117,7 +117,7 @@ is the setting. A section with nothing left goes with its heading.
 | `filing.mode` not Off | `show_reporter`, the limits, *No filing limits for* |
 | `filing.mode` Selected members | *Can file* |
 | `shared.bot_status_type` not None | `bot_status_text` |
-| `modlog.attachment_copies` | `attachment_max_size` (not the budget: it also limits the files already kept) |
+| `modlog.attachment_copies` | `attachment_uploads`, `attachment_max_size` (not the budget: it also limits the files already kept) |
 | `antispam.honeypot_channel` set | `honeypot_action`, `honeypot_delete_messages`, `honeypot_notice` |
 | `antispam.honeypot_notice` | `honeypot_notice_heading`, `_text`, `_image`, `_color`, `_counter` |
 | `antispam.honeypot_notice_counter` | `honeypot_notice_count_start` |

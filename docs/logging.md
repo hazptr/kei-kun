@@ -75,7 +75,7 @@ previews resend a message with its old edit time.
 **Delete** (red, `Message deleted`): author, channel, when it was sent, the text (up to about 3900
 characters) and an *Attachments* field (name, link, size). If the message isn't cached: only the channel
 and the send time (from the message ID), marked `not kept`. When the bot has a [copy](#attachment-copies) of one of its files, a
-*Copies* field links the message's page on the dashboard, and the post gets [the files themselves](#files-in-the-log-channel).
+*Copies* field links the message's page on the dashboard, and the post can get [the files themselves](#files-in-the-log-channel).
 
 **Bulk delete** (red, `Messages bulk deleted`): one post per bulk delete (Discord's purge, a ban with
 message deletion, anti-spam's batched deletes of honeypot repeats and late duplicate copies), not one
@@ -140,7 +140,7 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
 - **PNGs are kept as WebP**: a PNG that doesn't move is downloaded from Discord's image proxy as WebP, and its
   name ends in `.webp`. When that isn't smaller, has other dimensions or doesn't come at the first try, the file is
   kept as it was uploaded, as is every other file, JPEGs too. Name, size and SHA-256 are those of the kept file.
-- **Who sees them**: readers of the log channel, [in its posts](#files-in-the-log-channel), and holders of `modlog.messages`, on the Messages page and the member's page, but only the files
+- **Who sees them**: readers of the log channel, [in its posts](#files-in-the-log-channel) if that is on, and holders of `modlog.messages`, on the Messages page and the member's page, but only the files
   of a message that was deleted or edited, in a channel that is still logged. A file of a message that is up as
   it was sent is never served, though the bot has it. Opening a file isn't audited.
 - **Remove file** (`modlog.files.remove`, Administrators by default) deletes a file's copies, whoever posted it,
@@ -160,7 +160,7 @@ arrives, so the files of a deleted or edited message can still be seen. Settings
 
 ### Files in the log channel
 
-With *Attachment copies* on, the post of a deleted message, or of an edit that took files off, shows the bot's copies as
+With *Files in the log channel* on (`attachment_uploads`, Off by default) and *Attachment copies* too, the post of a deleted message, or of an edit that took files off, shows the bot's copies as
 uploaded files. The post goes out at once, listing the files with Discord's links; an edit then adds the copies and
 takes their lines out; the *Files removed* of an edit's post keeps them, without the link. So no post waits for its own files, and
 one whose upload fails stays as it was, with a line in the process log.

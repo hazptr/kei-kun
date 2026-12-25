@@ -150,6 +150,14 @@
   "@settings.attachment_copies.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Attachment copies, separated by commas. Write the words of your language, not a translation of these."
   },
+  "settings.attachment_uploads.label": "Files in the log channel",
+  "@settings.attachment_uploads.label": {
+    "description": "Settings form: label of the toggle that also uploads the copied files of a deleted message to its post in the log channel."
+  },
+  "settings.attachment_uploads.help": "Adds a deleted message's files to its log post. They stay there.",
+  "@settings.attachment_uploads.help": {
+    "description": "Settings form: help under the toggle Files in the log channel. 'They stay there': the bot never removes them from the post."
+  },
   "settings.attachment_max_size.label": "Largest file",
   "@settings.attachment_max_size.label": {
     "description": "Settings form: label of the largest file size copied, in megabytes."

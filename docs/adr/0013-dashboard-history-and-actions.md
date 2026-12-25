@@ -296,7 +296,8 @@ message arrives.
 - **Remove file** (`modlog.files.remove`) deletes the file wherever it was posted and refuses its hash from then on. It is
   the hash of what is stored: the same picture saved anew is another file.
 
-**In the log channel** the post of a deleted message goes out first, and an edit adds the files. A slow or refused upload
+**In the log channel**, only with `modlog.attachment_uploads`, Off by default: neither *Remove file* nor a retention
+reaches a file there. The post of a deleted message goes out first, and an edit adds the files. A slow or refused upload
 then holds up no post and loses none. At most 10 files and 20 MiB, which Discord takes in any server. Bulk deletes stay a
 transcript, since a raid's files would flood the channel.
 

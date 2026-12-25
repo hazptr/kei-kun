@@ -14,7 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
-// The copies in the log channel (ADR 0013 §16): the post of a deleted message, or of
+// The copies in the log channel (ADR 0013 §16), if attachment_uploads is on: the post of a deleted message, or of
 // files taken off one, goes out as any other, and an edit then adds the files. So no post waits
 // for its files or is lost with them. Discord's limit on edits is the channel's, though: a case's edit waits for an
 // upload there, and the posts behind it too, when messages and cases are logged in one channel.
@@ -49,10 +49,10 @@ type upload struct {
 type postEmbed func(files []Attachment, copies string) discord.Embed
 
 // postFiles posts embed, listing files, to the messages log, and has the files' copies added to the post when there
-// may be some: copies are on and an entry shows them.
+// may be some and they are to be there: uploads and copies are on, and an entry shows them.
 func (s *Module) postFiles(ctx context.Context, sc scope, messageID snowflake.ID, files []Attachment, copies string, embed postEmbed) {
 	p := logpost.Post{Embeds: []discord.Embed{embed(files, copies)}}
-	if sc.record && s.copies.on() && slices.ContainsFunc(files, func(a Attachment) bool { return !a.Forwarded }) {
+	if sc.record && s.copies.on() && s.settings.Current().AttachmentUploads && slices.ContainsFunc(files, func(a Attachment) bool { return !a.Forwarded }) {
 		p.MayShare = true
 		p.OnPosted = func(ctx context.Context, postID snowflake.ID) {
 			s.copies.enqueueUpload(ctx, upload{channelID: sc.logCh, postID: postID, messageID: messageID, files: files, embed: embed})

@@ -26,6 +26,7 @@ const (
 	keyMessageCacheTTL = "message_cache_ttl"
 	keyMessageLogTTL   = "message_log_ttl"
 	keyMemberEventsTTL = "member_events_ttl"
+	keyAttachUploads   = "attachment_uploads"
 	keyAttachMaxSize   = "attachment_max_size"
 	keyAttachBudget    = "attachment_budget"
 )
@@ -72,7 +73,9 @@ type Settings struct {
 	LogTTL          time.Duration // how long recorded edits and deletes are kept (message_log)
 	MemberEventsTTL time.Duration // how long member_events rows are kept
 	// AttachmentCopies copies the attachments of logged messages.
-	AttachmentCopies  bool
+	AttachmentCopies bool
+	// AttachmentUploads adds a deleted message's copies to its post in the log channel, where nothing removes them.
+	AttachmentUploads bool
 	AttachmentMaxSize int // MB: a larger file is recorded too_large without a download
 	AttachmentBudget  int // GB the copies may use, counted by distinct file
 }
@@ -107,7 +110,7 @@ func (s Settings) Validate() error {
 
 // DefaultSettings are modlog's defaults: a week of cached messages, 30 days of recorded edits and
 // deletes, three years of member history, no log channel, none ignored; attachment copies off (members'
-// files are kept only once an admin says so), up to 8 MB a file and 20 GB in all once on.
+// files are kept, or put in the log channel, only once an admin says so), up to 8 MB a file and 20 GB in all once on.
 func DefaultSettings() Settings {
 	return Settings{
 		CacheTTL: 7 * 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: 3 * 365 * duration.Day,
@@ -151,6 +154,9 @@ func SettingsSpec() settings.Spec[Settings] {
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
 			settings.Bool(KeyAttachmentCopies, func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
 				Section: attachments, Search: true, Protected: true,
+			}),
+			settings.Bool(keyAttachUploads, func(s *Settings) *bool { return &s.AttachmentUploads }, settings.Opts{
+				Section: attachments, Protected: true, When: settings.When{Key: KeyAttachmentCopies},
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
 				Section: attachments, Protected: true, When: settings.When{Key: KeyAttachmentCopies},

@@ -292,3 +292,20 @@ func TestUploadName(t *testing.T) {
 		t.Errorf("body %s", b.Buffer)
 	}
 }
+
+// TestPostFilesOff: with uploads off the files are copied all the same, for the dashboard, and the post
+// of the deleted message lists them and links the page, but gets none.
+func TestPostFilesOff(t *testing.T) {
+	t.Parallel()
+	h := newCopyHarness(t)
+	h.set.set(func(s *Settings) { s.AttachmentUploads = false })
+	h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1))))
+	h.drain(t)
+	h.deleteMessage(chanA, 1)
+	h.addFiles(t)
+	h.wantPosted(t, nil, []int{1})
+	var state string
+	if err := h.db.QueryRow(t.Context(), `SELECT state FROM attachment_copies`).Scan(&state); err != nil || state != "stored" {
+		t.Errorf("copy %q, %v, want it stored", state, err)
+	}
+}

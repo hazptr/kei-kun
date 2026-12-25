@@ -373,7 +373,8 @@ The settings have no variables: they start at their defaults and are set on the 
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `modlog` `attachment_copies` | `false` | `true`, `false` | Copy attachments, and show those of deleted messages [in the log channel](logging.md#files-in-the-log-channel). Applies at once; turned off, the copies there stay until they run out. |
+| `modlog` `attachment_copies` | `false` | `true`, `false` | Copy attachments, for the dashboard. Applies at once; turned off, the copies there stay until they run out. |
+| `modlog` `attachment_uploads` | `false` | `true`, `false` | Upload a deleted message's copies [to its post in the log channel](logging.md#files-in-the-log-channel) too. Nothing removes them there. Needs `attachment_copies`. |
 | `modlog` `attachment_max_size` | `8` | `1` to `25` (MB) | Larger files aren't downloaded; their row says `too_large`. The size as uploaded counts. |
 | `modlog` `attachment_budget` | `20` | `1` to `500` (GB) | Room the copies may use, counted by distinct file (a file posted many times counts once). |
 

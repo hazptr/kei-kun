@@ -1,6 +1,7 @@
 package modlog
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -111,7 +112,8 @@ func TestSettingsSpec(t *testing.T) {
 		"log_messages channel Log channels", "log_members channel Log channels", "log_member_updates channel Log channels",
 		"ignored_channels channels Message logging", "message_cache_ttl duration Message logging",
 		"message_log_ttl duration Message logging", "member_events_ttl duration Member history",
-		"attachment_copies bool Attachment copies", "attachment_max_size int Attachment copies",
+		"attachment_copies bool Attachment copies", "attachment_uploads bool Attachment copies",
+		"attachment_max_size int Attachment copies",
 		"attachment_budget int Attachment copies",
 	}
 	if !slices.Equal(got, want) {
@@ -139,11 +141,20 @@ func TestSettingsMemberEventsTTL(t *testing.T) {
 	}
 }
 
+// TestSettingsUploadsAfterUpdate: settings stored before attachment_uploads existed, copies on, upload nothing.
+func TestSettingsUploadsAfterUpdate(t *testing.T) {
+	t.Parallel()
+	s, problems := settings.Decode(SettingsSpec(), map[string]json.RawMessage{"attachment_copies": json.RawMessage("true")})
+	if len(problems) > 0 || !s.AttachmentCopies || s.AttachmentUploads {
+		t.Errorf("copies %v, uploads %v, problems %v", s.AttachmentCopies, s.AttachmentUploads, problems)
+	}
+}
+
 func TestSettingsAttachments(t *testing.T) {
 	t.Parallel()
 	d := DefaultSettings()
-	if d.AttachmentCopies || d.AttachmentMaxBytes() != 8<<20 || d.AttachmentBudgetBytes() != 20<<30 {
-		t.Errorf("defaults: copies %v, max %d B, budget %d B", d.AttachmentCopies, d.AttachmentMaxBytes(), d.AttachmentBudgetBytes())
+	if d.AttachmentCopies || d.AttachmentUploads || d.AttachmentMaxBytes() != 8<<20 || d.AttachmentBudgetBytes() != 20<<30 {
+		t.Errorf("defaults: copies %v, uploads %v, max %d B, budget %d B", d.AttachmentCopies, d.AttachmentUploads, d.AttachmentMaxBytes(), d.AttachmentBudgetBytes())
 	}
 	s := DefaultSettings()
 	s.AttachmentMaxSize = 30

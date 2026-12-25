@@ -1328,6 +1328,32 @@
               "when": null
             },
             {
+              "key": "attachment_uploads",
+              "kind": "bool",
+              "label": "Files in the log channel",
+              "help": "Adds a deleted message's files to its log post. They stay there.",
+              "value": false,
+              "default": false,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "attachment_copies",
+                "values": []
+              }
+            },
+            {
               "key": "attachment_max_size",
               "kind": "int",
               "label": "Largest file",
