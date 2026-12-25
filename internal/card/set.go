@@ -80,7 +80,12 @@ func (t *typesetter) set(d *drawn, st style, px float64) (*setText, error) {
 	if len(d.text) == 0 {
 		return s, nil
 	}
-	in.Text = d.text
+	in.Text = slices.Clone(d.text)
+	for i, r := range in.Text {
+		if r == '\t' {
+			in.Text[i] = ' '
+		}
+	}
 	breaks, level := t.breaks(d), levels(d.text, s.rtl)
 	for start := 0; start < len(d.text); {
 		end := start + 1
@@ -178,7 +183,7 @@ func (t *typesetter) breaks(d *drawn) []lineBreak {
 	out := make([]lineBreak, len(d.text))
 	t.clusters.Init(d.text)
 	for it := t.clusters.GraphemeIterator(); it.Next(); {
-		if at := it.Grapheme().Offset; at > 0 && !leads(d.text[at-1]) {
+		if at := it.Grapheme().Offset; at > 0 && (!leads(d.text[at-1]) || leads(d.text[at])) {
 			out[at] = breakInWord
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 
 	"github.com/disgoorg/snowflake/v2"
 	ot "github.com/go-text/typesetting/font/opentype"
@@ -28,7 +29,7 @@ type Quote struct {
 var (
 	// ErrNoText: nothing of it would show, or only spoilers.
 	ErrNoText = errors.New("no text to draw")
-	// ErrNoFont: a letter, number or sign in it has no font, and without it the text would say
+	// ErrNoFont: a letter, number, sign or mark that crosses one out has no font, and without it the text would say
 	// something else.
 	ErrNoFont = errors.New("no font for the text")
 )
@@ -106,7 +107,8 @@ func (t *typesetter) drawable(text msgtext.Text) error {
 	return nil
 }
 
-// Quote draws a quote; the errors are Drawable's too.
+// Quote draws a quote; the errors are Drawable's too, and ErrNoText for a text that starts with one letter wider
+// than the card, made of many joined ones.
 func (r *Renderer) Quote(ctx context.Context, t Theme, v *Quote) ([]byte, error) {
 	p, err := r.painter(ctx)
 	if err != nil {
@@ -200,6 +202,9 @@ func (t *typesetter) quote(v *Quote) (quoteText, error) {
 		}
 	}
 	l.crop(most)
+	if !slices.ContainsFunc(l.lines, func(ln quoteLine) bool { return ln.part.to > ln.part.from }) {
+		return quoteText{}, ErrNoText // a letter wider than the card
+	}
 	return l, nil
 }
 

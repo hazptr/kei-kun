@@ -14,13 +14,21 @@ import (
 )
 
 // The markup is read as Discord's apps do: from left to right, at each place the first form that is
-// closed later on, whose inside is then read alone. The apps' rules are only known from how they
-// behave, so where another way to read a spoiler is possible, what either of them hides is covered.
+// closed later on, whose inside is then read alone.
+//
+// The apps' rules are only known from how they behave, and showing what a spoiler hides is worse than
+// covering too much. So there is one rule for spoilers: every bar ("||") and backtick must find its
+// partner, both in the text read form by form and in each line read alone, and what either reading
+// hides is covered. When one is left over, the signs may pair in another way (a heading, a list item
+// and the like end where their line does), and everything from the first bar to the last is covered.
+
+// bars is the sign of a spoiler.
+const bars = "||"
 
 // char is a character of the message.
 type char struct {
 	r rune
-	// hidden: a spoiler covers it when the message is read without its lines and links (cover).
+	// hidden: a spoiler covers it, whatever the form it is read in says.
 	hidden bool
 }
 
@@ -39,6 +47,7 @@ type parser struct {
 	line  Paragraph // the one being read
 	open  []byte    // the text of its last span
 	flag  bool      // the character before is the black flag or one of its tags
+	alone bool      // a bar or backtick has no partner
 }
 
 // Parse reads a message's content. The names and words in it are text whatever is in them.
@@ -48,54 +57,94 @@ func Parse(content string, names Names, words Words) Text {
 	for _, r := range content {
 		cs = append(cs, char{r: r})
 	}
-	cover(cs)
-	p := &parser{names: names, words: words}
-	p.read(cs, look{lines: true})
-	p.endLine(false)
+	paired := cover(cs)
+	p := parser{names: names, words: words}
+	p.message(cs)
+	if !paired || p.alone {
+		coverAll(cs)
+		p = parser{names: names, words: words}
+		p.message(cs)
+	}
 	return p.out.tidy()
 }
 
-// cover hides what the spoilers of cs cover when nothing but code and escapes is looked at. A backtick
-// that opens no code leaves a doubt what is code: then code hides no spoiler either.
-func cover(cs []char) {
-	doubt := false
-	for i := 0; i < len(cs); {
+func (p *parser) message(cs []char) {
+	p.read(cs, look{lines: true})
+	p.endLine(false)
+}
+
+// cover hides what the spoilers of cs cover when each line is read alone, looking at nothing but code
+// and escapes; false when a bar or backtick is left over.
+func cover(cs []char) (paired bool) {
+	paired = true
+	// fresh: nothing but the signs of a quote is before i on its line, which ends at end.
+	for i, end, fresh := 0, lineEnd(cs, 0), true; i < len(cs); {
+		line := cs[i:end]
 		switch {
-		case escaped(cs[i:]):
+		case i == end:
+			i++
+			end, fresh = lineEnd(cs, i), true
+			continue
+		case fresh && (cs[i].r == ' ' || cs[i].r == '>'):
+			i++
+			continue
+		case escaped(line):
 			i += 2
 		case cs[i].r == '`':
-			if c, ok := codeAt(cs[i:]); ok {
-				i += c.size
-				continue
+			c, ok := codeAt(line)
+			if !ok && fresh { // code may have more lines, but not in a heading or a list
+				c, ok = codeAt(cs[i:])
 			}
-			doubt = true
-			i += run(cs[i:])
+			if !ok {
+				c.size = run(line)
+			}
+			paired = paired && ok
+			i += c.size
+			end = lineEnd(cs, i)
+		case starts(line, bars):
+			n := spoilerAt(line)
+			hide(line[:n])
+			paired = paired && n > 0
+			i += max(n, 1)
 		default:
-			i += max(hide(cs[i:]), 1)
+			i++
 		}
+		fresh = false
 	}
-	if doubt {
-		for i := 0; i < len(cs); {
-			i += max(hide(cs[i:]), 1)
-		}
+	return paired
+}
+
+// lineEnd is where the line of the character at i ends.
+func lineEnd(cs []char, i int) int {
+	if end := index(cs, i, "\n"); end >= 0 {
+		return end
+	}
+	return len(cs)
+}
+
+// coverAll hides everything from the first bar to the last.
+func coverAll(cs []char) {
+	first, last := index(cs, 0, bars), len(cs)-len(bars)
+	for last > first && !starts(cs[last:], bars) {
+		last--
+	}
+	if first >= 0 && last > first+len(bars) {
+		hide(cs[first : last+len(bars)])
 	}
 }
 
-// hide hides the spoiler cs starts with and returns its size, 0 without one.
-func hide(cs []char) int {
-	n := spoilerAt(cs)
-	for i := range n {
+func hide(cs []char) {
+	for i := range cs {
 		cs[i].hidden = true
 	}
-	return n
 }
 
 // spoilerAt is the size of the spoiler cs starts with, its signs included; 0 without one.
 func spoilerAt(cs []char) int {
-	if !starts(cs, "||") {
+	if !starts(cs, bars) {
 		return 0
 	}
-	if end := index(cs, 3, "||"); end > 0 {
+	if end := index(cs, 3, bars); end > 0 {
 		return end + 2
 	}
 	return 0
@@ -125,7 +174,7 @@ func (p *parser) lineStart(cs []char, l look) (size int, again bool) {
 	switch {
 	case !l.quoted && starts(rest, ">>> "):
 		l.quoted = true
-		p.read(rest[4:], l)
+		p.read(rest[4+indent(rest[4:]):], l)
 		p.endBlock()
 		return len(cs), false
 	case !l.quoted && starts(rest, "> "):
@@ -190,15 +239,16 @@ func (p *parser) next(cs []char, l look) int {
 	case '`':
 		size = p.code(cs, l)
 	case '|':
-		if size = spoilerAt(cs); size > 0 {
-			p.covered(cs[2:size-2], l)
-		}
+		size = p.spoiler(cs, l)
 	case '*', '_', '~':
 		size = p.styled(cs, l)
 	case '<':
 		size = p.angle(cs, l)
 	case '[':
 		size = p.link(cs, l)
+	case '¯':
+		size = shrug(cs)
+		p.show(cs[:size], l)
 	case 'h', 'H':
 		size = address(cs)
 		p.show(cs[:size], l)
@@ -212,6 +262,26 @@ func (p *parser) next(cs []char, l look) int {
 	}
 	p.show(cs[:size], l)
 	return size
+}
+
+// spoiler covers the spoiler cs starts with; 0 without one.
+func (p *parser) spoiler(cs []char, l look) int {
+	size := spoilerAt(cs)
+	if size > 0 {
+		p.covered(cs[2:size-2], l)
+	} else if starts(cs, bars) {
+		p.alone = true
+	}
+	return size
+}
+
+// shrug is the size of the shrug cs starts with, whose arm the apps don't take for an escape; 0 without one.
+func shrug(cs []char) int {
+	face := []rune(`¯\_(ツ)_/¯`)
+	if len(cs) >= len(face) && text(cs[:len(face)]) == string(face) {
+		return len(face)
+	}
+	return 0
 }
 
 // escaped reports whether cs starts with a backslash that makes the sign after it a character.
@@ -289,6 +359,7 @@ func (p *parser) code(cs []char, l look) int {
 	if !ok {
 		n := run(cs)
 		p.show(cs[:n], l)
+		p.alone = true
 		return n
 	}
 	if c.block && len(p.line.Spans) > 0 {
@@ -556,37 +627,44 @@ func (p *parser) bar(n int, l look) {
 
 // show adds characters of the message. Of those that show nothing only the ones a script or an emoji
 // needs stay, and those that set a direction, without which the text would read in another order than
-// its readers saw. A letter crossed out with a combining line is struck.
+// its readers saw. What is crossed out with a combining line is struck.
 func (p *parser) show(cs []char, l look) {
 	struck := l.struck
 	for i, c := range cs {
 		if through(cs, i) {
-			continue // seen with the letter
+			continue // seen with the character before
 		}
-		if i == 0 || !unicode.Is(unicode.M, c.r) { // else as its letter
+		if i == 0 || !unicode.Is(unicode.M, c.r) { // else as the one before
 			l.struck = struck || crossed(cs[i:])
 		}
 		p.flag = c.r == 0x1f3f4 || p.flag && c.r >= 0xe0020 && c.r <= 0xe007f
 		switch {
-		case Blank(c.r):
+		case Blank(c.r) && c.r != '\t': // a tab parts words of different directions
 			p.say(" ", l, c.hidden)
-		case p.flag || Direction(c.r) || !discordfmt.Invisible(c.r):
+		case p.flag || c.r == '\t' || Direction(c.r) || !discordfmt.Invisible(c.r):
 			p.say(string(c.r), l, c.hidden)
 		}
 	}
 }
 
-// through reports a combining line through the letter before i.
+// through reports a combining line that strikes the character before i.
 func through(cs []char, i int) bool {
-	return line(cs[i].r) && i > 0 && (unicode.In(cs[i-1].r, unicode.L, unicode.N, unicode.M) || Blank(cs[i-1].r))
+	if !line(cs[i].r) {
+		return false
+	}
+	for i > 0 && unicode.Is(unicode.M, cs[i].r) {
+		i--
+	}
+	return crossed(cs[i:])
 }
 
-// line reports a combining line through a letter.
-func line(r rune) bool { return r >= 0x335 && r <= 0x338 }
+// line reports a combining line through a character.
+func line(r rune) bool { return r >= 0x334 && r <= 0x338 }
 
-// crossed reports whether the first character of cs has a combining line through it.
+// crossed reports whether a combining line strikes the first character of cs. One in a sign of
+// mathematics makes another sign of it (≠).
 func crossed(cs []char) bool {
-	if !unicode.In(cs[0].r, unicode.L, unicode.N) && !Blank(cs[0].r) {
+	if !unicode.IsGraphic(cs[0].r) || unicode.Is(unicode.M, cs[0].r) {
 		return false
 	}
 	for _, c := range cs[1:] {
@@ -594,7 +672,7 @@ func crossed(cs []char) bool {
 			return false
 		}
 		if line(c.r) {
-			return true
+			return c.r != 0x338 || !unicode.Is(unicode.Sm, cs[0].r)
 		}
 	}
 	return false

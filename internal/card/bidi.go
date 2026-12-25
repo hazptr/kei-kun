@@ -21,18 +21,15 @@ const maxDepth = 125
 // opens reports the start of an isolate: text whose direction is its own.
 func opens(c bidi.Class) bool { return c == bidi.LRI || c == bidi.RLI || c == bidi.FSI }
 
-// rightToLeft reports the direction of a text by its classes: its first letter's outside isolates (P2, P3),
-// of an isolate's inside when it is that.
+// rightToLeft reports the direction of a text by its classes: its first letter's outside isolates (P2, P3).
 func rightToLeft(text []bidi.Class) bool {
 	depth := 0
 	for _, c := range text {
 		switch {
 		case opens(c):
 			depth++
-		case c == bidi.PDI && depth == 0:
-			return false // the isolate's end
 		case c == bidi.PDI:
-			depth--
+			depth = max(depth-1, 0) // one that ends nothing doesn't count
 		case depth > 0:
 		case c == bidi.L:
 			return false
@@ -64,8 +61,11 @@ func levels(text []rune, rtl bool) []uint8 {
 	for _, sequence := range e.sequences() {
 		e.resolve(sequence, level)
 	}
-	for i, out := range e.out { // what sets directions goes with what is before it
-		if out {
+	for i, out := range e.out {
+		switch {
+		case classOf(text[i]) == bidi.S: // a tab parts what is beside it (L1)
+			level[i] = e.base
+		case out: // what sets directions goes with what is before it
 			level[i] = e.base
 			if i > 0 {
 				level[i] = level[i-1]
@@ -130,7 +130,7 @@ func (w *walk) step(i int) {
 	switch {
 	case opens(c):
 		w.take(i)
-		rtl := c == bidi.RLI || c == bidi.FSI && rightToLeft(w.class[i+1:])
+		rtl := c == bidi.RLI || c == bidi.FSI && rightToLeft(w.inside(i))
 		w.push(rtl, bidi.ON, true)
 	case c == bidi.PDI:
 		w.close(w.match[i] >= 0)
@@ -158,6 +158,14 @@ func (w *walk) step(i int) {
 	default:
 		w.take(i)
 	}
+}
+
+// inside are the classes in the isolate that opens at i.
+func (w *walk) inside(i int) []bidi.Class {
+	if end := w.match[i]; end > i {
+		return w.class[i+1 : end]
+	}
+	return w.class[i+1:]
 }
 
 // take sets the character at i in the direction around it.

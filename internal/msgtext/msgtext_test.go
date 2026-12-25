@@ -83,7 +83,7 @@ func TestParse(t *testing.T) {
 		{"code", "`**a** ||b|| <@1>`", "**a** ||b|| <@1>"},
 		{"code with a backtick", "``a`b`` c", "a`b c"},
 		{"code not closed", "it`s **a**", "it`s a"},
-		{"code block", "a\n```go\nif x {\n\ty()\n}\n```\nb", "a|if x {| y()|}|b"},
+		{"code block", "a\n```go\nif x {\n\ty()\n}\n```\nb", "a|if x {|\ty()|}|b"},
 		{"code block inside a line", "a ```b!\nc``` d", "a |b!|c| d"},
 		{"code block of one word", "```go```", "go"},
 		{"code block with marks at line starts", "```\n> a\n# b\n- c\n```", "> a|# b|- c"},
@@ -100,12 +100,28 @@ func TestParse(t *testing.T) {
 		{"mention in a spoiler", "||<@1>||", "[#4]"},
 		{"emoji in a spoiler", "||<:cool:5>||", "[#9]"},
 		{"spoiler in code", "`||a||` ||b||", "||a|| [#1]"},
-		{"spoiler escaped", `\||a|| b`, "||a|| b"},
+		{"spoiler escaped", `\|\|a\|\| b`, "||a|| b"},
+		{"half escaped", `\||a|| b`, "[#5] b"},
 		{"spoiler in a link", "[a ||bc||](https://x.example)", "a [#2]"},
 		{"spoiler in an address", "https://x.example/||abc||", "https://x.example/[#7]"},
 		{"spoiler across a link's end", "[a||b](https://x.example) ||c||", "a[#5]"},
 		{"spoiler across a quote's end", "> ||a\nb||", "> [#3]|[#3]"},
-		{"spoiler with doubtful code", "`` a || b` ||c||", "`` a [#4]c||"},
+		{"spoiler with doubtful code", "`` a || b` ||c||", "`` a [#7]"},
+		{"bar left over", "a || b", "a || b"},
+		{"bar left over in a heading", "# a || b\n||c||", "a [#5]"},
+		{"in small text", "-# a || b\n||c||", "a [#5]"},
+		{"in a list", "- x || y\n- ||c||", "• x [#7]"},
+		{"in a numbered list", "1. x || y\n2. ||c||", "1. x [#8]"},
+		{"in a quoted list", "> - x || y\n> - ||c||", "> • x [#7]"},
+		{"bar left over after a spoiler", "||a|| b || c", "[#6] c"},
+		{"backtick left over", "``||a`||b||", "``[#5]"},
+		{"backtick left over in a heading", "# `\n||a|| `||b||", "[#7]"},
+		{"bars left over in bold and italic", "**|| a** b *|| c* ||d|| e", "[#13] e"},
+		{"backticks left over in italic", "*` a* ||b|| *` c* ||d|| e", "` a [#7] e"},
+		{"bars in code of two lines", "`a || b\nc || d` ||e||", "a || b|c || d [#1]"},
+		{"bars in a code block", "```\na || b\nc || d\n```\n||e||", "a || b|c || d|[#1]"},
+		{"bars in a listed code block", "- ```\na || b\nc || d\n```", "• |a [#4]|[#4] d"},
+		{"emoji covered by another reading", "> ||a\n<:cool:5><@1> b||", "> [#3]|[#6]"},
 
 		// Struck text says the opposite without its line.
 		{"struck", "~~a b~~ c", "[~a b~] c"},
@@ -115,12 +131,14 @@ func TestParse(t *testing.T) {
 		{"one tilde", "~a~", "~a~"},
 		{"struck with combining lines", "a\u0336b\u0336 \u0336c\u0336 d", "[~ab c~] d"},
 		{"struck among other marks", "e\u0301\u0336x", "[~e\u0301~]x"},
+		{"struck signs", "a\u0336,\u0336 \u0336\U0001f44d\u0336", "[~a, \U0001f44d~]"},
 		{"not equal", "a =\u0338 b", "a =\u0338 b"},
 
 		// Other people's words.
 		{"quoted", "> a\nb", "> a|b"},
 		{"quoted lines", "> a\n> **b**\nc", "> a|> b|c"},
 		{"all quoted", "a\n>>> b\nc\n> d", "a|> b|> c|> > d"},
+		{"all quoted after spaces", ">>>   a", "> a"},
 		{"not quoted", ">a\n1 > 2", ">a|1 > 2"},
 		{"quoted code", "> ```\n> a\n> ```\nb", "> a|b"},
 		{"quoted twice over", "> > a", "> > a"},
@@ -159,6 +177,7 @@ func TestParse(t *testing.T) {
 		// Escapes.
 		{"escapes", `\*a\* \\ \_ \a`, `*a* \ _ \a`},
 		{"shrug", `¯\\\_(ツ)\_/¯`, `¯\_(ツ)_/¯`},
+		{"shrug as typed", `¯\_(ツ)_/¯ _a_`, `¯\_(ツ)_/¯ a`},
 		{"escaped mark", `**a\*\*`, `**a**`},
 		{"escaped mention", `\<@1>`, "<@1>"},
 
@@ -209,14 +228,14 @@ func leaked(t Text) bool {
 }
 
 // TestSpoilersStay: what stands in a closed spoiler is nowhere in the result, whatever markup is around
-// and in it: messages put together at random, each part closed or not.
+// and in it: messages put together at random, each part closed or not, bars and backticks before it too.
 func TestSpoilersStay(t *testing.T) {
 	t.Parallel()
 	parts := []string{
-		"a", " ", "\n", "*", "**", "_", "__", "~~", "> ", ">>> ", "# ", "- ", "[", "](https://x.example)", "](", ")",
+		"a", " ", "\n", "*", "**", "_", "__", "~~", "> ", ">>> ", "# ", "-# ", "- ", "1. ", "||", "`", "``", "```", "\\", "\n# ", "\n- ", "[", "](https://x.example)", "](", ")",
 		"https://x.example/", "<", ">", "<@1>", "<:a:5>", "\u0336", "\u200b", "\u202e", "(", "1. ", "||z||", "`c`", "```d```", `\*`,
 	}
-	// Bars and code after the first bars could make another pair of them, or code of them.
+	// A lone bar or backtick after the spoiler's could be the partner of one before, which opens the spoiler.
 	open := strings.NewReplacer("|", "", "`", "")
 	rnd := rand.New(rand.NewPCG(7, 0))
 	for range 60_000 {
@@ -227,17 +246,17 @@ func TestSpoilersStay(t *testing.T) {
 			}
 			return b
 		}
-		in := some(8) + "||" + secret + open.Replace(some(4)) + secret + "||" + strings.ReplaceAll(some(8), "`", "")
+		in := some(8) + "||" + secret + open.Replace(some(4)) + secret + "||" + open.Replace(some(8))
 		if got := parse(in); leaked(got) {
 			t.Fatalf("%q reads %q", in, notation(got))
 		}
 	}
 }
 
-// FuzzParse: anything can be read; without code and escapes, which make bars plain characters, nothing
-// between the first pair of bars is shown.
+// FuzzParse: anything can be read, and what is between two bars isn't shown when no bar or backtick that
+// could pair with them comes after.
 func FuzzParse(f *testing.F) {
-	for _, s := range []string{"a ||b|| c", "> ||a\nb||", "[a||b](https://x.example) ||c||", "**||a** b||", "~~||a~~||", "https://a.example||b||", "||a|||b||"} {
+	for _, s := range []string{"a ||b|| c", "> ||a\nb||", "[a||b](https://x.example) ||c||", "**||a** b||", "~~||a~~||", "https://a.example||b||", "||a|||b||", "# a || b\n", "- a || b\n- ", "``||a`", "`\n"} {
 		f.Add(s, s)
 	}
 	f.Fuzz(func(t *testing.T, before, inside string) {
@@ -250,7 +269,12 @@ func FuzzParse(f *testing.F) {
 				return r
 			}, s)
 		}
-		in := clean(before) + "||" + clean(inside) + secret + "||" + clean(before)
+		in := strings.Map(func(r rune) rune {
+			if strings.ContainsRune(secret, r) {
+				return -1
+			}
+			return r
+		}, before) + "||" + clean(inside) + secret + "||" + clean(before)
 		if got := parse(in); leaked(got) {
 			t.Errorf("%q reads %q", in, notation(got))
 		}

@@ -8,14 +8,24 @@ import (
 	"image/png"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
+// seen is text in the order it is drawn in.
+func seen(text []rune, level []uint8) []int {
+	at := make([]int, len(text))
+	for i := range at {
+		at[i] = i
+	}
+	visual(at, func(i *int) uint8 { return level[*i] })
+	return at
+}
+
 // TestLevels: numbers and foreign words in right-to-left text and the other way round, brackets and signs,
-// by the order they are seen in. Capitals stand for Hebrew letters. (All cases of Unicode's BidiCharacterTest
-// 15.0 but those of several paragraphs came out right when this was written.)
+// by the order they are seen in. Capitals stand for Hebrew letters.
 func TestLevels(t *testing.T) {
 	t.Parallel()
 	hebrew := func(r rune) rune {
@@ -44,24 +54,76 @@ func TestLevels(t *testing.T) {
 		{"a \u202dAB\u202c b", "a \u202dAB\u202c b"},
 		{"a \u2067b, AB\u2069, c", "a \u2067BA ,b\u2069, c"},
 		{"\u2068AB\u2069 cd", "\u2068BA\u2069 cd"},
+		{"\u2068ab\u2069 CD", "DC \u2069ab\u2068"},
+		{"A\u0301\u0302", "\u0302\u0301A"},
+		{"\u2069AB, cd!", "!cd ,BA\u2069"},
+		{"ab A\u0301 (\u2067B", "ab \u0301A (\u2067B"},
+		{"A \u202ab\u202c(c)", "b\u202c(c)\u202a A"},
+		{"a A\tB", "a A\tB"},
 	} {
 		in := []rune(strings.Map(hebrew, c.in))
-		type item struct {
-			r     rune
-			level uint8
-		}
-		items := make([]item, len(in))
-		level := levels(in, rightToLeft(classes(in)))
-		for i, r := range []rune(c.in) {
-			items[i] = item{r, level[i]}
-		}
-		visual(items, func(i *item) uint8 { return i.level })
-		got := ""
-		for _, i := range items {
-			got += string(i.r)
+		got, shown := "", []rune(c.in)
+		for _, i := range seen(in, levels(in, rightToLeft(classes(in)))) {
+			got += string(shown[i])
 		}
 		if got != c.want {
 			t.Errorf("%q shows as %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestLevelsUnicode: cases of Unicode's BidiCharacterTest 15.0, one or more for every rule: the characters, the
+// line's direction (2: by its first letter) and the one found, the levels (x: any) and the order. All 91,707 of
+// one paragraph came out right when this was written.
+func TestLevelsUnicode(t *testing.T) {
+	t.Parallel()
+	for _, c := range []string{
+		"061C 0020 0031 002D 0032;0;0;1 1 2 1 2;4 3 2 1 0",
+		"0627 202B 002A 202C 0020 0031 002D 0032;0;0;1 x 1 x 1 2 2 2;5 6 7 4 2 0",
+		"062A 0031 002F 0032;2;1;1 2 2 2;1 2 3 0",
+		"0025 0661 0028 0662 0029;2;0;0 2 1 2 1;0 4 3 2 1",
+		"0661 002D 0031;0;0;2 0 0;0 1 2",
+		"0061 0028 0031 0029;1;1;2 2 2 2;0 1 2 3",
+		"0028 0061 0029 0031;1;1;1 2 1 2;3 2 1 0",
+		"05D0 0028 0031 0029;0;0;1 1 2 1;3 2 1 0",
+		"0061 0028 0062 0029 0331;1;1;2 2 2 2 2;0 1 2 3 4",
+		"05D0 0028 05D1 0029 0331;0;0;1 1 1 1 1;4 3 2 1 0",
+		"0028 05D0 0029;0;0;0 1 0;0 1 2",
+		"0061 0028 0661 0029;0;0;0 0 2 0;0 1 2 3",
+		"05D0 0028 05D1;0;0;1 1 1;2 1 0",
+		"05D0 202B 05D1 202C 0020 0031 0020 0032;0;0;1 x 1 x 1 2 1 2;7 6 5 4 2 0",
+		"0061 0020 2329 0062 002E 0031 3009;1;1;2 2 2 2 2 2 2;0 1 2 3 4 5 6",
+		"202A 0661 0028 05D0 0029;2;1;x 4 3 3 3;4 3 2 1",
+		"202A 05D0 0028 05D1 202C 202D 0029;2;1;x 3 3 3 x x 2;3 2 1 6",
+		"202B 0061 0028 0062 202C 202E 0029;2;0;x 2 2 2 x x 1;6 1 2 3",
+		"202D 0028 202C 202A 05D0 0029 05D1;2;1;x 2 x x 3 3 3;1 6 5 4",
+		"0061 0028 0062 005B 0063 2068 05D0 2069 0064 005D 0065 0029 0066;0;0;0 0 0 0 0 0 1 0 0 0 0 0 0;0 1 2 3 4 5 6 7 8 9 10 11 12",
+		"05D0 2066 202A 2069 05D1;0;0;1 1 x 1 1;4 3 1 0",
+		"0661 0009 0028 0662 0029;2;0;2 0 1 2 1;0 1 4 3 2",
+	} {
+		part := strings.Split(c, ";")
+		hexes := strings.Fields(part[0])
+		text := make([]rune, 0, len(hexes))
+		for _, hex := range hexes {
+			r, err := strconv.ParseUint(hex, 16, 32)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text = append(text, rune(r))
+		}
+		rtl := part[1] == "1" || part[1] == "2" && rightToLeft(classes(text))
+		level, want := levels(text, rtl), strings.Fields(part[3])
+		var order []string
+		for _, i := range seen(text, level) {
+			if want[i] != "x" {
+				order = append(order, strconv.Itoa(i))
+				if got := strconv.Itoa(int(level[i])); got != want[i] {
+					t.Errorf("%s: level %s at %d", c, got, i)
+				}
+			}
+		}
+		if got := strings.Join(order, " "); got != part[4] || rtl != (part[2] == "1") {
+			t.Errorf("%s: order %s, right to left %v", c, got, rtl)
 		}
 	}
 }
@@ -156,6 +218,18 @@ func TestQuoteLayout(t *testing.T) {
 	}
 }
 
+// TestQuoteTooWide: a text of one letter wider than the card is refused, not drawn as an ellipsis.
+func TestQuoteTooWide(t *testing.T) {
+	t.Parallel()
+	ts := newTestTypesetter()
+	wide := strings.TrimSuffix(strings.Repeat("👩\u200d", 60), "\u200d")
+	if _, err := ts.quote(quoteOf("J", "j", wide)); !errors.Is(err, ErrNoText) {
+		t.Errorf("alone: %v", err)
+	}
+	l := laid(t, ts, "so "+wide)
+	l.check(t, "after a word")
+}
+
 // TestQuotedSide: the bar beside quoted lines is on the side their text begins, one for all of them.
 func TestQuotedSide(t *testing.T) {
 	t.Parallel()
@@ -189,6 +263,13 @@ func TestDrawable(t *testing.T) {
 		{"tibetan", "hello ཀ", ErrNoFont},
 		{"ethiopic", "ሰላም", ErrNoFont},
 		{"digit", "\u07c1", ErrNoFont},
+		{"banned", "\U0001f44d\u20e0", ErrNoFont},
+		{"banned letter", "a\u20e0", ErrNoFont},
+		{"crossed out", "5\u20e5", ErrNoFont},
+		{"banned under other marks", "a\u0301\u0302\u0303\u20e0", ErrNoFont},
+		{"keycap", "5\ufe0f\u20e3", nil},
+		{"struck", "no\u0336!\u0336 \U0001f44d\u0336", nil},
+		{"not equal", "a =\u0338 b", nil},
 		{"in a spoiler", "a ||ཀ||", nil},
 		{"new emoji", "wow \U0001faea", nil},
 		{"new emoji alone", "\U0001faea", ErrNoText},
@@ -399,7 +480,13 @@ func FuzzQuote(f *testing.F) {
 		if len(content) > 4000 || ts.drawable(textOf(content)) != nil {
 			return
 		}
-		l := laid(t, ts, content)
+		l, err := ts.quote(quoteOf("J", "j", content))
+		if errors.Is(err, ErrNoText) {
+			return // one letter wider than the card
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 		l.check(t, content)
 	})
 }

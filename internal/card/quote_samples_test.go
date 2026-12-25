@@ -82,7 +82,7 @@ func quoteSamples() []quoteSample {
 		{"27-georgian-armenian", name, user, "მხოლოდ ერთი თავი ძილის წინ.\nՄիայն մեկ գլուխ քնելուց առաջ։"},
 		{"28-vietnamese", "Thảo", "thao", "Chỉ đọc một chương trước khi ngủ thôi, vậy mà trời đã sáng rồi."},
 		{"29-stacked-marks", "Z̸̡̢̛͓a̷̧̛̮l̶͉̃g̴̝̎o", "zalgo", "h̸̡̪̯ͨ͊̽̅̾̎e̶̛͚̖͔̙̼͚̻ͣ̌̀c͚̖̼̍̈́ͭo̷̞̫̩̟̼̎̀m̨͎͎̺e̯ͪs"},
-		{"30-table-flip", name, user, "(╯°□°)╯︵ ┻━┻ 5 ≠ 6, π ≈ 3.14, √2 ≤ ∞ ♪ ★ ʕ•ᴥ•ʔ ¯\\\\_(ツ)\\_/¯"},
+		{"30-table-flip", name, user, "(╯°□°)╯︵ ┻━┻ 5 ≠ 6, π ≈ 3.14, √2 ≤ ∞ ♪ ★ ʕ•ᴥ•ʔ ¯\\_(ツ)_/¯"},
 		{"31-emoji", name, user, "👩‍🚀 🇧🇷 ❤️‍🔥 1️⃣ 👍🏽 🏴‍☠️ all in one line, and :this: isn't one"},
 		{"32-all-struck", name, user, "~~I have read every volume of the red book twice, and I would do it again tomorrow.~~ No."},
 		{"33-combining-line", name, user, "I d̶o̶n̶'̶t̶ love it"},

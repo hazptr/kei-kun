@@ -44,7 +44,7 @@ is drawn as it is or not at all. The username is always there in full.
 |---|---|
 | Bold, italic, underline, headings, code, lists | the text without the signs; list items keep `•` or their number |
 | <code>&#124;&#124;spoiler&#124;&#124;</code> | a solid bar, the same for all from 24 characters up |
-| `~~struck~~`, or letters crossed out with combining lines | struck |
+| `~~struck~~`, or what is crossed out with combining lines | struck |
 | `> quoted line` | grey, with a bar beside it |
 | Mentions | `@name` or `#name`; `@unknown` without a name |
 | `</name:id>`, `<t:…>`, `<id:…>` | `/name`; date and time in UTC; `#` and the page's name |
@@ -54,9 +54,10 @@ is drawn as it is or not at all. The username is always there in full.
 | Characters nobody sees | left out, but for those a script or an emoji needs and those that set the direction |
 
 - **Spoilers**: covered text never leaves `msgtext`, whose result says only that something is covered and about how long it
-  is. Where the signs can be read in two ways, more is covered. The description for screen readers says `[spoiler]`.
-- **Refused**: a text with a letter, digit, or sign of maths or money no font has, wherever it is, since it would say something
-  else without it; and one of nothing but spoilers, blanks or ornaments without a font. Missing ornaments are left out.
+  is. Every `||` and backtick must find its partner, both in the
+  text as a whole and in each line alone; when one is left over, everything from the first `||` to the last is covered. The description for screen readers says `[spoiler]`.
+- **Refused**: a text with a letter, digit, sign of maths or money, or mark that crosses a character out no font has, wherever
+  it is, since it would say something else without it; and one of nothing but spoilers, blanks or ornaments without a font. Missing ornaments are left out.
 - **Size**: 28 units for up to four lines, then 24, 20 and 16. A card is at most 410 units high; what doesn't fit is cut with
   `…`. Two or three lines are broken to be about as long as each other.
 - **Direction**: a line goes by its first letter, and right-to-left ones are at the right edge. Within a line the order is

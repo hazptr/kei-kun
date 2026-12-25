@@ -63,7 +63,7 @@ func TestResolve(t *testing.T) {
 		{"flag", "🇧🇷", "🇧🇷", fontEmoji, visible},
 		{"text star", "★", "★", "NotoSansSymbols2.ttf", visible},
 		{"direction marks", "\u202eab\u202c\u2066c\u200f", "abc", fontSemiBold, visible},
-		{"controls", "a\x00\n\tb\x7f", "a  b", fontSemiBold, visible},
+		{"controls", "a\x00\n\tb\x7f", "a \tb", fontSemiBold, visible},
 		{"stacked marks", "a\u0301\u0302\u0303\u0304\u0305\u0306b", "a\u0301\u0302\u0303b", fontSemiBold, visible},
 		{"compatibility form", "㍿", "株式会社", cjk, visible},
 		{"no font", "\U00012000\U00012001", "", "", !visible},

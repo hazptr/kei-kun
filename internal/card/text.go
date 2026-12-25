@@ -104,7 +104,9 @@ func (t *typesetter) find(d *drawn, rs []rune, file string, struck bool) error {
 	}
 	t.clusters.Init(rs)
 	for it := t.clusters.GraphemeIterator(); it.Next(); {
-		cluster := cleanCluster(it.Grapheme().Text)
+		whole := it.Grapheme().Text
+		cluster := cleanCluster(whole)
+		d.missing = d.missing || crossed(whole) && !crossed(cluster)
 		if len(cluster) == 0 {
 			continue
 		}
@@ -122,7 +124,8 @@ func (t *typesetter) find(d *drawn, rs []rune, file string, struck bool) error {
 // cluster adds a cluster to d. One no font has is tried in its compatibility form (a circled or squared
 // letter as the letter), then without its marks, and left out when none has a font.
 func (t *typesetter) cluster(d *drawn, cluster []rune, file string, struck bool) error {
-	for _, form := range [][]rune{cluster, []rune(norm.NFKC.String(string(cluster))), unmarked(cluster)} {
+	bare := unmarked(cluster)
+	for _, form := range [][]rune{cluster, []rune(norm.NFKC.String(string(cluster))), bare} {
 		if len(form) == 0 {
 			continue
 		}
@@ -132,10 +135,11 @@ func (t *typesetter) cluster(d *drawn, cluster []rune, file string, struck bool)
 		}
 		if ok {
 			d.add(form, f, struck)
+			d.missing = d.missing || crossed(cluster) && slices.Equal(form, bare)
 			return nil
 		}
 	}
-	d.missing = d.missing || speaks(cluster)
+	d.missing = d.missing || speaks(cluster) || crossed(cluster)
 	return nil
 }
 
@@ -159,6 +163,12 @@ func speaks(cluster []rune) bool {
 	return slices.ContainsFunc(cluster, func(r rune) bool { return unicode.In(r, unicode.L, unicode.N, unicode.Sm, unicode.Sc) })
 }
 
+// crossed reports a mark that lies over its letter, such as a line or the circle of a ban: without it the
+// letter would say the opposite.
+func crossed(cluster []rune) bool {
+	return slices.ContainsFunc(cluster, func(r rune) bool { return r >= 0x334 && r <= 0x338 || r >= 0x20d0 && r <= 0x20f0 })
+}
+
 // unmarked is a cluster without its combining marks.
 func unmarked(cluster []rune) []rune {
 	return slices.DeleteFunc(slices.Clone(cluster), func(r rune) bool { return unicode.Is(unicode.M, r) })
@@ -171,6 +181,7 @@ func cleanCluster(in []rune) []rune {
 	marks := 0
 	for _, r := range in {
 		switch {
+		case r == '\t': // set draws a space, but the order of the text needs it
 		case msgtext.Blank(r):
 			r = ' '
 		case r == zwj || r == zwnj || msgtext.Direction(r) || r >= 0xe0020 && r <= 0xe007f: // joiners, a flag's tags
@@ -227,7 +238,7 @@ func (t *typesetter) fontOf(cluster []rune, file string) (*font.Face, bool, erro
 // selectors, which shaping hides when unused.
 func covers(f *font.Face, cluster []rune) bool {
 	for _, r := range cluster {
-		if r == zwj || r == zwnj || variation(r) {
+		if r == zwj || r == zwnj || r == '\t' || variation(r) {
 			continue
 		}
 		if _, ok := f.NominalGlyph(r); !ok {
