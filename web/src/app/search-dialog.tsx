@@ -93,8 +93,8 @@ export function SearchBox({ before }: { readonly before: () => void }) {
 /** In the top bar while the menu with its box isn't there. */
 export function SearchIcon() {
   const open = use(OpenContext);
-  const { isMobile, state } = useSidebar();
-  return isMobile || state === "collapsed" ? (
+  const { isMobile, open: menu } = useSidebar();
+  return isMobile || !menu ? (
     <Button
       variant="ghost"
       size="icon"

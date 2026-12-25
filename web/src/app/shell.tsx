@@ -234,7 +234,7 @@ function NavItem({ to, label, end, onNavigate, mode = modeOn, next, children }: 
   const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active}>
+      <SidebarMenuButton isActive={active}>
         <NavLink to={to} end={end === true} onClick={onNavigate}>
           {children}
           <span className={cn("min-w-0 truncate", mode === modeOff && "text-muted-foreground")}>

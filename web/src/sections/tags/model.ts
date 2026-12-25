@@ -33,9 +33,6 @@ export const listPath = "/m/tags/list";
 /** The app's path of the new tag form. */
 export const newPath = `/m/tags/new`;
 
-/** The app's path of the import page. */
-export const importPage = `/m/tags/import`;
-
 /** The capability the import needs (ADR 0018: dangerous, Admins unless granted). */
 export const capImport = "tags.import";
 

@@ -73,7 +73,7 @@ export function useBrand(): BotBrand {
     staleTime: brandRefetchMs,
     refetchInterval: (q) => (q.state.data?.known === true ? brandRefetchMs : brandPollMs),
   });
-  const privacy = data?.privacy === true; // absent in a copy stored before there was one
+  const privacy = data?.privacy === true; // a stored copy may lack it
   if (data === undefined || !data.known) {
     return { name: t("app.name"), avatar: () => "", privacy };
   }

@@ -51,9 +51,6 @@ const apiBase = "/api/m/autoresp";
 export const listPath = "/m/autoresp/rules";
 export const newPath = `/m/autoresp/new`;
 
-/** The app's path of the import page. */
-export const importPage = `/m/autoresp/import`;
-
 /** Every query of the section. */
 export const sectionKey = ["autoresp"] as const;
 /** The query keys: every list (any search), the channels, the roles, the tags, the image reader and

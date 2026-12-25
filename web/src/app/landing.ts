@@ -5,7 +5,7 @@ import { useLocation } from "react-router";
 export const landingFrame =
   "relative before:pointer-events-none before:absolute before:inset-x-2 before:-inset-y-2 before:rounded-lg has-[[data-setting-name]:focus]:before:border-2 has-[[data-setting-name]:focus]:before:border-ring";
 
-/** Brings the row the address names (/m/settings/levels#announce_channel) into view and gives its name,
+/** Brings the row the address names (/m/levels/settings#announce_channel) into view and gives its name,
  * the element `nameId` answers for the hash, the focus, and with that its frame, once per visit: focus in
  * its field would open a phone's keyboard. Until the reader does something, it stays in view as cards over
  * it come in. */

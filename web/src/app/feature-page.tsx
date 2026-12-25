@@ -66,7 +66,7 @@ function PageOf({ page: { feature, section, tabs } }: { readonly page: Page }) {
 }
 
 /** The address of a feature without a tab: the first one the viewer has, its settings while it is
- * Off. The query stays: the old lists' links have one. */
+ * Off. The query stays: a list's filters are in it. */
 export function FeatureIndex({ section }: { readonly section: Section }) {
   const { search, hash } = useLocation();
   const page = useFeaturePages().find((p) => p.section.name === section.name);

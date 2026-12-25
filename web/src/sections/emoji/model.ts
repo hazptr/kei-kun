@@ -25,13 +25,6 @@ import type { MessageId } from "@/app/strings";
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/emoji";
 
-/** The capability that adds emoji (emoji.add; Create Expressions required). */
-export const capAdd = "emoji.add";
-
-/** The capability that renames, restricts and deletes emoji (emoji.manage; Manage Expressions
- * required). */
-export const capManage = "emoji.manage";
-
 /** The query key of the server's emoji. */
 export const listKey = ["emoji", "list"] as const;
 

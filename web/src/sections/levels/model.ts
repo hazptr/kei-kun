@@ -128,9 +128,6 @@ export function roleColor(color: number): string | undefined {
   return color === 0 ? undefined : `#${color.toString(16).padStart(6, "0")}`;
 }
 
-/** The app's path of the Import page. */
-export const importPage = "/m/levels/import";
-
 /** The capability that runs the Amari import (levels.import). */
 export const capImport = "levels.import";
 

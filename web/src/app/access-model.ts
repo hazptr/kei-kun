@@ -35,9 +35,6 @@ export const accessCheckKey = (user: string) => ["access", "check", user] as con
 /** The capability every dashboard page needs, the Access page's. */
 export const CapUse = "dashboard.use";
 
-/** The capability that changes groups and grants (locked: owner and Administrators). */
-export const CapManage = "access.manage";
-
 /** The built-in groups' IDs. */
 export const GroupStaff = "staff";
 export const GroupModerators = "moderators";
