@@ -548,6 +548,21 @@ describe("tag page", () => {
     ]);
   });
 
+  it("forgets a refusal once a save went through", async () => {
+    const answers: unknown[] = [refusal({ allowedRoles: "Unknown role." }), tag()];
+    const { api } = tagsApi({ [path]: tag() }, () => answers.shift());
+    const { user } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Unknown role.");
+    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByText("Unknown role.")).toBeNull();
+  });
+
   it("shows a refused alias near its field", async () => {
     const { api } = tagsApi({ [path]: tag() }, () => refusal({ alias: "The name help is taken." }));
     const { user } = render(api, "/m/tags/5");
@@ -556,6 +571,124 @@ describe("tag page", () => {
     expect(screen.getByText(/"rule-10" also answers "rule 10"/)).toBeDefined();
     expect(await screen.findByText("The name help is taken.")).toBeDefined();
     expect(screen.getByRole("textbox", { name: "Alias" })).toBeDefined();
+  });
+
+  describe("leaving", () => {
+    const asked = async () =>
+      within(await screen.findByRole("alertdialog", { name: "Unsaved changes" }));
+    /** An alias typed on the tag's page and, with `body`, "!" in its editor; then the list asked for. */
+    async function leaving(answer: Parameters<typeof tagsApi>[1], body = false) {
+      const gets: Record<string, unknown> = { [path]: tag() };
+      const { api, sent } = tagsApi(gets, answer);
+      const app = render(api, "/m/tags/5");
+      if (body) {
+        await app.user.click(await screen.findByRole("button", { name: "Edit" }));
+        await app.user.type(screen.getByRole("textbox", { name: "Text" }), "!");
+      }
+      await app.user.click(await screen.findByRole("button", { name: "Add alias" }));
+      await app.user.type(screen.getByRole("textbox", { name: "Alias" }), "rooms");
+      const leave = () =>
+        app.user.click(within(screen.getByRole("main")).getByRole("link", { name: "Tags" }));
+      return { ...app, gets, sent, leave };
+    }
+
+    it("saves a typed alias and the edited body, then goes", async () => {
+      const { user, router, sent, leave } = await leaving(() => tag(), true);
+      await leave();
+      await user.click((await asked()).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
+      expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+        `PATCH ${path}`,
+        `POST ${path}/aliases`,
+      ]);
+    });
+
+    it("stays with what was refused of the two", async () => {
+      const { user, router, leave } = await leaving(
+        (s) => (s.method === "POST" ? refusal({ alias: "The name rooms is taken." }) : tag()),
+        true,
+      );
+      await leave();
+      await user.click((await asked()).getByRole("button", { name: "Save" }));
+      const alias = await screen.findByRole("textbox", { name: "Alias" });
+      await waitFor(() => expect(document.activeElement).toBe(alias));
+      expect(refusedAt(alias)).toBe("The name rooms is taken.");
+      expect(router.state.location.pathname).toBe("/m/tags/5");
+    });
+
+    it("keeps an alias typed for a tag deleted meanwhile", async () => {
+      const { user, router, queryClient, gets, leave } = await leaving(() => tag());
+      gets[path] = apiError(404, "not_found");
+      await refetched(queryClient);
+      expect(screen.getByRole("textbox", { name: "Alias" })).toHaveProperty("value", "rooms");
+      await leave();
+      const dialog = await asked();
+      expect(dialog.getByText("Deleted")).toBeDefined();
+      await user.click(dialog.getByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
+    });
+
+    it("stays with the alias alone when only that is refused, its body saved", async () => {
+      const { user, leave } = await leaving(
+        (s) => (s.method === "POST" ? refusal({ alias: "Taken." }) : tag()),
+        true,
+      );
+      await leave();
+      await user.click((await asked()).getByRole("button", { name: "Save" }));
+      await screen.findByText("Taken.");
+      expect(await screen.findByRole("textbox", { name: "Alias" })).toHaveProperty(
+        "value",
+        "rooms",
+      );
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull());
+    });
+
+    it("says what was refused of the alias after an old refusal of the body", async () => {
+      const { user, router, leave } = await leaving(
+        () => apiError(503, "unavailable", "Try again shortly."),
+        true,
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("Try again shortly.");
+      await user.type(screen.getByRole("textbox", { name: "Text" }), "{Backspace}");
+      await leave();
+      await user.click((await asked()).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.getAllByText("Try again shortly.")).toHaveLength(2);
+      const form = screen.getByRole("textbox", { name: "Alias" }).closest("form");
+      await waitFor(() => expect(form?.contains(document.activeElement)).toBe(true));
+      expect(router.state.location.pathname).toBe("/m/tags/5");
+    });
+
+    it("can't be asked for by what is typed while the alias is added", async () => {
+      const answer = deferred<unknown>();
+      const { user, router, leave } = await leaving(() => answer.promise);
+      const alias = screen.getByRole("textbox", { name: "Alias" });
+      await user.type(alias, "{Enter}");
+      await waitFor(() => expect(alias.matches(":disabled")).toBe(true));
+      await user.type(alias, "x");
+      answer.resolve(tag());
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Alias" })).toBeNull());
+      await leave();
+      await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
+    });
+
+    it("doesn't ask after Cancel of the editor", async () => {
+      const { api } = tagsApi({ [path]: tag() });
+      const { user, router } = render(api, "/m/tags/5");
+      await user.click(await screen.findByRole("button", { name: "Edit" }));
+      await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(within(screen.getByRole("main")).getByRole("link", { name: "Tags" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
+    });
+
+    it("doesn't ask after Cancel", async () => {
+      const { user, router, leave } = await leaving(() => tag());
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await leave();
+      await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
+    });
   });
 
   it("holds Add alias once the tag has 10", async () => {

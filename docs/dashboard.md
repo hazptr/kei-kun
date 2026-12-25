@@ -338,11 +338,21 @@ about. The form is generated from the settings themselves, so the app has no rul
 - **Protected** settings are marked. One the viewer can't change is shown without an input.
 - **Lists of members** ([access.md](access.md#scopes-on-settings-pages)) stand beside the settings they go with, and are saved
   with them.
-- **Saving**: changes collect in a bar at the bottom, with **Discard** and **Save**. Problems show at their field. Leaving with unsaved
-  changes asks first.
+- **Saving**: changes collect in a bar at the bottom, with **Discard** and **Save**. Problems show at their field.
+  [Leaving](#unsaved-changes) with unsaved changes asks first.
 - **Conflict**: when the group was saved elsewhere, **Reload** shows the new revision with the unsaved changes still applied. A setting
   both changed offers **Use theirs**.
 - **Previews**: the honeypot notice's card under its switch, following unsaved changes, and the bot's description as Discord has it now.
+
+## Unsaved changes
+
+Settings pages, the pages of a tag, an auto response and a sticky message, new ones included, and the level cards ask before they are
+left with unsaved changes: by a link (**Cancel** of a page is one), the browser's Back or signing out. **Save** goes on once everything is
+saved, **Discard** without the changes, **Stay** keeps both. Closing or reloading the tab gets the browser's own question. A change taken
+back by hand is none.
+
+While something is unsaved the page also stays when the viewer loses the right to change it ("Read-only", without Save) or the feature is
+switched Off.
 
 ## Changed elsewhere
 

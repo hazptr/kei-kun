@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, History } from "lucide-react";
 import { type ComponentType, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { useBlocker } from "react-router";
 import type { Members } from "@/api/gen/accessapi";
 import type { Field, Group, Patch, Revision, ScopeList } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
@@ -11,23 +10,15 @@ import { useNow } from "@/app/clock";
 import { type Need, NeedList } from "@/app/feature-page";
 import { newer, useFormBase } from "@/app/form-base";
 import { useLanding } from "@/app/landing";
+import { LeaveDialog, useLeaveGuard } from "@/app/leave";
 import { modulesKey } from "@/app/modes";
 import { brandKey, statusKey } from "@/app/query";
-import { useSession } from "@/app/session";
 import { ShowKeysSwitch, useShowKeys } from "@/app/show-keys";
 import { ErrorState, errorText } from "@/app/states";
 import { useSteadyControl } from "@/app/steady";
 import { list, t } from "@/app/strings";
 import { ConflictNotice } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BotDescription } from "./bot-description";
@@ -66,56 +57,6 @@ import {
 } from "./model";
 import { PrivacyAddress } from "./privacy-address";
 import { useInstallGroup, usePickers, useRereadGroup } from "./queries";
-
-/** What was asked for while there are unsaved changes: another page, or signing out. */
-interface Leaving {
-  readonly asked: boolean;
-  readonly stay: () => void;
-  readonly go: () => void;
-}
-
-/** Confirms leaving with unsaved changes: in-app navigation and signing out by dialog, closing the
- * tab by the browser's own prompt. */
-function useLeaveGuard(dirty: boolean): Leaving {
-  const { holdSignOut } = useSession();
-  const [signOut, setSignOut] = useState<(() => void) | null>(null);
-  // Where the blocker last let go: a render from before that still has it blocked, and letting go
-  // twice throws.
-  const gone = useRef<unknown>(null);
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && currentLocation.pathname !== nextLocation.pathname,
-  );
-  // Also while a page asked for is on its way: until then nothing else may lead away.
-  const held = dirty || blocker.state !== "unblocked";
-  useEffect(() => {
-    if (!held) {
-      return;
-    }
-    const release = holdSignOut((go) => setSignOut(() => go));
-    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onUnload);
-    return () => {
-      release();
-      window.removeEventListener("beforeunload", onUnload);
-    };
-  }, [held, holdSignOut]);
-  return {
-    asked: blocker.state === "blocked" || signOut !== null,
-    stay: () => {
-      setSignOut(null);
-      blocker.reset?.();
-    },
-    go: () => {
-      setSignOut(null);
-      signOut?.();
-      if (blocker.state === "blocked" && gone.current !== blocker.location) {
-        gone.current = blocker.location;
-        blocker.proceed();
-      }
-    },
-  };
-}
 
 /** What a preview gets: the form's value of one of the group's settings, unsaved changes included. */
 export interface PreviewProps {
@@ -793,8 +734,8 @@ export function GroupForm({
         leaving={leaving}
         saving={saving}
         // A newer revision has to be taken first.
-        conflict={conflictTitle}
-        unsaved={changes > 0}
+        ready={!conflicted}
+        why={conflictTitle}
         onSave={submit}
         onDiscard={discard}
         onStayed={(was) => {
@@ -821,62 +762,5 @@ function Needed({ needs = [] }: { readonly needs?: readonly Need[] | undefined }
       needs={needs}
       className="-mt-1 rounded-lg bg-amber-500/10 px-3 py-2.5 max-md:has-[a]:py-0 pointer-coarse:has-[a]:py-0"
     />
-  );
-}
-
-interface LeaveDialogProps {
-  readonly leaving: Leaving;
-  readonly saving: boolean;
-  /** Why it can't be saved. */
-  readonly conflict: string | undefined;
-  readonly unsaved: boolean;
-  readonly onSave: () => void;
-  readonly onDiscard: () => void;
-  /** The dialog is gone; `was` had the focus before it. */
-  readonly onStayed: (was: HTMLElement | null) => void;
-}
-
-/** Leaving with unsaved changes: the page is left once there are none, saved or discarded. */
-function LeaveDialog(p: LeaveDialogProps) {
-  const { leaving, saving, conflict, unsaved } = p;
-  const was = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (leaving.asked && !unsaved) {
-      leaving.go();
-    }
-  }, [leaving, unsaved]);
-  return (
-    <AlertDialog
-      open={leaving.asked}
-      onOpenChange={(open) => {
-        if (!open) {
-          leaving.stay();
-        }
-      }}
-    >
-      <AlertDialogContent
-        {...(conflict === undefined && { "aria-describedby": undefined })}
-        onOpenAutoFocus={() => {
-          const at = document.activeElement;
-          was.current = at instanceof HTMLElement && at !== document.body ? at : null;
-        }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          p.onStayed(was.current);
-        }}
-      >
-        <AlertDialogTitle>{t("settings.leaveTitle")}</AlertDialogTitle>
-        {conflict !== undefined && <AlertDialogDescription>{conflict}</AlertDialogDescription>}
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("settings.stay")}</AlertDialogCancel>
-          <Button type="button" variant="outline" disabled={saving} onClick={p.onDiscard}>
-            {t("settings.discard")}
-          </Button>
-          <Button type="button" disabled={saving || conflict !== undefined} onClick={p.onSave}>
-            {t(saving ? "settings.saving" : "settings.save")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

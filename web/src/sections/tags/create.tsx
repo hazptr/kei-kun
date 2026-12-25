@@ -1,10 +1,8 @@
 import { useId } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { useRecordForm } from "@/app/form-base";
-import { RecordPage, useStored } from "@/app/record";
-import { useSubmit } from "@/app/refused-focus";
+import { RecordPage, usePageForm } from "@/app/record";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -29,30 +27,26 @@ interface NewDraft extends Draft {
 
 const empty: NewDraft = { name: "", content: "", embed: null, allowedRoles: [], deleteCall: false };
 const blank = () => empty;
+const newOk = (draft: NewDraft) => nameOk(draft.name) && draftOk(draft);
 
 /** /m/tags/new. */
 export function NewTagPage() {
   const api = useApi();
-  const stored = useStored(tags);
-  const navigate = useNavigate();
   const id = useId();
-  const form = useRecordForm<Tag | null, NewDraft, Tag>({
+  const form = usePageForm<Tag | null, NewDraft, Tag>({
+    kind: tags,
     current: null,
     fields: blank,
+    ok: newOk,
     save: (draft) => {
       const body: CreateTag = { name: draft.name.trim(), ...sentDraft(draft) };
       return api.send<Tag>("POST", createPath, body);
     },
-    onSaved: async (tag) => {
-      await stored(tag);
-      await navigate(tagPage(tag.id), { replace: true });
-    },
+    onSaved: (tag, open) => open(tagPage(tag.id), { replace: true }),
   });
-  const ready = nameOk(form.value.name) && draftOk(form.value) && form.ready;
-  const submit = useSubmit(form, ready);
   return (
-    <RecordPage back={<Back />} title={t("tags.new")}>
-      <form {...submit} className="rounded-lg border p-4 md:p-6">
+    <RecordPage back={<Back />} title={t("tags.new")} form={form}>
+      <form {...form.element} className="rounded-lg border p-4 md:p-6">
         <fieldset
           disabled={form.saving}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -70,7 +64,7 @@ export function NewTagPage() {
             <Button asChild variant="outline" size="sm">
               <Link to={listPath}>{t("tags.cancel")}</Link>
             </Button>
-            <Button type="submit" size="sm" disabled={!ready}>
+            <Button type="submit" size="sm" disabled={!form.ready}>
               {t("tags.create")}
             </Button>
           </div>

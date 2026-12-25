@@ -4,19 +4,29 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { ChevronLeft, Trash2 } from "lucide-react";
+import { ChevronLeft, Lock, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, type NavigateOptions, useNavigate } from "react-router";
 import { ConfirmDialog } from "@/components/confirm";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useApi } from "./api";
-import { isNotFound, latest, useInstall } from "./form-base";
+import {
+  isNotFound,
+  latest,
+  type RecordForm,
+  type RecordOptions,
+  useInstall,
+  useRecordForm,
+} from "./form-base";
+import { type Guard, LeaveForms, type Unsaved, useGuard } from "./leave";
+import { useSubmit } from "./refused-focus";
 import { ErrorState, Loading } from "./states";
 import { t } from "./strings";
 
 // What the pages of one record share (a tag, an auto response, a sticky message, a case, a filing): the
-// frame, loading and Not found, its details, and for the first three the change's way into the cache,
-// deletion and the list's switch.
+// frame, loading and Not found, its details, and for the first three the form, which asks before it is left
+// unsaved, the change's way into the cache, deletion and the list's switch.
 
 /** The link back to the list a record is in. */
 export function BackLink({ to, label }: { readonly to: string; readonly label: string }) {
@@ -32,18 +42,21 @@ export function BackLink({ to, label }: { readonly to: string; readonly label: s
 }
 
 /** A record's page: the way back, its title with `badges` beside it and `head` under it, then the
- * rest. */
+ * rest. With a `form`, leaving asks what becomes of its unsaved changes, and the page says when the viewer
+ * may no longer save them. */
 export function RecordPage({
   back,
   title,
   badges,
   head,
+  form,
   children,
 }: {
   readonly back: ReactNode;
   readonly title: string;
   readonly badges?: ReactNode;
   readonly head?: ReactNode;
+  readonly form?: Guarded;
   readonly children?: ReactNode;
 }) {
   return (
@@ -56,7 +69,14 @@ export function RecordPage({
         </div>
         {head}
       </div>
+      {form?.guard.readOnly === true && form.unsaved && (
+        <Alert>
+          <Lock aria-hidden />
+          <AlertTitle>{t("settings.readOnly")}</AlertTitle>
+        </Alert>
+      )}
       {children}
+      {form !== undefined && <LeaveForms {...form.guard} />}
     </div>
   );
 }
@@ -140,18 +160,69 @@ export function useStored<T extends Versioned>(kind: RecordKind<T>) {
   };
 }
 
-/** useStored for a saved form: the list opens after it. */
-export function useSaved<T extends Versioned>(kind: RecordKind<T>) {
-  const stored = useStored(kind);
-  const navigate = useNavigate();
-  return async (record: T) => {
-    await stored(record);
-    await navigate(kind.listPath);
-  };
+/** A record form as its page uses it: `ready` counts the form's own checks too. */
+export type SentForm<T, D> = RecordForm<T, D> & ReturnType<typeof useSubmit>;
+
+/** useRecordForm with what its <form> takes (`element`); `ok` says whether the fields may be sent. */
+export function useSentForm<T, D extends object, A extends T = T>({
+  ok,
+  ...options
+}: RecordOptions<T, D, A> & { readonly ok: (value: D) => boolean }): SentForm<T, D> {
+  const form = useRecordForm<T, D, A>(options);
+  const ready = form.ready && ok(form.value);
+  return { ...form, ...useSubmit(form, ready), ready };
 }
 
-/** Deletes a record; the list opens in place of its page. */
-export function useDelete<T extends Versioned>(kind: RecordKind<T>, record: T) {
+/** A form its page asks about before it is left. */
+interface Guarded {
+  readonly unsaved: boolean;
+  readonly guard: Guard;
+}
+
+export type PageForm<T, D> = SentForm<T, D> & Guarded;
+
+/**
+ * The form of a record's page, given to its RecordPage: a save goes into the cache, then to `onSaved`, whose
+ * `open` opens another page unless the viewer is leaving for one already. `beside` is a second form of the
+ * page, left and saved with it. With `readOnly`, the viewer lacking the right to save, nothing is sent; a
+ * page that has no place for such a viewer stays while its guard is `held`.
+ */
+export function usePageForm<T, D extends object, A extends T & Versioned>({
+  kind,
+  beside,
+  readOnly = false,
+  ok,
+  onSaved,
+  ...options
+}: Omit<Parameters<typeof useSentForm<T, D, A>>[0], "onSaved"> & {
+  readonly kind: RecordKind<A>;
+  readonly beside?: Unsaved;
+  readonly readOnly?: boolean;
+  readonly onSaved: (
+    saved: A,
+    open: (to: string, options?: NavigateOptions) => Promise<void>,
+  ) => unknown;
+}): PageForm<T, D> {
+  const stored = useStored(kind);
+  const navigate = useNavigate();
+  const form = useSentForm<T, D, A>({
+    ...options,
+    ok: (value) => !readOnly && ok(value),
+    onSaved: async (saved) => {
+      await stored(saved);
+      await onSaved(saved, (to, opts) => guard.leaving.done(() => navigate(to, opts)));
+    },
+  });
+  const guard = useGuard(beside === undefined ? [form] : [form, beside], readOnly);
+  return { ...form, guard };
+}
+
+/** Deletes a record; the list opens in place of its page, whatever is unsaved in its `form`. */
+export function useDelete<T extends Versioned>(
+  kind: RecordKind<T>,
+  record: T,
+  { guard: { leaving, forms } }: Pick<Guarded, "guard">,
+) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -160,7 +231,10 @@ export function useDelete<T extends Versioned>(kind: RecordKind<T>, record: T) {
     onSuccess: async () => {
       queryClient.removeQueries({ queryKey: kind.key(record) });
       await queryClient.invalidateQueries({ queryKey: kind.listKey });
-      await navigate(kind.listPath, { replace: true });
+      for (const f of forms) {
+        f.discard();
+      }
+      await leaving.done(() => navigate(kind.listPath, { replace: true }));
     },
   });
 }

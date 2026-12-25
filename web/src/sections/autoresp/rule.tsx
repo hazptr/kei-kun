@@ -4,18 +4,18 @@ import { Link, Navigate, useParams } from "react-router";
 import type { EditRule, Rule, RuleInput, TagRef } from "@/api/gen/autoresp";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
-import { type RecordForm, useRecordForm, useReread } from "@/app/form-base";
+import { useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import {
   DeleteButton,
+  type PageForm,
   RecordNotFound,
   RecordPage,
   RecordState,
   useDelete,
-  useSaved,
+  usePageForm,
 } from "@/app/record";
-import { useSubmit } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
@@ -56,19 +56,21 @@ function sentRule(rule: RuleInput): RuleInput {
 /** /m/autoresp/new. */
 export function NewRulePage() {
   const api = useApi();
-  const onSaved = useSaved(rules);
   const canManage = useCanManage();
-  const form = useRecordForm<Rule | null, RuleInput, Rule>({
+  const form = usePageForm<Rule | null, RuleInput, Rule>({
+    kind: rules,
+    readOnly: !canManage,
     current: null,
     fields: blank,
+    ok: ruleOk,
     save: (rule) => api.send<Rule>("POST", rulesPath(), sentRule(rule)),
-    onSaved,
+    onSaved: (_, open) => open(listPath),
   });
-  if (!canManage) {
+  if (!canManage && !form.guard.leaving.held) {
     return <Navigate to={listPath} replace />;
   }
   return (
-    <RecordPage back={<Back />} title={t("autoresp.new")}>
+    <RecordPage back={<Back />} title={t("autoresp.new")} form={form}>
       <RuleForm form={form} tag={null} submitLabel={t("autoresp.create")} />
     </RecordPage>
   );
@@ -97,24 +99,27 @@ function RuleView({ id }: { readonly id: number }) {
 function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolean }) {
   const api = useApi();
   const canManage = useCanManage();
-  const remove = useDelete(rules, rule);
-  const form = useRecordForm<Rule, RuleInput>({
+  const form = usePageForm<Rule, RuleInput, Rule>({
+    kind: rules,
+    readOnly: !canManage,
     current: rule,
     version: updatedAt,
     gone,
     reread: useReread<Rule>(ruleKey(rule.id)),
     fields: inputOf,
+    ok: ruleOk,
     save: (next, base) => {
       const body: EditRule = { rule: sentRule(next), baseUpdatedAt: base.updatedAt };
       return api.send<Rule>("PATCH", rulePath(rule.id), body);
     },
-    onSaved: useSaved(rules),
+    onSaved: (_, open) => open(listPath),
   });
+  const remove = useDelete(rules, rule, form);
   if (gone && !form.edited) {
     return <RecordNotFound back={<Back />} />;
   }
   return (
-    <RecordPage back={<Back />} title={rule.name}>
+    <RecordPage back={<Back />} title={rule.name} form={form}>
       <RuleForm
         form={form}
         tag={rule.tag}
@@ -162,7 +167,7 @@ function RuleForm<T>({
   submitLabel,
   notice,
 }: {
-  readonly form: RecordForm<T, RuleInput>;
+  readonly form: PageForm<T, RuleInput>;
   /** The saved rule's tag; null for none. */
   readonly tag: TagRef | null;
   readonly submitLabel: string;
@@ -171,11 +176,9 @@ function RuleForm<T>({
   const canManage = useCanManage();
   const id = useId();
   const { value, errors } = form;
-  const ready = ruleOk(value) && form.ready;
-  const submit = useSubmit(form, ready);
   return (
     <>
-      <form {...submit} className="rounded-lg border p-4 md:p-6">
+      <form {...form.element} className="rounded-lg border p-4 md:p-6">
         <fieldset
           disabled={!canManage || form.saving}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -194,7 +197,7 @@ function RuleForm<T>({
               <Button asChild variant="outline" size="sm">
                 <Link to={listPath}>{t("autoresp.cancel")}</Link>
               </Button>
-              <Button type="submit" size="sm" disabled={!ready}>
+              <Button type="submit" size="sm" disabled={!form.ready}>
                 {submitLabel}
               </Button>
             </div>

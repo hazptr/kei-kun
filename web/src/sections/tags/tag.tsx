@@ -1,23 +1,26 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, XIcon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useParams } from "react-router";
 import { type AddAlias, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { useRecordForm, useReread } from "@/app/form-base";
+import { useReread } from "@/app/form-base";
 import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import {
   DeleteButton,
   Detail,
   Details,
+  type PageForm,
   RecordNotFound,
   RecordPage,
   RecordState,
+  type SentForm,
   useDelete,
+  usePageForm,
+  useSentForm,
   useStored,
 } from "@/app/record";
-import { useSubmit } from "@/app/refused-focus";
 import { t } from "@/app/strings";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -62,11 +65,52 @@ function TagView({ id }: { readonly id: number }) {
 
 const updatedAt = (tag: Tag) => tag.updatedAt;
 
-/** The tag. A deleted one stays while its editor is open. */
+interface NewAlias {
+  readonly alias: string;
+}
+
+const noAlias: NewAlias = { alias: "" };
+const blankAlias = () => noAlias;
+const aliasOk = ({ alias }: NewAlias) => nameOk(alias);
+
+/** The tag. A deleted one stays while its editor is open or an alias is typed. */
 function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean }) {
+  const api = useApi();
+  const changed = useStored(tags);
+  const [adding, setAdding] = useState(false);
+  const alias = useSentForm<Tag | null, NewAlias, Tag>({
+    current: null,
+    gone,
+    reread: useReread<Tag>(tagKey(tag.id)),
+    fields: blankAlias,
+    ok: aliasOk,
+    save: (draft) => {
+      const body: AddAlias = { alias: draft.alias.trim() };
+      return api.send<Tag>("POST", aliasesPath(tag.id), body);
+    },
+    onSaved: async (next) => {
+      await changed(next);
+      setAdding(false);
+    },
+  });
   const [editing, setEditing] = useState(false);
-  const remove = useDelete(tags, tag);
-  if (gone && !editing) {
+  const form = usePageForm<Tag, Draft, Tag>({
+    kind: tags,
+    beside: alias,
+    current: tag,
+    version: updatedAt,
+    gone,
+    reread: useReread<Tag>(tagKey(tag.id)),
+    fields: draftOf,
+    ok: draftOk,
+    save: (draft, base) => {
+      const body: EditTag = { ...sentDraft(draft), baseUpdatedAt: base.updatedAt };
+      return api.send<Tag>("PATCH", tagPath(tag.id), body);
+    },
+    onSaved: () => setEditing(false),
+  });
+  const remove = useDelete(tags, tag, form);
+  if (gone && !editing && !alias.edited) {
     return <RecordNotFound back={<Back />} />;
   }
   const people = tag.people;
@@ -74,6 +118,7 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
     <RecordPage
       back={<Back />}
       title={tag.name}
+      form={form}
       badges={tag.review && <Badge variant="secondary">{t("tags.needsReview")}</Badge>}
       head={
         <>
@@ -94,11 +139,17 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
     >
       <Details>
         <Detail label={t("tags.aliases")}>
-          <Aliases tag={tag} />
+          <Aliases tag={tag} form={alias} adding={adding} onAdding={setAdding} />
         </Detail>
         <Detail label={t(editing ? "tags.edit" : "tags.body")}>
           {editing ? (
-            <EditTagForm tag={tag} gone={gone} onDone={() => setEditing(false)} />
+            <EditTagForm
+              form={form}
+              onCancel={() => {
+                form.discard();
+                setEditing(false);
+              }}
+            />
           ) : (
             <div className="flex flex-col gap-3">
               {tag.content !== "" && (
@@ -157,36 +208,15 @@ function TagDetail({ tag, gone }: { readonly tag: Tag; readonly gone: boolean })
 
 /** The body and options' editor, prefilled; Save sends them, Cancel drops them. */
 function EditTagForm({
-  tag,
-  gone,
-  onDone,
+  form,
+  onCancel,
 }: {
-  readonly tag: Tag;
-  readonly gone: boolean;
-  readonly onDone: () => void;
+  readonly form: PageForm<Tag, Draft>;
+  readonly onCancel: () => void;
 }) {
-  const api = useApi();
-  const changed = useStored(tags);
   const id = useId();
-  const form = useRecordForm<Tag, Draft>({
-    current: tag,
-    version: updatedAt,
-    gone,
-    reread: useReread<Tag>(tagKey(tag.id)),
-    fields: draftOf,
-    save: (draft, base) => {
-      const body: EditTag = { ...sentDraft(draft), baseUpdatedAt: base.updatedAt };
-      return api.send<Tag>("PATCH", tagPath(tag.id), body);
-    },
-    onSaved: async (next) => {
-      await changed(next);
-      onDone();
-    },
-  });
-  const ready = draftOk(form.value) && form.ready;
-  const submit = useSubmit(form, ready);
   return (
-    <form {...submit} className="flex flex-col gap-4">
+    <form {...form.element} className="flex flex-col gap-4">
       <fieldset
         disabled={form.saving}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -195,7 +225,7 @@ function EditTagForm({
           id={id}
           value={form.value}
           errors={form.errors}
-          people={tag.people}
+          people={form.base.people}
           onChange={form.change}
         />
       </fieldset>
@@ -206,10 +236,10 @@ function EditTagForm({
       />
       {form.problem !== null && <Problem error={form.problem} />}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onDone}>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {t("tags.cancel")}
         </Button>
-        <Button type="submit" size="sm" disabled={!ready}>
+        <Button type="submit" size="sm" disabled={!form.ready}>
           {t("tags.save")}
         </Button>
       </div>
@@ -218,32 +248,25 @@ function EditTagForm({
 }
 
 /** The aliases, each removable, and Add alias opening its form. */
-function Aliases({ tag }: { readonly tag: Tag }) {
+function Aliases({
+  tag,
+  form,
+  adding,
+  onAdding,
+}: {
+  readonly tag: Tag;
+  readonly form: SentForm<Tag | null, NewAlias>;
+  readonly adding: boolean;
+  readonly onAdding: (adding: boolean) => void;
+}) {
   const api = useApi();
   const changed = useStored(tags);
   const id = useId();
-  const [adding, setAdding] = useState(false);
-  const [alias, setAlias] = useState("");
-  const add = useMutation({
-    mutationFn: (body: AddAlias) => api.send<Tag>("POST", aliasesPath(tag.id), body),
-    onSuccess: async (next) => {
-      await changed(next);
-      setAlias("");
-      setAdding(false);
-    },
-  });
   const drop = useMutation({
     mutationFn: (name: string) => api.send<Tag>("DELETE", aliasPath(tag.id, name)),
     onSuccess: changed,
   });
   const full = tag.aliases.length >= MaxAliases;
-  const ready = nameOk(alias) && !add.isPending;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) {
-      add.mutate({ alias: alias.trim() });
-    }
-  };
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -276,7 +299,7 @@ function Aliases({ tag }: { readonly tag: Tag }) {
             size="sm"
             className="text-muted-foreground"
             disabled={full}
-            onClick={() => setAdding(true)}
+            onClick={() => onAdding(true)}
           >
             <Plus aria-hidden />
             {t("tags.addAlias")}
@@ -285,29 +308,32 @@ function Aliases({ tag }: { readonly tag: Tag }) {
       </div>
       {drop.isError && <Problem error={drop.error} />}
       {adding && (
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          <NameField
-            id={`${id}-alias`}
-            label={t("tags.alias")}
-            value={alias}
-            onChange={setAlias}
-            autoFocus
-          />
-          {add.isError && <Problem error={add.error} />}
+        <form {...form.element} className="flex flex-col gap-3">
+          <fieldset disabled={form.saving} className="m-0 min-w-0 border-0 p-0 disabled:opacity-70">
+            <NameField
+              id={`${id}-alias`}
+              label={t("tags.alias")}
+              value={form.value.alias}
+              errors={form.errors.alias}
+              onChange={(alias) => form.change({ alias })}
+              autoFocus
+            />
+          </fieldset>
+          <ConflictNotice conflict={form.conflict} onReload={form.reload} />
+          {form.problem !== null && <Problem error={form.problem} />}
           <div className="flex justify-end gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => {
-                setAdding(false);
-                setAlias("");
-                add.reset();
+                onAdding(false);
+                form.discard();
               }}
             >
               {t("tags.cancel")}
             </Button>
-            <Button type="submit" size="sm" disabled={!ready}>
+            <Button type="submit" size="sm" disabled={!form.ready}>
               {t("tags.addAlias")}
             </Button>
           </div>

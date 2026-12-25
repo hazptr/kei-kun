@@ -20,6 +20,8 @@ import {
   useInstall,
   useReread,
 } from "@/app/form-base";
+import { LeaveForms, useGuard } from "@/app/leave";
+import { useRefusedFocus } from "@/app/refused-focus";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { ConfirmDialog } from "@/components/confirm";
@@ -151,15 +153,33 @@ function Editor({ cards }: { readonly cards: Cards }) {
   }
   const dirty = color !== base.accent || background !== base.background;
   const ready = color !== undefined && dirty && !save.isPending && conflict === null;
+  const focus = useRefusedFocus<HTMLFormElement>(save.isPending, save.error);
+  const send = () => {
+    if (ready) {
+      focus.send(() => save.mutate({ baseVersion: base.version, accent: color, background }));
+    }
+  };
+  const guard = useGuard([
+    {
+      unsaved: dirty,
+      ready,
+      saving: save.isPending,
+      refusal: save.error,
+      conflict,
+      send,
+      discard: form.discard,
+      giveFocus: focus.give,
+    },
+  ]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) {
-      save.mutate({ baseVersion: base.version, accent: color, background });
-    }
+    send();
   };
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <LeaveForms {...guard} />
       <form
+        ref={focus.root}
         onSubmit={submit}
         aria-label={t("levels.cards.look")}
         className="flex h-fit min-w-0 flex-col gap-5 rounded-lg border p-4"

@@ -270,8 +270,13 @@ const form = useRecordForm<Rule, RuleInput>({
   `form.problem` for any other failure, `form.submit()`, and Save disabled unless `form.ready`.
 - `<ConflictNotice conflict={form.conflict} onReload={form.reload} />` (`src/components/form.tsx`)
   beside Save; `detail` names who changed it (`ChangedBy`).
-- `<form {...useSubmit(form, ready)}>` (`src/app/refused-focus.ts`): Save sends it, once until the answer, and a refusal puts the focus, which the
+- `<form {...useSubmit(form, ready).element}>` (`src/app/refused-focus.ts`): Save sends it, once until the answer, and a refusal puts the focus, which the
   browser drops while the form is disabled, on the notice, the first refused field or back on Save.
+- A record with a page of its own uses `usePageForm` (`src/app/record.tsx`) instead: `useRecordForm` and `useSubmit` in one, `ok`
+  being the form's own checks, and the page asks before it is left unsaved. Give the form to its `RecordPage` and to `useDelete`, and
+  let `onSaved` only say where to go next, through its `open`. `readOnly` is a viewer without the right to save: a page that sends
+  such a viewer away (`<Navigate>`) does so only while `form.guard.leaving.held` is false. A second form on the page is `useSentForm`, passed as `beside`: the router takes one guard at a time.
+- Any other page whose form can be left unsaved uses `useGuard` and `LeaveForms` (`src/app/leave.tsx`).
 - `form.base` for anything else of the record the form shows, never the query's data: two versions on
   one page are how an edit gets lost.
 - Without a `version`, `same(base, now)` says whether the record still has what the form edits.
@@ -368,7 +373,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Delete a member's data | `DeleteMember` in the package, called from `main`. | [`Delete`](../cmd/kei-kun/memberdata.go) |
 | Show a list on the web | `useSortedList` or `useList`. | [`useSortedList`](../web/src/sections/autoresp/list.tsx) |
 | Filter a list on the web | `listFilters` and `useListFilters`. | [`hitFilters`](../web/src/sections/antispam/model.ts) |
-| Edit a record on the web | `useRecordForm`, for a new one too. | [`useRecordForm`](../web/src/sections/autoresp/rule.tsx) |
+| Edit a record on the web | `usePageForm`, for a new one too; `useRecordForm` in a dialog. | [`usePageForm`](../web/src/sections/autoresp/rule.tsx) |
 | Edit something else on the web | `useFormBase`. | [`useFormBase`](../web/src/sections/levels/cards.tsx) |
 
 `mod` and `emoji` check first and act later (`Prepare…` and `Run`) for a reason: there are downloads or calls to Discord in

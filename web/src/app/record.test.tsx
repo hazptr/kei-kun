@@ -20,6 +20,7 @@ import {
   settled,
 } from "@/test/app";
 import { ApiError, CodeNetwork } from "./api";
+import { meKey } from "./query";
 import type { Section } from "./sections";
 
 // What the pages of a tag, an auto response and a sticky message have in common: loading, not found, deletion,
@@ -190,8 +191,15 @@ function open(
   const viewer = me({
     sections: [{ name: kind.section.name, title: kind.back, cap: "dashboard.use" }],
   });
+  /** What /api/me says: the viewer's rights, and whether the feature is On. */
+  const session = { caps: [...viewer.caps, capRules, capStickies], on: true };
   const api = fakeApi({
-    me: () => Promise.resolve({ ...viewer, caps: [...viewer.caps, capRules, capStickies] }),
+    me: () =>
+      Promise.resolve({
+        ...viewer,
+        caps: session.caps,
+        ...(!session.on && { sections: [], features: [] }),
+      }),
     get: <T,>(path: string) => {
       if (path === kind.path) {
         gets.asked++;
@@ -209,7 +217,12 @@ function open(
     },
   });
   const app = renderApp(api, { path, sections: [kind.section] });
-  return { ...app, gets, sent };
+  /** Reads /api/me again with `change`. */
+  const becomes = async (change: Partial<typeof session>) => {
+    Object.assign(session, change);
+    await refetched(app.queryClient, meKey);
+  };
+  return { ...app, gets, sent, becomes };
 }
 
 type Opened = ReturnType<typeof open>;
@@ -499,6 +512,77 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
   });
 });
 
+const managed = [
+  ["auto response", "an auto response", "/m/autoresp/new", "Name"],
+  ["sticky message", "a sticky message", "/m/sticky/new", "Title"],
+] as const;
+
+describe.each(managed)("without the right to change a %s any more", (_, name, path, field) => {
+  const kind = kinds[name] as Kind;
+  const none = { caps: ["dashboard.use", "dashboard.audit"] };
+
+  it.each([
+    ["a new one", path, field],
+    ["a stored one", kind.page, kind.field],
+  ])("%s keeps what was typed, says why it can't be saved, and can be left", async (...of) => {
+    const [, page, label] = of;
+    const app = open(kind, kind.stored, undefined, page);
+    const input = await screen.findByRole<HTMLInputElement>("textbox", { name: label });
+    await app.user.type(input, "!");
+    await app.becomes(none);
+    expect(at(app)).toBe(page);
+    expect(input.isConnected && input.value.endsWith("!")).toBe(true);
+    expect(main().getByText("Read-only")).toBeDefined();
+    expect(main().queryByRole("button", { name: /Save|Create/ })).toBeNull();
+    await act(async () => app.router.navigate("/audit"));
+    const dialog = within(await asked());
+    expect(dialog.getByText("Read-only")).toBeDefined();
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    await press(app, "Stay");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await act(async () => app.router.navigate("/audit"));
+    await press(app, "Discard");
+    await waitFor(() => expect(at(app)).toBe("/audit"));
+    await settled();
+    expect(at(app)).toBe("/audit");
+    expect(app.sent).toEqual([]);
+  });
+
+  it("a new one with nothing typed opens the list", async () => {
+    const app = open(kind, kind.stored, undefined, path);
+    await screen.findByRole("textbox", { name: field });
+    await app.becomes(none);
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+  });
+});
+
+describe("a feature switched Off by someone else", () => {
+  it.each(Object.values(kinds).map((kind) => [kind.section.name, kind] as const))(
+    "keeps what is typed on a page of %s until it is discarded",
+    async (_, kind) => {
+      const app = open(kind, kind.stored);
+      await typed(kind, app);
+      await app.becomes({ on: false });
+      expect(box(kind).value).toBe(`${kind.value}!`);
+      await act(async () => app.router.navigate("/audit"));
+      await press(app, "Discard");
+      await waitFor(() => expect(at(app)).toBe("/audit"));
+    },
+  );
+
+  it.each(Object.values(kinds).map((kind) => [kind.section.name, kind] as const))(
+    "closes a page of %s with nothing typed",
+    async (_, kind) => {
+      const app = open(kind, kind.stored);
+      await screen.findByRole("heading", { level: 1, name: kind.title });
+      await app.becomes({ on: false });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { level: 1, name: kind.title })).toBeNull(),
+      );
+    },
+  );
+});
+
 const switched = Object.entries(kinds).flatMap(([name, kind]) =>
   kind.off === undefined ? [] : [[name, kind, kind.off] as const],
 );
@@ -520,5 +604,209 @@ describe.each(switched)("the switch of %s", (_, kind, off) => {
     await app.user.click(main().getByRole("link", { name: kind.title }));
     const enabled = await screen.findByRole("checkbox", { name: "Enabled" });
     expect(enabled.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+const asked = () => screen.findByRole("alertdialog", { name: "Unsaved changes" });
+const press = async ({ user }: Opened, name: string) =>
+  user.click(within(await asked()).getByRole("button", { name }));
+const at = ({ router }: Opened) => router.state.location.pathname;
+/** Follows the link back to the list. */
+const toBack = (kind: Kind, { user }: Opened) =>
+  user.click(main().getByRole("link", { name: kind.back }));
+/** Whether closing or reloading the tab asks. */
+const unloadAsks = () => {
+  const e = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+};
+
+describe.each(Object.entries(kinds))("leaving the page of %s", (_, kind) => {
+  /** The page with "!" typed in its field, and the list asked for. */
+  async function leaving(answer?: () => unknown) {
+    const app = open(kind, kind.stored, answer);
+    await typed(kind, app);
+    await toBack(kind, app);
+    await asked();
+    return app;
+  }
+
+  it("asks with something typed: Stay keeps it, Discard goes on without it", async () => {
+    const app = await leaving();
+    expect(at(app)).toBe(kind.page);
+    await press(app, "Stay");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(at(app)).toBe(kind.page);
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(main().getByRole("link", { name: kind.back })),
+    );
+    await toBack(kind, app);
+    await press(app, "Discard");
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+    expect(app.sent).toEqual([]);
+  });
+
+  it("saves, then goes where the viewer was going", async () => {
+    const answer = deferred<unknown>();
+    const app = open(kind, kind.stored, () => answer.promise);
+    await typed(kind, app);
+    await act(async () => app.router.navigate("/audit"));
+    await press(app, "Save");
+    expect(app.sent).toEqual([{ method: "PATCH", path: kind.path, body: kind.sent }]);
+    expect(at(app)).toBe(kind.page);
+    expect(within(await asked()).getByRole("button", { name: "Saving" })).toBeDefined();
+    answer.resolve(kind.as(`${kind.value}!`, later));
+    await waitFor(() => expect(at(app)).toBe("/audit"));
+    await settled();
+    expect(at(app)).toBe("/audit");
+  });
+
+  it("stays when that save is refused, at what was refused", async () => {
+    const app = await leaving(
+      () =>
+        new ApiError(422, {
+          code: "validation",
+          message: "Refused.",
+          fields: [{ field: kind.refused, code: "x", message: "Refused." }],
+        }),
+    );
+    await press(app, "Save");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(at(app)).toBe(kind.page);
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    await waitFor(() => expect(document.activeElement).toBe(box(kind)));
+    await toBack(kind, app);
+    await asked();
+  });
+
+  it("asks before the browser's Back, and goes there after Discard", async () => {
+    const app = open(kind, kind.stored, undefined, kind.list);
+    await screen.findByRole("main");
+    await app.user.click(await main().findByRole("link", { name: kind.title }));
+    await typed(kind, app);
+    await act(() => app.router.navigate(-1));
+    await asked();
+    expect(at(app)).toBe(kind.page);
+    await press(app, "Discard");
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+  });
+
+  it("asks before the tab closes and before signing out", async () => {
+    const app = open(kind, kind.stored);
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+    expect(unloadAsks()).toBe(false);
+    await typed(kind, app);
+    expect(unloadAsks()).toBe(true);
+    await app.user.click(screen.getByRole("button", { name: "Sign out" }));
+    await press(app, "Discard");
+    await screen.findByRole("link", { name: "Sign in with Discord" });
+  });
+
+  it("doesn't ask with nothing changed, nor with a change taken back", async () => {
+    const app = open(kind, kind.stored);
+    await typed(kind, app);
+    await app.user.type(box(kind), "{Backspace}");
+    expect(box(kind).value).toBe(kind.value);
+    expect(unloadAsks()).toBe(false);
+    await toBack(kind, app);
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+    await act(() => app.router.navigate(kind.page));
+    await screen.findByRole("heading", { level: 1, name: kind.title });
+    await toBack(kind, app);
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("doesn't ask after a save", async () => {
+    const app = open(kind, kind.stored, () => kind.as(`${kind.value}!`, later));
+    await typed(kind, app);
+    await app.user.click(save());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(unloadAsks()).toBe(false);
+    if (at(app) !== kind.list) {
+      await toBack(kind, app);
+    }
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+  });
+
+  it("doesn't ask after a deletion with something typed", async () => {
+    const app = open(kind, kind.stored, () => ({}));
+    await typed(kind, app);
+    await app.user.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await app.user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("goes where the viewer was going once a deletion under way is done", async () => {
+    const answer = deferred<unknown>();
+    const app = open(kind, kind.stored, () => answer.promise);
+    await typed(kind, app);
+    await app.user.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await app.user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await act(async () => app.router.navigate("/audit"));
+    await asked();
+    answer.resolve({});
+    await waitFor(() => expect(at(app)).toBe("/audit"));
+  });
+
+  it.each([
+    ["changed", { ...kind.stored, updatedAt: later }, "Changed elsewhere"],
+    ["deleted", apiError(404, "not_found"), "Deleted"],
+  ])("can only discard once it was %s elsewhere", async (_how, now, says) => {
+    const app = open(kind, kind.stored);
+    await typed(kind, app);
+    app.gets.stored = now;
+    await refetched(app.queryClient);
+    await toBack(kind, app);
+    const dialog = within(await asked());
+    expect(dialog.getByText(says)).toBeDefined();
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    await press(app, "Discard");
+    await waitFor(() => expect(at(app)).toBe(kind.list));
+    expect(app.sent).toEqual([]);
+  });
+
+  it("asks after a stale save", async () => {
+    const app = open(kind, kind.stored, () => {
+      app.gets.stored = { ...kind.stored, updatedAt: later };
+      return apiError(409, "conflict", "Changed.");
+    });
+    await typed(kind, app);
+    await app.user.click(save());
+    await screen.findByText("Changed elsewhere");
+    await toBack(kind, app);
+    await asked();
+    expect(at(app)).toBe(kind.page);
+  });
+});
+
+describe.each([
+  ["tag", kinds["a tag"], "/m/tags/new", "Name"],
+  ["auto response", kinds["an auto response"], "/m/autoresp/new", "Name"],
+  ["sticky message", kinds["a sticky message"], "/m/sticky/new", "Title"],
+] as const)("leaving a new %s", (_, kind, path, field) => {
+  if (kind === undefined) {
+    throw new Error("no such kind");
+  }
+
+  it("asks once something is typed, and not with it taken back", async () => {
+    const app = open(kind, kind.stored, undefined, path);
+    const input = await screen.findByRole("textbox", { name: field });
+    expect(unloadAsks()).toBe(false);
+    await app.user.type(input, "a");
+    await toBack(kind, app);
+    // It can't be saved as it is.
+    const dialog = within(await asked());
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    await press(app, "Stay");
+    await app.user.type(input, "{Backspace}");
+    await toBack(kind, app);
+    await waitFor(() => expect(at(app)).toBe(kind.list));
   });
 });

@@ -121,20 +121,22 @@ function usePage(section: Section) {
   return useFeaturePages().find((p) => p.section.name === section.name);
 }
 
-/** A feature's own tab, for whoever has it. One that goes while it is open (a restart turned the
- * feature Off) stays until its unsaved changes are saved or discarded. */
-function TabGate({ section, tab }: { readonly section: Section; readonly tab: FeatureTab }) {
-  const page = usePage(section);
-  const there = page?.tabs.some((x) => x.path === tab.path) === true;
+/** Whether a gated page shows: while the viewer may see it (`there`), and one that goes while it is open (a
+ * restart turned the feature Off) until its unsaved changes are saved or discarded. */
+function useStays(there: boolean): boolean {
   const [opened, setOpened] = useState(there);
   if (there && !opened) {
     setOpened(true);
   }
   const unsaved = useUnsaved(!there);
-  if (there || (opened && unsaved)) {
-    return <tab.page />;
-  }
-  return <Unavailable section={section} heading="h2" />;
+  return there || (opened && unsaved);
+}
+
+/** A feature's own tab, for whoever has it. */
+function TabGate({ section, tab }: { readonly section: Section; readonly tab: FeatureTab }) {
+  const page = usePage(section);
+  const there = page?.tabs.some((x) => x.path === tab.path) === true;
+  return useStays(there) ? <tab.page /> : <Unavailable section={section} heading="h2" />;
 }
 
 /** In place of a feature's page the viewer can't open: while the feature is Off or down, what is
@@ -195,10 +197,8 @@ function CapGate({ cap, page }: { readonly cap: string; readonly page: ReactNode
 /** A bundled section opens only when /api/me lists it for this viewer, who holds what its pages need. */
 function SectionGate({ section }: { readonly section: Section }) {
   const { me } = useSession();
-  if (!hasSection(me, section.name) || !opens(me, section)) {
-    return <Unavailable section={section} />;
-  }
-  return <Outlet />;
+  const stays = useStays(hasSection(me, section.name) && opens(me, section));
+  return stays ? <Outlet /> : <Unavailable section={section} />;
 }
 
 function NotFound() {

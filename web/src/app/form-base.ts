@@ -192,7 +192,20 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-interface RecordOptions<T, D, A extends T> {
+/** What of a form's fields holds something. A text typed and taken back stays "" where there was none; a list
+ * of roles or channels has no order of its own. */
+function filled(v: unknown): unknown {
+  if (typeof v !== "object" || v === null) {
+    return v || undefined;
+  }
+  const ids = Array.isArray(v) && v.every((x) => typeof x === "string");
+  const parts = Object.entries(ids ? v.toSorted() : v)
+    .map(([k, part]) => [k, filled(part)] as const)
+    .filter(([, part]) => part !== undefined);
+  return parts.length === 0 ? undefined : parts;
+}
+
+export interface RecordOptions<T, D, A extends T> {
   /** The record as the query has it now; null for a new one. */
   readonly current: T;
   readonly version?: (record: T) => Version;
@@ -212,6 +225,8 @@ export interface RecordForm<T, D> {
   readonly base: T;
   readonly value: D;
   readonly edited: boolean;
+  /** Whether leaving loses something: an edit taken back by hand is none. */
+  readonly unsaved: boolean;
   /** Changes fields; their refusals go, and those of `also`, fields judged together with them. */
   readonly change: (fields: Partial<D>, also?: readonly string[]) => void;
   /** The refusals to show at the fields. */
@@ -219,12 +234,16 @@ export interface RecordForm<T, D> {
   readonly setErrors: (update: (errs: FieldErrors) => FieldErrors) => void;
   /** The save's failure when neither a field nor the conflict shows it; else null. */
   readonly problem: unknown;
+  /** The failure of the last save, however it shows; null without one. */
+  readonly refusal: unknown;
   readonly conflict: Conflict<T> | null;
   readonly saving: boolean;
   /** Whether a save may go: none under way, no conflict. The form adds its own checks. */
   readonly ready: boolean;
   readonly submit: () => void;
   readonly reload: () => Promise<void>;
+  /** Drops the edits and what was refused in them. */
+  readonly discard: () => void;
 }
 
 const nothing = () => Promise.resolve(undefined);
@@ -238,6 +257,7 @@ export function useRecordForm<T, D extends object, A extends T = T>(
   const saving = useMutation({
     mutationFn: (sent: FieldEdits<T, D>) => o.save(sent.value, sent.base),
     onSuccess: async (saved, sent) => {
+      setErrors({});
       await o.onSaved(saved);
       // Changes made while the save was in flight move onto what it saved.
       form.edit((e) =>
@@ -268,6 +288,7 @@ export function useRecordForm<T, D extends object, A extends T = T>(
     base,
     value,
     edited: form.edits !== null,
+    unsaved: form.edits !== null && !sameJson(filled(value), filled(stored)),
     change: (c, also = []) => {
       form.edit((e, now) => {
         const from = e?.base ?? now;
@@ -283,6 +304,7 @@ export function useRecordForm<T, D extends object, A extends T = T>(
       conflict === null && Object.keys(fieldErrors(saving.error)).length === 0
         ? saving.error
         : null,
+    refusal: saving.error,
     conflict,
     saving: saving.isPending,
     ready,
@@ -294,6 +316,10 @@ export function useRecordForm<T, D extends object, A extends T = T>(
     reload: async () => {
       setErrors({});
       await form.reload();
+    },
+    discard: () => {
+      setErrors({});
+      form.discard();
     },
   };
 }

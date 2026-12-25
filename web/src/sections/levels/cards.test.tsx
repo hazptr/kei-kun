@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 import { type Cards, MaxCardImage } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { cards, levelsSection } from "./fixtures";
 import { accentOf, cardImagePath, cardsPath } from "./model";
 import { section } from "./routes";
@@ -107,6 +107,29 @@ describe("level cards page", () => {
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     await user.click(saveButton());
     expect(sent[1]?.body).toEqual({ baseVersion: 1, accent: "#00ff88", background: "waves" });
+  });
+
+  it("asks before an edited look is left: a refused save stays, a saved one goes", async () => {
+    const answers: unknown[] = [
+      apiError(503, "unavailable", "Try again shortly."),
+      cards({ accent: "#ff8800", version: 1 }),
+    ];
+    const { user, router, sent } = render(() => answers.shift());
+    const accent = await screen.findByLabelText("Accent color");
+    fireEvent.change(accent, { target: { value: "#FF8800" } });
+    const leave = async () => {
+      await act(() => router.navigate("/elsewhere"));
+      const dialog = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    };
+    await leave();
+    await screen.findByText("Try again shortly.");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(saveButton()));
+    expect(router.state.location.pathname).toBe("/m/levels/cards");
+    await leave();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/elsewhere"));
+    expect(sent).toHaveLength(2);
   });
 
   it("offers the look somebody else saved meanwhile, the edits here kept over it", async () => {

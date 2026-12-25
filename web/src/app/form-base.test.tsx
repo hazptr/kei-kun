@@ -104,9 +104,39 @@ function renderNote(save: (text: string, base: Note) => Promise<Note>) {
   return { server, queryClient, refetch, text, user: userEvent.setup() };
 }
 
+/** Whether a form of a list of roles is unsaved. */
+function RolesForm({ roles }: { readonly roles: readonly string[] }) {
+  const form = useRecordForm<{ roles: readonly string[] }, { roles: readonly string[] }>({
+    current: stored,
+    fields: sameRoles,
+    save: () => Promise.reject(new Error("unexpected save")),
+    onSaved: () => undefined,
+  });
+  return (
+    <button type="button" onClick={() => form.change({ roles })}>
+      {form.unsaved ? "Unsaved" : "Same"}
+    </button>
+  );
+}
+const stored = { roles: ["1", "2"] };
+const sameRoles = (r: { roles: readonly string[] }) => r;
+
 const noSave = () => Promise.reject(new Error("unexpected save"));
 
 describe("record form", () => {
+  it.each([
+    [["2", "1"], "Same"],
+    [["2", "3"], "Unsaved"],
+  ])("calls roles %j over 1 and 2 %s", async (roles, says) => {
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <RolesForm roles={roles} />
+      </QueryClientProvider>,
+    );
+    await userEvent.setup().click(screen.getByRole("button"));
+    expect(screen.getByRole("button").textContent).toBe(says);
+  });
+
   it("follows the query without edits; undoing them lets go of the base", async () => {
     const { server, refetch, text, user } = renderNote(noSave);
     await screen.findByText("base 1");

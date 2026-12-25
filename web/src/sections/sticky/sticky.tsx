@@ -1,26 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import type { Person } from "@/api/gen/people";
 import type { CreateSticky, EditSticky, Sticky } from "@/api/gen/sticky";
 import { useApi } from "@/app/api";
-import { type RecordForm, useRecordForm, useReread } from "@/app/form-base";
+import { useReread } from "@/app/form-base";
 import { isId, When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { pollEvery } from "@/app/query";
 import {
   DeleteButton,
+  type PageForm,
   RecordNotFound,
   RecordPage,
   RecordState,
   useDelete,
-  useSaved,
+  usePageForm,
 } from "@/app/record";
-import { useSubmit } from "@/app/refused-focus";
 import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
-import { withoutFields } from "@/components/field-errors";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Back } from "./back";
@@ -50,7 +49,13 @@ function useCanManage(): boolean {
   return useSession().me.caps.includes(capManage);
 }
 
-const blank = () => emptyDraft;
+interface NewDraft extends Draft {
+  readonly channelId: string | null;
+}
+
+const empty: NewDraft = { ...emptyDraft, channelId: null };
+const blank = () => empty;
+const newOk = (draft: NewDraft) => draft.channelId !== null && draftOk(draft);
 const fieldsOf = (s: Sticky) => draftOf(s.input);
 const updatedAt = (s: Sticky) => s.updatedAt;
 
@@ -58,32 +63,30 @@ const updatedAt = (s: Sticky) => s.updatedAt;
 export function NewStickyPage() {
   const api = useApi();
   const id = useId();
-  const [channel, setChannel] = useState<string | null>(null);
-  const onSaved = useSaved(stickies);
   const canManage = useCanManage();
-  const form = useRecordForm<Sticky | null, Draft, Sticky>({
+  const form = usePageForm<Sticky | null, NewDraft, Sticky>({
+    kind: stickies,
+    readOnly: !canManage,
     current: null,
     fields: blank,
-    save: (draft) => {
-      const body: CreateSticky = { channelId: channel ?? "", sticky: inputOf(draft) };
+    ok: newOk,
+    save: ({ channelId, ...draft }) => {
+      const body: CreateSticky = { channelId: channelId ?? "", sticky: inputOf(draft) };
       return api.send<Sticky>("POST", stickiesPath, body);
     },
-    onSaved,
+    onSaved: (_, open) => open(listPath),
   });
-  if (!canManage) {
+  if (!canManage && !form.guard.leaving.held) {
     return <Navigate to={listPath} replace />;
   }
   return (
-    <RecordPage back={<Back />} title={t("sticky.new")}>
-      <StickyForm form={form} submitLabel={t("sticky.create")} ready={channel !== null}>
+    <RecordPage back={<Back />} title={t("sticky.new")} form={form}>
+      <StickyForm form={form} submitLabel={t("sticky.create")}>
         <ChannelField
           id={`${id}-channel`}
-          value={channel}
+          value={form.value.channelId}
           errors={form.errors.channelId}
-          onChange={(v) => {
-            setChannel(v);
-            form.setErrors((e) => withoutFields(e, ["channelId"]));
-          }}
+          onChange={(channelId) => form.change({ channelId })}
         />
       </StickyForm>
     </RecordPage>
@@ -116,24 +119,27 @@ function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone
   const api = useApi();
   const canManage = useCanManage();
   const channel = sticky.post.channelId;
-  const remove = useDelete(stickies, sticky);
-  const form = useRecordForm<Sticky, Draft>({
+  const form = usePageForm<Sticky, Draft, Sticky>({
+    kind: stickies,
+    readOnly: !canManage,
     current: sticky,
     version: updatedAt,
     gone,
     reread: useReread<Sticky>(stickyKey(channel)),
     fields: fieldsOf,
+    ok: draftOk,
     save: (draft, base) => {
       const body: EditSticky = { sticky: inputOf(draft), baseUpdatedAt: base.updatedAt };
       return api.send<Sticky>("PATCH", stickyPath(channel), body);
     },
-    onSaved: useSaved(stickies),
+    onSaved: (_, open) => open(listPath),
   });
+  const remove = useDelete(stickies, sticky, form);
   if (gone && !form.edited) {
     return <RecordNotFound back={<Back />} />;
   }
   return (
-    <RecordPage back={<Back />} title={channelName(sticky.post)}>
+    <RecordPage back={<Back />} title={channelName(sticky.post)} form={form}>
       <StickyForm
         form={form}
         submitLabel={t("sticky.save")}
@@ -165,22 +171,18 @@ function StickyEditor({ sticky, gone }: { readonly sticky: Sticky; readonly gone
 function StickyForm<T>({
   form,
   submitLabel,
-  ready = true,
   notice,
   children,
 }: {
-  readonly form: RecordForm<T, Draft>;
+  readonly form: PageForm<T, Draft>;
   readonly submitLabel: string;
-  readonly ready?: boolean;
   readonly notice?: ReactNode;
   readonly children?: ReactNode;
 }) {
   const canManage = useCanManage();
   const id = useId();
-  const ok = ready && draftOk(form.value) && form.ready;
-  const submit = useSubmit(form, ok);
   return (
-    <form {...submit} className="rounded-lg border p-4 md:p-6">
+    <form {...form.element} className="rounded-lg border p-4 md:p-6">
       <fieldset
         disabled={!canManage || form.saving}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
@@ -194,7 +196,7 @@ function StickyForm<T>({
             <Button asChild variant="outline" size="sm">
               <Link to={listPath}>{t("sticky.cancel")}</Link>
             </Button>
-            <Button type="submit" size="sm" disabled={!ok}>
+            <Button type="submit" size="sm" disabled={!form.ready}>
               {submitLabel}
             </Button>
           </div>
