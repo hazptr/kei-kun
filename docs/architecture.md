@@ -345,7 +345,7 @@ The rules that hold between tables are on the page of the feature: [tag names](t
 ## Settings
 
 A setting is one value per server: a channel, a role list, a switch, a limit, or a short list of records that is read
-and written as one ([ADR 0004](adr/0004-settings-in-database.md)). Things staff add, change and remove one at a time,
+and written as one ([ADR 0004](adr/0004-settings-in-database.md) §1). Things staff add, change and remove one at a time,
 such as tags, are feature data with tables of their own.
 
 Settings come in groups. A module's group is declared next to its `Settings` struct. GitHub has two, `github` and `filing`,

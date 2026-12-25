@@ -22,7 +22,7 @@ The mechanics of the guard are in [architecture.md](../architecture.md#server-bi
 
 - **Where the server comes from**: the environment, or the database with the environment as an override. Both need the ID
   typed by hand, and the override wins silently. Chosen: the database only, written by the first eligible join, or by a
-  command on the host for a server the bot is already in.
+  command on the host for a server the bot is already in. `GUILD_ID` is left as a guard for the start (§3).
 - **From setup to running**: a restart was ruled out; replacing the process is a restart in all but name. One host that
   registers modules later loses the checks at the start. Modules that ask for the server at each use all have to handle "no
   server". Chosen: two hosts, one after the other.
@@ -47,7 +47,8 @@ The mechanics of the guard are in [architecture.md](../architecture.md#server-bi
 One row at most, in a table of `internal/binding`, and a log of every bind and unbind. **The server never changes while the
 process runs**, so modules get its ID at construction. 0 is never a server; it means unbound everywhere.
 
-Servers the bot leaves aren't in that log: they are strangers' servers, and only lines in the technical log.
+Servers the bot leaves aren't in that log: they are strangers' servers, and only lines in the technical log. The values `adopt`
+and `adopted` are from versions that took the server from the environment. Nothing writes them any more.
 
 ### 2. The guard
 
@@ -67,7 +68,8 @@ fails, nothing is decided and the bot leaves no server.
 
 **Every server the bot was in before the setup is left too.** Kept, it could never be bound, since adding the bot to it again
 sends no event. For a server the bot must stay in, `kei-kun bind <server ID>` on the host stores the binding before the bot
-starts, for example after its database was lost. It skips the check above, which is why it takes the host.
+starts, for example after its database was lost. It skips the check above, which is why it takes the host. It is refused while
+another server is bound, or while the stored settings are another server's.
 
 **Bound**, it leaves every other server. If the bound server removes the bot, the binding stays, and the invite link names
 that server again.
@@ -84,6 +86,8 @@ it shuts that host down and builds the full one. The client and its gateway live
   everything they wait for.
 - **No module may rely on the bound server's first join event.** It comes before the full host exists. The commands are
   registered and the members requested explicitly.
+- **`GUILD_ID` chooses no server, but says that there is one.** Set while none is bound, it refuses the start, before the bot
+  can leave its server over an empty or wrong database. With one bound it is ignored with a warning, whatever it names.
 - A signal while the setup runs is a clean stop. A failure after the bind ends the process, and the next start finds the
   binding.
 
@@ -105,9 +109,9 @@ owner and team only.
 
 ### 7. Moving to another server
 
-It takes access to the host, never a web route ([ADR 0019](0019-dashboard-first.md) §2). The command `kei-kun unbind` is
-planned; the binding's store has the operation, but nothing calls it yet. After it the next start is a setup, and the old
-server is left like any other.
+It takes access to the host, never a web route ([ADR 0019](0019-dashboard-first.md) §2). `kei-kun unbind <server ID>` removes
+the binding if it names the bound server, and applies at the next start. That start is a setup, and the old server is left like
+any other. The command works with `GUILD_ID` set, but the variable has to go before that start, which it refuses.
 
 The old server's rows stay, keyed by its ID, and are unread while another server is bound. Binding it again brings them back.
 So every query on a table with a `guild_id` filters by it, or says why it needn't.
@@ -118,7 +122,8 @@ So every query on a table with a `guild_id` filters by it, or says why it needn'
 - The bot is in one server at most. A new deployment leaves every server its application is in, so it needs an application of
   its own.
 - **An empty or wrong database looks like a new deployment**: the bot leaves its server. Restore the database before
-  starting, or bind the server with the command ([operations.md](../operations.md)).
+  starting, or with nothing to restore, bind the server with the command ([operations.md](../operations.md#running)). `GUILD_ID`
+  guards against it, if it is set.
 - Any member of the application's team can bind an unbound bot to a server they manage. Being on the team is trust in the
   deployment.
 - A gap remains: if the application is made public and private again between two checks, a stranger's join in that minute can

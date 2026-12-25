@@ -409,7 +409,7 @@ the [settings CLI](#settings-cli) or the dashboard.
 
 The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md))
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
-repositories the module is off. This version stores the settings, keeps the index of
+repositories the module is off. It keeps the index of
 the repositories' issues and pull requests ([github.md](github.md#index)), answers `/issue search`
 from it ([github.md](github.md#search)), answers references ([github.md](github.md#references)), gives support hints
 ([github.md](github.md#support-hints)) with their `Dismiss` button ([github.md](github.md#dismiss)) and
@@ -526,7 +526,7 @@ its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md))
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
-This version counts and saves XP ([levels.md](levels.md#earning-xp)), gives reward roles
+The module counts and saves XP ([levels.md](levels.md#earning-xp)), gives reward roles
 ([levels.md](levels.md#role-rewards)), announces level-ups ([levels.md](levels.md#announcements))
 and reports health.
 

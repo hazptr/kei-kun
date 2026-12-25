@@ -77,7 +77,8 @@ and at the start, a setting without a field, a default that doesn't validate and
 
 - **The environment holds what the process needs before it can read the database**: the token, the database, the dashboard's
   address and secrets, logging. A bad value there ends the start.
-- A group without a row is stored with its defaults as version 1.
+- A group without a row is stored with its defaults as version 1, which the history calls `seed`. No environment variable
+  sets a setting.
 - **An invalid group stops its modules, not the bot.** A stand-in in their place is Down with the problems, the dashboard
   shows the document with what is wrong, and a fix applies at the next start. If `shared` is invalid, every module that reads
   it is down; the dashboard isn't, so it can be fixed.
