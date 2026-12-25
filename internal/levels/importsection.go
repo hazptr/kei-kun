@@ -14,7 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The dashboard's Import page (ADR 0015 §12 and its 2026-12-22 amendment): Amari's leaderboard
+// The dashboard's Import page (ADR 0015 §12): Amari's leaderboard
 // export uploaded to the dry run, then to the import, each answering the report. Both run under
 // levels.import, synchronously: the file bounds the work.
 

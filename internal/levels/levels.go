@@ -1,15 +1,15 @@
 // Package levels is the levels module (ADR 0015): members earn XP for chatting and reach levels
-// on a fixed curve. This version (slices L1 to L3) counts XP: the chain step decides each award
+// on a fixed curve. The chain step decides each award
 // in memory, a job flushes the unsaved counts to the database in batches under a sequence that
 // counts every batch exactly once, Drain writes the last batch at shutdown, and the members whose
 // XP was dropped are posted to the mod log. Members who leave keep their XP, marked left by the
 // leave handler and back by the join handler, and a job corrects the marks against the member
-// cache. The flush's level-ups are announced (slice L5), and members get the reward roles of
-// the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
-// /rank shows a member's level, XP and rank (slice L6), /leaderboard the members by XP (slice L7),
+// cache. The flush's level-ups are announced, and members get the reward roles of
+// the levels they reach through a durable outbox of role syncs run on an action queue.
+// /rank shows a member's level, XP and rank, /leaderboard the members by XP,
 // both as images (cards.go), and the dashboard's Levels section configures the reward roles
-// (slice L4) and the cards' look. Staff change a member's XP with /xp or on the member's page
-// (slice L8, change.go).
+// and the cards' look. Staff change a member's XP with /xp or on the member's page
+// (change.go).
 package levels
 
 import (

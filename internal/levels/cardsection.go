@@ -20,7 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The dashboard's Level cards page (ADR 0015's amendment of 2026-12-22): the accent colour and the
+// The dashboard's Level cards page (ADR 0015 §17): the accent colour and the
 // background of the cards, the custom background's upload, and previews drawn by the code that
 // draws the real ones. All under levels.cards.
 

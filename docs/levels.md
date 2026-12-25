@@ -528,7 +528,7 @@ of the member who ran the command.
 The fonts (Inter, Noto and Twemoji, 8.4 MiB) are in the binary, with their licences and sources in
 `internal/levels/internal/card/fonts`; `scripts/card-fonts.py` builds them.
 
-Level-up announcements stay text ([ADR 0015](adr/0015-levels.md), amendment of 2026-12-22): one line
+Level-up announcements stay text ([ADR 0015](adr/0015-levels.md) §16): one line
 per member in one message per channel, which an image each would drown out.
 
 ## Dashboard

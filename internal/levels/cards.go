@@ -23,7 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/people"
 )
 
-// The rank and leaderboard cards (ADR 0015's amendment of 2026-12-22): the views of rank.go and
+// The rank and leaderboard cards (ADR 0015 §17): the views of rank.go and
 // leaderboard.go in words, drawn by internal/card in the server's look (level_cards), with the
 // same facts as the image's alt text.
 

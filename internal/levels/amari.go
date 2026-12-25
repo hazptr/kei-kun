@@ -15,7 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// The Amari import's file and its pure part (ADR 0015 §12 and its 2026-12-22 amendment): reading
+// The Amari import's file and its pure part (ADR 0015 §12): reading
 // Amari's leaderboard export, Amari's curve, the mapping onto ours, and the report's counts. The
 // transaction around it is importer.go's.
 

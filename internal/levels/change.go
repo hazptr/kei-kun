@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
-// A member's XP changed by staff (ADR 0015 §10, amendment levels-xp): /xp (xpcommand.go) and the
+// A member's XP changed by staff (ADR 0015 §10): /xp (xpcommand.go) and the
 // member page's Adjust XP (xpsection.go) both run changeXP.
 //
 // XP waits in memory for up to flushEvery, so a change holds the flush state and writes everything

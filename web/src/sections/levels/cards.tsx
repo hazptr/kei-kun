@@ -45,7 +45,7 @@ import {
   previewDelayMs,
 } from "./model";
 
-// The Level cards page (ADR 0015's amendment of 2026-12-22): the accent colour and the background
+// The Level cards page (ADR 0015 §17): the accent colour and the background
 // of the rank and leaderboard cards, with both cards drawn by the bot in the look being edited. An
 // uploaded background is stored at once and picked in the form; Save puts the look in use.
 

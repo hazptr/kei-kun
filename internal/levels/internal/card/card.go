@@ -1,4 +1,4 @@
-// Package card draws the level cards (ADR 0015's amendment of 2026-12-22): a member's rank card
+// Package card draws the level cards (ADR 0015 §17): a member's rank card
 // and a leaderboard page, as PNG images. It is pure drawing: texts come rendered, avatars and the
 // background decoded; no Discord, database, network or clock.
 //

@@ -60,7 +60,7 @@ const (
 	RewardReplace RewardMode = "replace"
 )
 
-// Settings are the module's settings (slices L1, L3 and L5 of ADR 0015 §2).
+// Settings are the module's settings (ADR 0015 §2).
 type Settings struct {
 	// Cooldown is the least time between two awards to one member.
 	Cooldown time.Duration

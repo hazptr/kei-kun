@@ -2,7 +2,7 @@
 
 -- +goose Up
 
--- How the server's rank and leaderboard cards look (ADR 0015, amendment of 2026-12-22), one row
+-- How the server's rank and leaderboard cards look (ADR 0015 §17), one row
 -- once changed from the defaults: the accent colour (0xRRGGBB), the background (a built-in's name,
 -- or custom: the uploaded image) and that image, a JPEG the bot wrote itself, kept until removed
 -- even while a built-in is in use. image_rev counts its changes, telling a drawn background from

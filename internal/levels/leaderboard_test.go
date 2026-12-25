@@ -653,12 +653,12 @@ func TestLeaderboardPseudo(t *testing.T) {
 
 // TestLeaderboardPlan: the page reads (first, Next, Previous, last) read xp_rank_idx and never
 // scan xp, under the custom plan and the generic one a reused prepared statement may get, at
-// 50,000 members in the server (10,000 of them tied at 20 XP, ADR 0015 §14.6) plus 10,000 who
+// 50,000 members in the server (10,000 of them tied at 20 XP, ADR 0015 §9) plus 10,000 who
 // left, and walk at most two pages' entries, inside the tie too. The position counts (Previous
 // and the last page) read the index near the top under the custom plan, the one db.Read forces;
 // lower down, and under a generic plan, Postgres may plan them as a sequential scan of xp, which
 // is cheaper there (a third of the table or more above), so there each is bounded by one pass over
-// the table. The same at 250,000 members (ADR 0015 L7's Done): seeding takes under a second, so it
+// the table. The same at 250,000 members: seeding takes under a second, so it
 // runs in the ordinary suite rather than under test-scale.
 func TestLeaderboardPlan(t *testing.T) {
 	t.Parallel()

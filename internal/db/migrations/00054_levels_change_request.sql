@@ -2,7 +2,7 @@
 
 -- +goose Up
 
--- What asked for an XP change (ADR 0015, amendment levels-xp): the command's interaction or the
+-- What asked for an XP change (ADR 0015 §10): the command's interaction or the
 -- dashboard dialog's random ID. A change sent again under the same one, after its answer or its
 -- commit was lost, finds the row and changes nothing more. NULL for the import and the CLI.
 ALTER TABLE xp_changes ADD COLUMN request TEXT;

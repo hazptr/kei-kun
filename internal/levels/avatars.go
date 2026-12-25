@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
-// The cards' avatars (ADR 0015's amendment of 2026-12-22): fetched from Discord's CDN through one
+// The cards' avatars (ADR 0015 §17): fetched from Discord's CDN through one
 // outbound client, small PNGs only, a few at a time, each card waiting avatarWait at most; what
 // isn't there by then is drawn as an initial.
 

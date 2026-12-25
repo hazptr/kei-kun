@@ -273,7 +273,7 @@ type AddReward struct {
 	Role  snowflake.ID `json:"role"`
 }
 
-// The level cards' routes (ADR 0015's amendment of 2026-12-22), under levels.cards.
+// The level cards' routes (ADR 0015 §17), under levels.cards.
 const (
 	// PathCards is how the cards look (GET: Cards; POST: SaveCards, answered with Cards); a refused
 	// field (accent, background) is 422 validation, a look saved by someone else since BaseVersion
@@ -335,7 +335,7 @@ type SaveCards struct {
 	Background  CardBackground `json:"background"`
 }
 
-// The Amari import's routes (ADR 0015 §12 and its 2026-12-22 amendment), under levels.import.
+// The Amari import's routes (ADR 0015 §12), under levels.import.
 // Both take a multipart/form-data body: "file", Amari's leaderboard export (at most
 // MaxImportFile bytes), and optionally "map" (MapLevels, the default, or MapRaw), "replace" and
 // "allowIncomplete" ("true" or absent). Both answer an ImportReport; a run another import holds
@@ -374,7 +374,7 @@ type LastImport struct {
 	Synced bool      `json:"synced"` // a role sync of every member was queued since
 }
 
-// The ways an import maps Amari's XP onto ours (ADR 0015 E, Q14).
+// The ways an import maps Amari's XP onto ours (ADR 0015, option E).
 const (
 	// MapLevels keeps each member's Amari level and their progress through it (E2, the default).
 	MapLevels = "levels"
