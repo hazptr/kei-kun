@@ -394,7 +394,7 @@ func TestPruneMemberEventsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	pause := func(ctx context.Context) error {
 		cancel()
-		return pauseBetweenBatches(ctx)
+		return waitFor(ctx, purgePause)
 	}
 	n, err := purger(t, pool, 50, pause).purgeMemberEvents(ctx, cutoff)
 	if n != 50 || err == nil {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -111,19 +110,12 @@ func upsertMessage(ctx context.Context, q db.DBTX, m CachedMessage) error {
 	return nil
 }
 
-// fromRow converts a message_cache row; the other statements' rows convert to
-// queries.DeleteMessageRow while they list the same columns.
+// fromRow is what the posts show of a message_cache row, no IDs but the author's; the other
+// statements' rows convert to queries.DeleteMessageRow while they list the same columns.
 func fromRow(r queries.DeleteMessageRow) (CachedMessage, error) {
 	m := CachedMessage{
-		MessageID: db.FromDB(r.MessageID), GuildID: db.FromDB(r.GuildID), ChannelID: db.FromDB(r.ChannelID),
-		AuthorID: db.FromDB(r.AuthorID), AuthorTag: r.AuthorTag, AuthorName: r.AuthorName, AuthorBot: r.AuthorBot, Copied: r.Copied,
+		AuthorID: db.FromDB(r.AuthorID), AuthorTag: r.AuthorTag, AuthorBot: r.AuthorBot, Copied: r.Copied,
 		Content: r.Content, CreatedAt: r.CreatedAt,
-	}
-	if r.ParentID != nil {
-		m.ParentID = db.FromDB(*r.ParentID)
-	}
-	if r.AuthorAvatar != nil {
-		m.AuthorAvatar = *r.AuthorAvatar
 	}
 	if err := json.Unmarshal(r.Attachments, &m.Attachments); err != nil {
 		return CachedMessage{}, fmt.Errorf("decode attachments: %w", err)
@@ -519,8 +511,8 @@ func uncopiedFiles(ctx context.Context, q db.DBTX, from, before time.Time, selfI
 type copyInfo struct {
 	messageID   snowflake.ID
 	state       CopyState
-	size        int64 // -1 for not known
-	contentType string
+	size        int64  // -1 for not known
+	contentType string // sniffed from the bytes
 	filename    string
 	sum         fileHash // zero without a file
 }
@@ -549,29 +541,20 @@ func copiesOf(ctx context.Context, q db.DBTX, ids []snowflake.ID) (map[snowflake
 	return out, nil
 }
 
-// shownCopy is a copy the message list shows now.
-type shownCopy struct {
-	sum         fileHash
-	state       CopyState
-	filename    string
-	contentType string // sniffed from the bytes
-	size        int64
-}
-
-// readShownCopy reads the copy of attachment id if an entry recorded since then, in none of hidden,
-// lists the file; ok is false otherwise, and for an attachment without a file.
-func readShownCopy(ctx context.Context, q db.DBTX, id, guildID snowflake.ID, since time.Time, hidden []snowflake.ID) (c shownCopy, ok bool, err error) {
+// readShownCopy reads the copy of attachment id, without its messageID, if an entry recorded since then,
+// in none of hidden, lists the file; ok is false otherwise, and for an attachment without a file.
+func readShownCopy(ctx context.Context, q db.DBTX, id, guildID snowflake.ID, since time.Time, hidden []snowflake.ID) (c copyInfo, ok bool, err error) {
 	rows, err := queries.New().ShownCopy(ctx, q, queries.ShownCopyParams{
 		AttachmentID: db.ID64(id), GuildID: db.ID64(guildID), Since: since, Hidden: ids64(hidden),
 	})
 	if err != nil {
-		return shownCopy{}, false, fmt.Errorf("read attachment copy: %w", err)
+		return copyInfo{}, false, fmt.Errorf("read attachment copy: %w", err)
 	}
 	if len(rows) == 0 || len(rows[0].Sha256) != len(c.sum) {
-		return shownCopy{}, false, nil
+		return copyInfo{}, false, nil
 	}
 	r := rows[0]
-	c = shownCopy{sum: fileHash(r.Sha256), state: CopyState(r.State), filename: r.Filename, size: r.Size}
+	c = copyInfo{sum: fileHash(r.Sha256), state: CopyState(r.State), filename: r.Filename, size: r.Size}
 	if r.ContentType != nil {
 		c.contentType = *r.ContentType
 	}
@@ -740,7 +723,7 @@ func likePattern(text string) *string {
 	if text == "" {
 		return nil
 	}
-	p := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	p := "%" + db.EscapeLike(text) + "%"
 	return &p
 }
 

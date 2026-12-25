@@ -547,7 +547,7 @@ func (r *noticeRun) posted(m snowflake.ID) noticeOutcome {
 	if r.s.shadow {
 		return r.would("", r.want.channel)
 	}
-	return noticeOutcome{status: noticePosted, link: messageLink(r.s.guildID, r.want.channel, m)}
+	return noticeOutcome{status: noticePosted, link: discord.MessageURL(r.s.guildID, r.want.channel, m)}
 }
 
 // call is ctx bounded for one of the item's calls (noticeCallTimeout).
@@ -600,7 +600,7 @@ func (r *noticeRun) deleteOld(ctx context.Context, row noticeRow) error {
 		s.log.WarnContext(ctx, "honeypot notice: old message not deleted", slog.Uint64("channel", uint64(row.ChannelID)),
 			slog.Uint64("message", uint64(row.MessageID)), slog.Any("err", err))
 		s.notice.mu.Lock()
-		s.notice.old = messageLink(s.guildID, row.ChannelID, row.MessageID)
+		s.notice.old = discord.MessageURL(s.guildID, row.ChannelID, row.MessageID)
 		s.notice.mu.Unlock()
 	default:
 		return r.failure("delete old notice", err)
@@ -812,11 +812,6 @@ func plainBotMessage(m *discord.Message, self snowflake.ID) bool {
 		}
 	}
 	return true
-}
-
-// messageLink is a message's link.
-func messageLink(guildID, channelID, messageID snowflake.ID) string {
-	return fmt.Sprintf("https://discord.com/channels/%d/%d/%d", guildID, channelID, messageID)
 }
 
 // noticePermission is a permission the notice needs, as health names it.

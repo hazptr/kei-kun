@@ -122,3 +122,9 @@ func (q *pendingActions) len() int {
 	defer q.mu.Unlock()
 	return q.order.Len()
 }
+
+// name is the username of userID if they left within the TTL before now.
+func (l *leftUsers) name(userID snowflake.ID, now time.Time) (string, bool) {
+	who, ok := l.person(userID, now)
+	return who.Names.Username, ok
+}

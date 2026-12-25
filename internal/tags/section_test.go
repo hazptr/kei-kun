@@ -303,9 +303,6 @@ func TestPreview(t *testing.T) {
 			t.Errorf("preview(%q) = %q", in[:min(len(in), 20)], got)
 		}
 	}
-	if likeEscape(`a%b_c\`) != `a\%b\_c\\` {
-		t.Error("likeEscape")
-	}
 }
 
 // TestSectionOff: with tags Off (ADR 0032 §7) the section reads and changes the tags with no job started

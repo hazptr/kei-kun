@@ -8,7 +8,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/reply"
@@ -218,7 +217,7 @@ func insertName(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, na
 	err := queries.New().InsertName(ctx, q, queries.InsertNameParams{
 		GuildID: db.ID64(guild), Name: name, TagID: id, IsPrimary: primary, CreatedBy: createdBy,
 	})
-	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUnique(err, "") {
 		return fmt.Errorf("name %q: %w", name, errNameTaken)
 	}
 	if err != nil {

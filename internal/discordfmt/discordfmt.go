@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/disgoorg/snowflake/v2"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Embed colours.
@@ -41,6 +42,22 @@ func Truncate(s string, n int) string {
 		cut = start
 	}
 	return string(r[:cut]) + "…"
+}
+
+// CutCharacters is the first n characters of s, a character and its combining marks counting as one, and "…"
+// right after a cut. It is for text shown outside Discord: markup may be split.
+func CutCharacters(s string, n int) string {
+	end := 0
+	for range n {
+		if end == len(s) {
+			return s
+		}
+		end += norm.NFC.NextBoundaryInString(s[end:], true)
+	}
+	if end == len(s) {
+		return s
+	}
+	return strings.TrimRightFunc(s[:end], unicode.IsSpace) + "…"
 }
 
 // maxToken bounds how far a markup token (<@id>, <t:unix:R>, <a:name:id>, ...) can reach.

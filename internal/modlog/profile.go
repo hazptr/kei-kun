@@ -106,14 +106,11 @@ func (d *Departed) Last(ctx context.Context, userID snowflake.ID) (people.Person
 // recorded is a person as member_events named them: the name the server showed (nickname,
 // display name, username) and their user avatar.
 func recorded(userID snowflake.ID, who person) people.Person {
-	p := people.Person{ID: userID, Name: who.Names.Username, Left: true}
-	for _, n := range []*string{who.Names.GlobalName, who.Names.Nick} {
-		if n != nil && *n != "" {
-			p.Name = *n
-		}
-	}
-	if who.Avatar != nil && *who.Avatar != "" {
-		p.Avatar = fmt.Sprintf("avatars/%d/%s", userID, *who.Avatar)
+	p := people.FromUser(discord.User{
+		ID: userID, Username: who.Names.Username, GlobalName: who.Names.GlobalName, Avatar: who.Avatar,
+	})
+	if nick := who.Names.Nick; nick != nil && *nick != "" {
+		p.Name = *nick
 	}
 	return p
 }

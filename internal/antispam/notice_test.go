@@ -392,7 +392,7 @@ func missingPerms() error {
 }
 
 func noticeLink(channelID, messageID snowflake.ID) string {
-	return messageLink(guildID, channelID, messageID)
+	return discord.MessageURL(guildID, channelID, messageID)
 }
 
 // postedFigure is the notice's health figure while it is up as messageID in channelID.

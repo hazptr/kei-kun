@@ -59,12 +59,6 @@ func (l *leftUsers) put(userID snowflake.ID, who person, now time.Time) {
 	}
 }
 
-// name returns the username of userID if they left within the TTL before now.
-func (l *leftUsers) name(userID snowflake.ID, now time.Time) (string, bool) {
-	who, ok := l.person(userID, now)
-	return who.Names.Username, ok
-}
-
 // person returns who userID was if they left within the TTL before now.
 func (l *leftUsers) person(userID snowflake.ID, now time.Time) (person, bool) {
 	l.mu.Lock()

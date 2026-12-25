@@ -8,7 +8,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/cases/internal/queries"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -18,11 +17,8 @@ import (
 // the same moment. It ends the caller's transaction, whose numbers go back.
 var ErrRecordedMeanwhile = errors.New("audit log entry recorded meanwhile")
 
-// The unique index on cases.audit_entry_id (migration 00002) and the error code of breaking it.
-const (
-	auditEntryIndex = "cases_audit_entry_idx"
-	uniqueViolation = "23505"
-)
+// auditEntryIndex is the unique index on cases.audit_entry_id (migration 00002).
+const auditEntryIndex = "cases_audit_entry_idx"
 
 // AuditAction is an action taken outside the bot, as its audit log entry has it.
 type AuditAction struct {
@@ -45,8 +41,7 @@ func (s *Service) CreateAudit(ctx context.Context, q db.DBTX, a AuditAction) (Ca
 		GuildID: db.ID64(a.GuildID), AuditEntryID: db.ID64(a.EntryID), Action: a.Action, TargetID: db.ID64(a.TargetID),
 		ModeratorID: db.ID64(a.ModeratorID), Reason: optional(a.Reason), ExpiresAt: a.ExpiresAt,
 	})
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == uniqueViolation && pe.ConstraintName == auditEntryIndex {
+	if db.IsUnique(err, auditEntryIndex) {
 		return Case{}, false, fmt.Errorf("case of audit log entry %d: %w", a.EntryID, ErrRecordedMeanwhile)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -186,8 +186,7 @@ WITH gone AS (
            $7::timestamptz
     WHERE $3::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at,
+SELECT author_id, author_tag, author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone
 `
@@ -203,19 +202,13 @@ type DeleteMessageParams struct {
 }
 
 type DeleteMessageRow struct {
-	MessageID    int64
-	GuildID      int64
-	ChannelID    int64
-	ParentID     *int64
-	AuthorID     int64
-	AuthorTag    string
-	AuthorName   string
-	AuthorAvatar *string
-	AuthorBot    bool
-	Content      string
-	Attachments  []byte
-	CreatedAt    time.Time
-	Copied       bool
+	AuthorID    int64
+	AuthorTag   string
+	AuthorBot   bool
+	Content     string
+	Attachments []byte
+	CreatedAt   time.Time
+	Copied      bool
 }
 
 // Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
@@ -234,14 +227,8 @@ func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageP
 	)
 	var i DeleteMessageRow
 	err := row.Scan(
-		&i.MessageID,
-		&i.GuildID,
-		&i.ChannelID,
-		&i.ParentID,
 		&i.AuthorID,
 		&i.AuthorTag,
-		&i.AuthorName,
-		&i.AuthorAvatar,
 		&i.AuthorBot,
 		&i.Content,
 		&i.Attachments,
@@ -273,8 +260,7 @@ WITH gone AS (
     FROM unnest($1::bigint[]) WITH ORDINALITY AS u (id, n)
     WHERE $3::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, false::boolean AS copied
+SELECT author_id, author_tag, author_bot, content, attachments, created_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id
 `
@@ -290,19 +276,13 @@ type DeleteMessagesParams struct {
 }
 
 type DeleteMessagesRow struct {
-	MessageID    int64
-	GuildID      int64
-	ChannelID    int64
-	ParentID     *int64
-	AuthorID     int64
-	AuthorTag    string
-	AuthorName   string
-	AuthorAvatar *string
-	AuthorBot    bool
-	Content      string
-	Attachments  []byte
-	CreatedAt    time.Time
-	Copied       bool
+	AuthorID    int64
+	AuthorTag   string
+	AuthorBot   bool
+	Content     string
+	Attachments []byte
+	CreatedAt   time.Time
+	Copied      bool
 }
 
 // A bulk delete as one statement: the cached messages taken, oldest first, and every message
@@ -326,14 +306,8 @@ func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessage
 	for rows.Next() {
 		var i DeleteMessagesRow
 		if err := rows.Scan(
-			&i.MessageID,
-			&i.GuildID,
-			&i.ChannelID,
-			&i.ParentID,
 			&i.AuthorID,
 			&i.AuthorTag,
-			&i.AuthorName,
-			&i.AuthorAvatar,
 			&i.AuthorBot,
 			&i.Content,
 			&i.Attachments,
@@ -379,8 +353,7 @@ func (q *Queries) DeleteUnnamedFiles(ctx context.Context, db DBTX, lim *int64) (
 
 const editMessage = `-- name: EditMessage :one
 WITH old AS (
-    SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-           author_bot, content, attachments, created_at
+    SELECT message_id, author_id, author_tag, author_bot, content, attachments, created_at
     FROM message_cache
     WHERE message_cache.message_id = $1
 ), up AS (
@@ -413,8 +386,7 @@ WITH old AS (
            $10, $11, $12
     WHERE $13::boolean AND $14::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at,
+SELECT author_id, author_tag, author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old
 `
@@ -437,19 +409,13 @@ type EditMessageParams struct {
 }
 
 type EditMessageRow struct {
-	MessageID    int64
-	GuildID      int64
-	ChannelID    int64
-	ParentID     *int64
-	AuthorID     int64
-	AuthorTag    string
-	AuthorName   string
-	AuthorAvatar *string
-	AuthorBot    bool
-	Content      string
-	Attachments  []byte
-	CreatedAt    time.Time
-	Copied       bool
+	AuthorID    int64
+	AuthorTag   string
+	AuthorBot   bool
+	Content     string
+	Attachments []byte
+	CreatedAt   time.Time
+	Copied      bool
 }
 
 // Refreshes the cache and records the edit in one statement (ADR 0013 §6), returning the row as it
@@ -476,14 +442,8 @@ func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParam
 	)
 	var i EditMessageRow
 	err := row.Scan(
-		&i.MessageID,
-		&i.GuildID,
-		&i.ChannelID,
-		&i.ParentID,
 		&i.AuthorID,
 		&i.AuthorTag,
-		&i.AuthorName,
-		&i.AuthorAvatar,
 		&i.AuthorBot,
 		&i.Content,
 		&i.Attachments,

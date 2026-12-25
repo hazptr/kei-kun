@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // purgeEvery is how often cached messages past the TTL are deleted.
@@ -107,8 +108,9 @@ func New(d Deps) *Module {
 	s := &Module{
 		settings: d.Settings, shared: d.Shared, db: d.DB, posts: d.Posts, caches: d.Caches,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
-		self: d.Self, native: d.Native, now: d.Now, pause: pauseBetweenBatches, batch: purgeBatch, pages: d.Pages,
-		log: d.Log.With(slog.String("module", Name)),
+		self: d.Self, native: d.Native, now: d.Now, batch: purgeBatch, pages: d.Pages,
+		pause: func(ctx context.Context) error { return waitFor(ctx, purgePause) },
+		log:   d.Log.With(slog.String("module", Name)),
 	}
 	s.copies = newCopier(s, d.Copies)
 	return s
@@ -241,31 +243,6 @@ func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
 	return out
 }
 
-// displayName is the name the server showed for m's author: the nickname, else the global name,
-// else the username.
-func displayName(m *discord.Message) string {
-	if m.Member != nil && m.Member.Nick != nil && *m.Member.Nick != "" {
-		return *m.Member.Nick
-	}
-	if m.Author.GlobalName != nil && *m.Author.GlobalName != "" {
-		return *m.Author.GlobalName
-	}
-	return m.Author.Username
-}
-
-// authorAvatar is the CDN path (no host or extension) of the avatar the server showed for m's
-// author: the server avatar, else the user's (a webhook's own for a webhook); "" for the default.
-// A path rather than a hash, since the two kinds live at different paths.
-func authorAvatar(m *discord.Message, guildID snowflake.ID) string {
-	if m.Member != nil && m.Member.Avatar != nil && *m.Member.Avatar != "" {
-		return fmt.Sprintf("guilds/%d/users/%d/avatars/%s", guildID, m.Author.ID, *m.Member.Avatar)
-	}
-	if m.Author.Avatar != nil && *m.Author.Avatar != "" {
-		return fmt.Sprintf("avatars/%d/%s", m.Author.ID, *m.Author.Avatar)
-	}
-	return ""
-}
-
 // toCached is the cache row for m, parent being its thread's parent channel (0 for none). A
 // forwarded message has no text or files of its own; it carries the forwarded message's, which
 // are what the channel showed, so they are cached.
@@ -287,6 +264,12 @@ func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 	if created.IsZero() {
 		created = m.ID.Time()
 	}
+	author := people.FromUser(m.Author) // a webhook's own name and avatar for a webhook
+	if m.Member != nil {
+		member := *m.Member
+		member.User = m.Author // a message's member comes without its user
+		author = people.FromMember(guildID, member)
+	}
 	return CachedMessage{
 		MessageID:    m.ID,
 		GuildID:      guildID,
@@ -294,8 +277,8 @@ func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 		ParentID:     parent,
 		AuthorID:     m.Author.ID,
 		AuthorTag:    m.Author.Username,
-		AuthorName:   displayName(m),
-		AuthorAvatar: authorAvatar(m, guildID),
+		AuthorName:   author.Name,
+		AuthorAvatar: author.Avatar,
 		AuthorBot:    m.Author.Bot || m.WebhookID != nil,
 		Content:      content,
 		Attachments:  atts,
@@ -490,7 +473,8 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 		return nil
 	}
 	var err error
-	if ev, ok := auditEvent(e.GuildID, e.AuditLogEntry.ID, a, s.auditTarget(e.GuildID, a.TargetID)); ok {
+	target := s.auditTarget(e.GuildID, a.TargetID)
+	if ev, ok := auditEvent(e.GuildID, e.AuditLogEntry.ID, a, target); ok {
 		qctx, cancel := db.Bound(ctx)
 		defer cancel()
 		err = insertMemberEvent(qctx, s.db, ev)
@@ -503,7 +487,7 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 		return err
 	}
 	p := parked{action: a, channel: logCh, at: s.now()}
-	name := s.userName(e.GuildID, a.TargetID)
+	name := target.Names.Username
 	if name == "" && (a.Kind == auditlog.KindBan || a.Kind == auditlog.KindKick) {
 		out, ok := s.pending.park(p)
 		s.postActions(ctx, out)
@@ -515,8 +499,8 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 	return err
 }
 
-// auditTarget is who an audit entry's member_events row names, the one place those names come
-// from: the member cache, else the users who recently left (a kick or ban has usually removed
+// auditTarget is who an audit entry's member_events row and post name, the one place those names
+// come from: the member cache, else the users who recently left (a kick or ban has usually removed
 // the target from the cache by then); zero when neither has them, as when the entry comes before
 // the leave of a member the cache didn't hold. Readers of a person's newest names skip rows with
 // no username (ADR 0013 §7).
@@ -526,15 +510,6 @@ func (s *Module) auditTarget(guildID, userID snowflake.ID) person {
 	}
 	who, _ := s.left.person(userID, s.now())
 	return who
-}
-
-// userName is a user's name from the member cache or the recently left, "" if neither has it.
-func (s *Module) userName(guildID, userID snowflake.ID) string {
-	if m, ok := s.caches.Member(guildID, userID); ok {
-		return m.User.Username
-	}
-	name, _ := s.left.name(userID, s.now())
-	return name
 }
 
 func (s *Module) postAction(ctx context.Context, p parked, name string) {
@@ -648,17 +623,5 @@ func (s *Module) batches(ctx context.Context, batch func(context.Context) (int64
 		if err := s.pause(ctx); err != nil {
 			return total, err
 		}
-	}
-}
-
-// pauseBetweenBatches waits purgePause, or until ctx ends.
-func pauseBetweenBatches(ctx context.Context) error {
-	t := time.NewTimer(purgePause)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("pause between purge batches: %w", ctx.Err())
-	case <-t.C:
-		return nil
 	}
 }

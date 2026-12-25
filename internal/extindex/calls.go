@@ -201,11 +201,6 @@ func exactKeys(v string) []string {
 	return keys
 }
 
-// likeEscape escapes LIKE's wildcards and escape character in s (a pkg holds "_").
-func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
-}
-
 // Search is /ext's autocomplete (ADR 0010 §13): the listed packages of the
 // configured repositories that pass in.Filter and whose words start with each typed word
 // (names, source names, the pkg's last segment), or have the typed words joined, or whose pkg
@@ -229,7 +224,7 @@ func (s *Service) Search(ctx context.Context, q db.DBTX, in SearchQuery) ([]Foun
 		joined = &j
 	}
 	if v != "" {
-		pp := likeEscape(strings.ToLower(v)) + "%"
+		pp := db.EscapeLike(strings.ToLower(v)) + "%"
 		pkgPrefix = &pp
 	}
 	// The longest word of 3 letters or more also goes alone, where the trigram index can take

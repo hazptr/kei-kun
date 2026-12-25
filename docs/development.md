@@ -888,7 +888,8 @@ typed Go into `internal/<package>/internal/queries`, which only that package can
 3. `make generate`. An unknown table or column, a type mismatch or an ambiguous name fails here.
 4. Wrap it in the package's `queries.go`: convert snowflakes with `db.ID64`/`db.FromDB`, encode and
    decode JSONB (`[]byte`), map zero values to `nil` where the package means "none", turn
-   `pgx.ErrNoRows` into `(zero, false, nil)`, and wrap errors with context. Call it as
+   `pgx.ErrNoRows` into `(zero, false, nil)`, read a refused second row with `db.IsUnique`, escape a search
+   with `db.EscapeLike`, and wrap errors with context. Call it as
    `queries.New().Name(ctx, q, …)` with the `db.DBTX` you were given; transactions are the caller's.
    Generated types stay inside the package.
 5. Test the wrapper against Postgres (below).

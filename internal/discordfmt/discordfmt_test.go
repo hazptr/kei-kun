@@ -47,6 +47,27 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
+func TestCutCharacters(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"", 0, ""},
+		{"a", 0, "…"},
+		{"abc", 3, "abc"},
+		{"abcd", 3, "abc…"},
+		{"ab cd", 3, "ab…"},
+		{"e\u0301e\u0301", 2, "e\u0301e\u0301"},
+		{"e\u0301e\u0301", 1, "e\u0301…"},
+	} {
+		if got := CutCharacters(tt.in, tt.n); got != tt.want {
+			t.Errorf("CutCharacters(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
+		}
+	}
+}
+
 func TestQuote(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

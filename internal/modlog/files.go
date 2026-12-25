@@ -88,24 +88,24 @@ func fileIDs(rows []logEntry) []snowflake.ID {
 
 // shownFile reads the copy the request names, as far as the message list shows it now: 404 without
 // a copy and without an entry that lists the file.
-func (s *Module) shownFile(r *http.Request) (snowflake.ID, shownCopy, error) {
+func (s *Module) shownFile(r *http.Request) (snowflake.ID, copyInfo, error) {
 	id, err := webapi.PathID(r, "attachment")
 	if err != nil {
-		return 0, shownCopy{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+		return 0, copyInfo{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	ctx := r.Context()
 	since := s.now().Add(-s.settings.Current().LogTTL)
-	var c shownCopy
+	var c copyInfo
 	var ok bool
 	if err := s.pages.Read(ctx, func(q db.DBTX) error {
 		var readErr error
 		c, ok, readErr = readShownCopy(ctx, q, id, s.pages.GuildID, since, s.hiddenChannels())
 		return readErr
 	}); err != nil {
-		return 0, shownCopy{}, fmt.Errorf("attachment copy: %w", err)
+		return 0, copyInfo{}, fmt.Errorf("attachment copy: %w", err)
 	}
 	if !ok {
-		return 0, shownCopy{}, webapi.NotFound()
+		return 0, copyInfo{}, webapi.NotFound()
 	}
 	return id, c, nil
 }

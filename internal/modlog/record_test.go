@@ -360,7 +360,7 @@ func TestPauseBetweenBatches(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := pauseBetweenBatches(ctx); !errors.Is(err, context.Canceled) {
+	if err := waitFor(ctx, purgePause); !errors.Is(err, context.Canceled) {
 		t.Errorf("pause = %v, want context.Canceled", err)
 	}
 }
@@ -416,11 +416,12 @@ func TestAuthorNameAndAvatar(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &discord.Message{Author: tt.author, Member: tt.member}
-			if got := displayName(m); got != tt.wantName {
-				t.Errorf("displayName = %q, want %q", got, tt.wantName)
+			got := toCached(m, guildID, 0)
+			if got.AuthorName != tt.wantName {
+				t.Errorf("name = %q, want %q", got.AuthorName, tt.wantName)
 			}
-			if got := authorAvatar(m, guildID); got != tt.wantPath {
-				t.Errorf("authorAvatar = %q, want %q", got, tt.wantPath)
+			if got.AuthorAvatar != tt.wantPath {
+				t.Errorf("avatar = %q, want %q", got.AuthorAvatar, tt.wantPath)
 			}
 		})
 	}

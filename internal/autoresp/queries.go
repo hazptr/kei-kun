@@ -8,7 +8,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/autoresp/internal/queries"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -112,7 +111,7 @@ var errNameTaken = errors.New("auto response name taken")
 
 // nameErr is err as errNameTaken when the unique index refused the name.
 func nameErr(err error) error {
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
+	if db.IsUnique(err, "") {
 		return errNameTaken
 	}
 	return err

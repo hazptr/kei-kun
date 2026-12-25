@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -264,15 +263,10 @@ func searchParams(guildID snowflake.ID, f Filter) (queries.SearchCasesParams, bo
 		MaxRows: int32(f.Limit), //nolint:gosec // at most MaxSearchLimit
 	}
 	if f.Text != "" {
-		pattern := "%" + escapeLike(f.Text) + "%"
+		pattern := "%" + db.EscapeLike(f.Text) + "%"
 		p.Pattern = &pattern
 	}
 	return p, true
-}
-
-// escapeLike escapes ILIKE's wildcards (% and _) and its escape character (\) in s.
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // ids64 converts ids for the database, each once; nil for none, which the queries read as no

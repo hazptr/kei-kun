@@ -10,15 +10,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -232,8 +231,7 @@ func optionalID(id snowflake.ID) *snowflake.ID {
 }
 
 // rowReason is a reason as a list row shows it: line breaks, tabs and other control spacing as
-// one space each run, the first maxRowReason characters (a base character and its combining marks
-// count as one and are never split), "…" right after a cut.
+// one space each run, cut to maxRowReason characters.
 func rowReason(reason string) string {
 	reason = strings.Join(strings.FieldsFunc(reason, func(c rune) bool {
 		switch c {
@@ -242,15 +240,7 @@ func rowReason(reason string) string {
 		}
 		return false
 	}), " ")
-	end, n := 0, 0
-	for end < len(reason) {
-		if n == maxRowReason {
-			return strings.TrimRightFunc(reason[:end], unicode.IsSpace) + "…"
-		}
-		end += norm.NFC.NextBoundaryInString(reason[end:], true)
-		n++
-	}
-	return reason
+	return discordfmt.CutCharacters(reason, maxRowReason)
 }
 
 // parseCaseFilter reads GET /cases's parameters into a cases.Filter. member, moderator, action

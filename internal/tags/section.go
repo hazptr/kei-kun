@@ -7,13 +7,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -98,7 +97,7 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 	var rows []listRow
 	if err := m.read(ctx, func(dq db.DBTX) error {
 		var err error
-		rows, err = listTags(ctx, dq, m.guild, viewerOf(webapi.ViewerOf(r)), after.Name, likeEscape(q), limit+1)
+		rows, err = listTags(ctx, dq, m.guild, viewerOf(webapi.ViewerOf(r)), after.Name, db.EscapeLike(q), limit+1)
 		return err
 	}); err != nil {
 		return Tags{}, fmt.Errorf("tag list: %w", err)
@@ -318,22 +317,8 @@ func (m *Module) names(ctx context.Context, ids []snowflake.ID) map[snowflake.ID
 	return m.people.Resolve(ctx, slices.Compact(ids), nil)
 }
 
-// likeEscape escapes ILIKE's wildcards and its escape character.
-func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
-// preview is a body as a list row shows it: each run of white space as one space, the
-// first maxPreview characters (a character and its marks never split), "…" after a cut.
+// preview is a body as a list row shows it: each run of white space as one space, cut to
+// maxPreview characters.
 func preview(content string) string {
-	content = strings.Join(strings.Fields(content), " ")
-	end, n := 0, 0
-	for end < len(content) {
-		if n == maxPreview {
-			return strings.TrimRightFunc(content[:end], unicode.IsSpace) + "…"
-		}
-		end += norm.NFC.NextBoundaryInString(content[end:], true)
-		n++
-	}
-	return content
+	return discordfmt.CutCharacters(strings.Join(strings.Fields(content), " "), maxPreview)
 }

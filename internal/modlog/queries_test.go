@@ -50,13 +50,20 @@ func TestQueryUpsertAndDelete(t *testing.T) {
 	if err := upsertMessage(ctx, pool, upd); err != nil {
 		t.Fatal(err)
 	}
+	var row string
+	if err := pool.QueryRow(ctx, `SELECT concat_ws('|', message_id, guild_id, channel_id, parent_id, author_id, author_name,
+		coalesce(author_avatar, 'NULL')) FROM message_cache`).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	if want := m.MessageID.String() + "|1|2|7|3|After|NULL"; row != want {
+		t.Errorf("row %s, want %s", row, want)
+	}
 	got, ok, err := deleteMessage(ctx, pool, m.MessageID, deleted{guildID: 1, channelID: 2}, record{on: true})
 	if err != nil || !ok {
 		t.Fatalf("delete: ok=%v err=%v", ok, err)
 	}
 	got.CreatedAt = got.CreatedAt.UTC()
-	want := m
-	want.AuthorTag, want.AuthorName, want.AuthorAvatar = "after", "After", ""
+	want := CachedMessage{AuthorID: m.AuthorID, AuthorTag: "after", AuthorBot: true, CreatedAt: created}
 	want.Content, want.Attachments = "edited", []Attachment{}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("read back:\n got %+v\nwant %+v", got, want)
@@ -169,8 +176,8 @@ func TestQueryDeleteMessages(t *testing.T) {
 		t.Fatalf("got %d messages, want 3 (the unknown id is not cached)", len(got))
 	}
 	for i := 1; i < len(got); i++ {
-		if got[i-1].MessageID >= got[i].MessageID {
-			t.Errorf("not oldest first: %d before %d", got[i-1].MessageID, got[i].MessageID)
+		if !got[i-1].CreatedAt.Before(got[i].CreatedAt) {
+			t.Errorf("not oldest first: %v before %v", got[i-1].CreatedAt, got[i].CreatedAt)
 		}
 	}
 	var sent time.Time

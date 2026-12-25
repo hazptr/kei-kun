@@ -9,7 +9,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/mod/internal/queries"
@@ -20,9 +19,6 @@ import (
 // lockdownIndex is the index that allows one running lockdown.
 const lockdownIndex = "mod_channel_actions_lockdown_idx"
 
-// uniqueViolation is Postgres's code for a second row under a unique index.
-const uniqueViolation = "23505"
-
 // errLockdownRunning is a lockdown started while there is one.
 var errLockdownRunning = errors.New("lockdown running")
 
@@ -30,16 +26,10 @@ var errLockdownRunning = errors.New("lockdown running")
 // that is being started or ended.
 func insertLockdown(ctx context.Context, q db.DBTX, guild snowflake.ID, row channelAction) (int64, error) {
 	id, err := insertAction(ctx, q, guild, row)
-	if anotherRuns(err) {
+	if db.IsUnique(err, lockdownIndex) {
 		return 0, errLockdownRunning
 	}
 	return id, err
-}
-
-// anotherRuns reports whether err is that a second lockdown can't run.
-func anotherRuns(err error) bool {
-	pgErr := (*pgconn.PgError)(nil)
-	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == lockdownIndex
 }
 
 // runningLockdowns are the lockdown, if there is one, and the ends of earlier ones that aren't over.

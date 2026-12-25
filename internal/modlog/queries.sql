@@ -17,8 +17,7 @@ ON CONFLICT (message_id) DO UPDATE SET
 -- changes from event to event); an uncached one when fresh says the edit is new.
 -- copied is DeleteMessage's.
 WITH old AS (
-    SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-           author_bot, content, attachments, created_at
+    SELECT message_id, author_id, author_tag, author_bot, content, attachments, created_at
     FROM message_cache
     WHERE message_cache.message_id = sqlc.arg(message_id)
 ), up AS (
@@ -51,8 +50,7 @@ WITH old AS (
            sqlc.arg(content), sqlc.arg(attachments), sqlc.arg(created_at)
     WHERE sqlc.arg(record)::boolean AND sqlc.arg(fresh)::boolean AND NOT EXISTS (SELECT 1 FROM old)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at,
+SELECT author_id, author_tag, author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = old.message_id AND a.state = 'stored') AS copied
 FROM old;
 
@@ -81,8 +79,7 @@ WITH gone AS (
            sqlc.arg(sent_at)::timestamptz
     WHERE sqlc.arg(record)::boolean AND NOT EXISTS (SELECT 1 FROM gone)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at,
+SELECT author_id, author_tag, author_bot, content, attachments, created_at,
        EXISTS (SELECT 1 FROM attachment_copies AS a WHERE a.message_id = gone.message_id AND a.state = 'stored') AS copied
 FROM gone;
 
@@ -111,8 +108,7 @@ WITH gone AS (
     FROM unnest(sqlc.arg(ids)::bigint[]) WITH ORDINALITY AS u (id, n)
     WHERE sqlc.arg(record)::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
 )
-SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
-       author_bot, content, attachments, created_at, false::boolean AS copied
+SELECT author_id, author_tag, author_bot, content, attachments, created_at, false::boolean AS copied
 FROM gone
 ORDER BY message_id;
 
