@@ -169,9 +169,9 @@ func TestShutdownDrainPanics(t *testing.T) {
 		if !ran.Load() {
 			t.Error("the other Drainer didn't run")
 		}
-		recs := logs.find(slogError, "drain panicked")
-		if len(recs) != 1 || recs[0].attrs["module"] != "boom" || recs[0].attrs["panic"] != "kaboom" ||
-			!strings.Contains(recs[0].attrs["stack"], "goroutine") {
+		recs := logs.At(slog.LevelError, "drain panicked")
+		if len(recs) != 1 || recs[0].Attrs["module"] != "boom" || recs[0].Attrs["panic"] != "kaboom" ||
+			!strings.Contains(recs[0].Attrs["stack"], "goroutine") {
 			t.Errorf("panic logs = %+v, want one for boom with its stack", recs)
 		}
 	})

@@ -101,7 +101,7 @@ func TestFlushEvery10s(t *testing.T) {
 		if n := h.db.transactions(); n != before {
 			t.Errorf("%d transactions with nothing unsaved, want none", n-before)
 		}
-		if n := h.logs.count(slog.LevelError, ""); n != 0 {
+		if n := len(h.logs.At(slog.LevelError, "")); n != 0 {
 			t.Errorf("%d error logs, want none", n)
 		}
 		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "" || healthtest.Figure(&hl, "Last save") == "never" {
@@ -150,7 +150,7 @@ func TestFlushFailedKeptWrittenOnce(t *testing.T) {
 		if hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "XP not saved for 1m. Check the database" {
 			t.Errorf("health = %+v, want Degraded, XP not saved for 1m", hl)
 		}
-		if n := h.logs.count(slog.LevelWarn, "flush failed"); n != 2 {
+		if n := len(h.logs.At(slog.LevelWarn, "flush failed")); n != 2 {
 			t.Errorf("%d flush failed warnings over 60 s, want 2 (one a minute)", n)
 		}
 		if err := h.m.flush(t.Context()); err != nil {
@@ -189,7 +189,7 @@ func TestFlushCommitThenError(t *testing.T) {
 		if got := awardOf(t, h.db, member1); got != stored || h.m.kept != nil || h.m.seq != 1 {
 			t.Errorf("XP %d (was %d), kept %v, seq %d; want unchanged, none, 1", got, stored, h.m.kept, h.m.seq)
 		}
-		if n := h.logs.count(slog.LevelInfo, "flush batch had landed"); n != 1 {
+		if n := len(h.logs.At(slog.LevelInfo, "flush batch had landed")); n != 1 {
 			t.Errorf("%d landed logs, want 1", n)
 		}
 		// The next award goes on as batch 2.
@@ -243,7 +243,7 @@ func TestFlushSeqMismatch(t *testing.T) {
 		}
 		landedEqual(t, h.db, 1, 42)
 		awardOf(t, h.db, member2)
-		if n := h.logs.count(slog.LevelError, "flush sequence mismatch"); n != 1 {
+		if n := len(h.logs.At(slog.LevelError, "flush sequence mismatch")); n != 1 {
 			t.Errorf("%d mismatch errors, want 1", n)
 		}
 		// A kept batch against a foreign seq.
@@ -261,7 +261,7 @@ func TestFlushSeqMismatch(t *testing.T) {
 		}
 		landedEqual(t, h.db, 1, 42, 8)
 		awardOf(t, h.db, member3)
-		if n := h.logs.count(slog.LevelError, "flush sequence mismatch"); n != 2 {
+		if n := len(h.logs.At(slog.LevelError, "flush sequence mismatch")); n != 2 {
 			t.Errorf("%d mismatch errors, want 2", n)
 		}
 	})
@@ -307,7 +307,7 @@ func TestBoundRefusesAndNotes(t *testing.T) {
 		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK {
 			t.Errorf("health = %+v a minute later, want OK", hl)
 		}
-		if n := h.logs.count(slog.LevelWarn, "members with xp dropped"); n != 1 {
+		if n := len(h.logs.At(slog.LevelWarn, "members with xp dropped")); n != 1 {
 			t.Errorf("%d warnings, want 1", n)
 		}
 	})
@@ -380,7 +380,7 @@ func TestDrain(t *testing.T) {
 				if posts := h.posts.all(); len(posts) != 0 {
 					t.Errorf("posts = %+v, want none", posts)
 				}
-				if n := h.logs.count(slog.LevelError, ""); n != 0 {
+				if n := len(h.logs.At(slog.LevelError, "")); n != 0 {
 					t.Errorf("%d error logs, want none", n)
 				}
 			})
@@ -463,7 +463,7 @@ func TestFlushMessageBeforeTake(t *testing.T) {
 		}
 		landedEqual(t, h.db, 2)
 		awardOf(t, h.db, member1)
-		if n := h.logs.count(slog.LevelInfo, "flush batch had landed"); n != 0 {
+		if n := len(h.logs.At(slog.LevelInfo, "flush batch had landed")); n != 0 {
 			t.Errorf("%d landed logs, want none", n)
 		}
 	})
@@ -511,10 +511,10 @@ func TestFlushUnnumbered(t *testing.T) {
 				if h.m.kept != nil || h.m.seq != tt.want {
 					t.Errorf("kept %+v, seq %d; want none, %d", h.m.kept, h.m.seq, tt.want)
 				}
-				if n := h.logs.count(slog.LevelError, "flush sequence mismatch"); n != tt.errs {
+				if n := len(h.logs.At(slog.LevelError, "flush sequence mismatch")); n != tt.errs {
 					t.Errorf("%d mismatch errors, want %d", n, tt.errs)
 				}
-				if n := h.logs.count(slog.LevelInfo, "flush batch had landed"); n != 0 {
+				if n := len(h.logs.At(slog.LevelInfo, "flush batch had landed")); n != 0 {
 					t.Errorf("%d landed logs, want none", n)
 				}
 			})
@@ -538,7 +538,7 @@ func TestFlushCancelled(t *testing.T) {
 		if h.m.kept == nil {
 			t.Fatal("the batch was not kept")
 		}
-		if w, d := h.logs.count(slog.LevelWarn, "flush failed"), h.logs.count(slog.LevelDebug, "flush cancelled"); w != 0 || d != 1 {
+		if w, d := len(h.logs.At(slog.LevelWarn, "flush failed")), len(h.logs.At(slog.LevelDebug, "flush cancelled")); w != 0 || d != 1 {
 			t.Errorf("%d warnings, %d debug logs; want 0, 1", w, d)
 		}
 		dctx, dcancel := context.WithTimeout(t.Context(), 10*time.Second)

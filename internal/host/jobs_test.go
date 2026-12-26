@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -67,7 +68,7 @@ func TestJobRestarts(t *testing.T) {
 				slept = append(slept, d)
 				return nil
 			})
-			done := logs.logged("job done")
+			done := logs.Logged("job done")
 			runs := 0
 			mustRegister(t, h, &worker{name: "w", jobs: []core.Job{{Name: "j", Run: func(context.Context) error {
 				runs++
@@ -87,7 +88,7 @@ func TestJobRestarts(t *testing.T) {
 			if got := healthOf(t, h, "w").Host.JobRestarts; got != tt.restarts {
 				t.Errorf("%d restarts, want %d", got, tt.restarts)
 			}
-			if n := len(logs.find(slogInfo, "job done")); n != 1 {
+			if n := len(logs.At(slog.LevelInfo, "job done")); n != 1 {
 				t.Errorf("%d job done logs, want 1", n)
 			}
 		})
@@ -109,7 +110,7 @@ func TestJobStopsWithContext(t *testing.T) {
 	if got := healthOf(t, h, "w").Host.JobRestarts; got != 0 {
 		t.Errorf("%d restarts, want 0", got)
 	}
-	if n := len(logs.find(slogWarn, "job restarting")) + len(logs.find(slogError, "job failed")); n != 0 {
+	if n := len(logs.At(slog.LevelWarn, "job restarting")) + len(logs.At(slog.LevelError, "job failed")); n != 0 {
 		t.Errorf("%d restart or error logs, want 0", n)
 	}
 	if got := healthOf(t, h, "w").Host.Errors; got != 0 {

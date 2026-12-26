@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -139,58 +140,6 @@ func (fakeGateway) Status() gateway.Status { return gateway.StatusReady }
 
 const testHost = "localhost:8080"
 
-// logs captures every record of a logger and its derived loggers.
-type logs struct {
-	mu  sync.Mutex
-	all []record
-}
-
-type record struct {
-	level slog.Level
-	msg   string
-	attrs map[string]string
-}
-
-func (l *logs) find(msg string) []record {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []record
-	for _, r := range l.all {
-		if r.msg == msg {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-type logHandler struct {
-	l     *logs
-	attrs []slog.Attr
-}
-
-func (h logHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-func (h logHandler) Handle(_ context.Context, r slog.Record) error {
-	rec := record{level: r.Level, msg: r.Message, attrs: map[string]string{}}
-	for _, a := range h.attrs {
-		rec.attrs[a.Key] = a.Value.String()
-	}
-	r.Attrs(func(a slog.Attr) bool {
-		rec.attrs[a.Key] = a.Value.String()
-		return true
-	})
-	h.l.mu.Lock()
-	h.l.all = append(h.l.all, rec)
-	h.l.mu.Unlock()
-	return nil
-}
-
-func (h logHandler) WithAttrs(as []slog.Attr) slog.Handler {
-	return logHandler{l: h.l, attrs: append(append([]slog.Attr(nil), h.attrs...), as...)}
-}
-
-func (h logHandler) WithGroup(string) slog.Handler { return h }
-
 // fixture writes a built SPA into a new temporary directory: an index, a hashed asset, a
 // favicon, a dotfile, and a sub-directory.
 func fixture(tb testing.TB) string {
@@ -225,7 +174,7 @@ type options struct {
 }
 
 // newDashboard builds a dashboard on a fixture (or opts.webDir), with its log.
-func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*dashboard.Dashboard, *logs) {
+func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*dashboard.Dashboard, *logtest.Log) {
 	tb.Helper()
 	if opts.baseURL == "" {
 		opts.baseURL = "http://" + testHost
@@ -240,8 +189,8 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 	if err != nil {
 		tb.Fatal(err)
 	}
-	l := &logs{}
-	deps := testDeps(tb, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+	l := &logtest.Log{}
+	deps := testDeps(tb, slog.New(l), noDB{}, &fakeAccess{})
 	if opts.over != nil {
 		opts.over(&deps)
 	}

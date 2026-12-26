@@ -1,6 +1,7 @@
 package cmdsync
 
 import (
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -63,13 +64,13 @@ func TestHandlersNeverCallDiscord(t *testing.T) {
 		if e.syncs() != 0 || len(e.m.wake) != 1 {
 			t.Fatalf("syncs, wakes = %d, %d; want 0, 1", e.syncs(), len(e.m.wake))
 		}
-		if e.logs.count("WARN removed from the server") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if len(e.logs.At(slog.LevelWarn, "removed from the server")) != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		e.startJob(t)
 		synctest.Wait()
-		if e.syncs() != 1 || e.logs.count("INFO commands registered") != 1 {
-			t.Errorf("syncs = %d, logs = %q; want one registration", e.syncs(), e.logs.all)
+		if e.syncs() != 1 || len(e.logs.At(slog.LevelInfo, "commands registered")) != 1 {
+			t.Errorf("syncs = %d, logs = %q; want one registration", e.syncs(), e.logs.All())
 		}
 		wantHealth(t, e.health(t), "ok")
 	})

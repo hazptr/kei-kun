@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -265,30 +266,6 @@ func TestMigrateConcurrent(t *testing.T) {
 	}
 }
 
-// recorder is a slog handler keeping record messages.
-type recorder struct {
-	mu   sync.Mutex
-	msgs []string
-}
-
-func (r *recorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (r *recorder) Handle(_ context.Context, rec slog.Record) error {
-	r.mu.Lock()
-	r.msgs = append(r.msgs, rec.Message)
-	r.mu.Unlock()
-	return nil
-}
-
-func (r *recorder) WithAttrs([]slog.Attr) slog.Handler { return r }
-func (r *recorder) WithGroup(string) slog.Handler      { return r }
-
-func (r *recorder) has(msg string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Contains(r.msgs, msg)
-}
-
 // TestMigrateWaitsForLock: while another session holds the schema's migration lock, Migrate
 // says it waits, waits in the server (a waiting advisory lock in pg_locks) and changes nothing;
 // once the lock is released, it runs.
@@ -308,7 +285,7 @@ func TestMigrateWaitsForLock(t *testing.T) {
 	}
 
 	pool := openURL(t, url)
-	logs := &recorder{}
+	logs := &logtest.Log{}
 	done := make(chan error, 1)
 	go func() { done <- db.Migrate(ctx, pool, slog.New(logs)) }()
 
@@ -329,7 +306,7 @@ func TestMigrateWaitsForLock(t *testing.T) {
 		default:
 		}
 	}
-	if !logs.has("waiting for another migrator") {
+	if len(logs.Find("waiting for another migrator")) == 0 {
 		t.Error("no log line about waiting for the lock")
 	}
 	var exists bool

@@ -540,7 +540,7 @@ func TestRankFixed(t *testing.T) {
 
 	h.reports.err = errors.New("down")
 	check("failing", e.run(mine), []card.Icon{card.IconClock}, "2 years/2;", ", 2 years")
-	if n := h.logs.count(slog.LevelWarn, "count fixed issues"); n != 1 {
+	if n := len(h.logs.At(slog.LevelWarn, "count fixed issues")); n != 1 {
 		t.Errorf("%d warnings, want 1", n)
 	}
 	synctest.Test(t, func(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // The gate tests (ADR 0018 §1): every command path and component pattern is gated, Register
@@ -188,7 +189,7 @@ func (m *gatedModule) ComponentCaps() map[string]core.CapID {
 	return map[string]core.CapID{"/edit/{id}": capManage}
 }
 
-func gatedHost(t *testing.T) (*host.Host, *gatedModule, *grantAccess, *logs) {
+func gatedHost(t *testing.T) (*host.Host, *gatedModule, *grantAccess, *logtest.Log) {
 	t.Helper()
 	acc := &grantAccess{role: granted}
 	mc := newMemberCache()
@@ -280,7 +281,7 @@ func TestGateCacheMiss(t *testing.T) {
 	if got := refusalText(t, answer(t, h, gatedSub("tags", "create", memberJSON(granted, unknownRole)))); got != "Error. Logged." {
 		t.Errorf("cache miss answered %q", got)
 	}
-	if len(l.find(slogError, "interaction failed")) == 0 {
+	if len(l.At(slog.LevelError, "interaction failed")) == 0 {
 		t.Error("cache miss not logged as an interaction error")
 	}
 	if len(m.handled()) != 0 {
@@ -303,7 +304,7 @@ func TestGateHiddenHandler(t *testing.T) {
 	if len(m.handled()) != 0 {
 		t.Errorf("hidden handler ran: %v", m.handled())
 	}
-	if len(l.find(slogError, "interaction matches no gate entry, refused")) != 1 {
+	if len(l.At(slog.LevelError, "interaction matches no gate entry, refused")) != 1 {
 		t.Error("refusal of an unmapped custom ID not logged")
 	}
 }

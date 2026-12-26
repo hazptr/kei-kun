@@ -31,9 +31,9 @@ func TestShadowWouldAnnounce(t *testing.T) {
 	if n := len(h.dc.calls); n != 0 {
 		t.Fatalf("%d Discord calls in Shadow", n)
 	}
-	if h.outbox() != 0 || h.cursor() == 0 || !h.logs.has("INFO would announce") {
+	if h.outbox() != 0 || h.cursor() == 0 || len(h.logs.At(slog.LevelInfo, "would announce")) == 0 {
 		t.Errorf("outbox %d, cursor %d, logged %v; want empty, moved, would announce", h.outbox(), h.cursor(),
-			h.logs.has("INFO would announce"))
+			len(h.logs.At(slog.LevelInfo, "would announce")) != 0)
 	}
 	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Would announce") != "1" {
 		t.Errorf("health %+v, want Would announce 1", got)

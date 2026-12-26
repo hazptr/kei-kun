@@ -258,10 +258,10 @@ func TestDropNoticePost(t *testing.T) {
 			posts := &recordingPoster{}
 			shared := &liveShared{}
 			m.posts, m.shared = posts, shared
-			posts.warned = func() int { return len(logs.warnings("members with dropped actions")) }
+			posts.warned = func() int { return len(logs.At(slog.LevelWarn, "members with dropped actions")) }
 			shared.setMod(alertCh) // after New: read when the report comes
 			m.reportDropped(t.Context(), tt.r)
-			if n := len(logs.warnings("members with dropped actions")); n != len(tt.titles) {
+			if n := len(logs.At(slog.LevelWarn, "members with dropped actions")); n != len(tt.titles) {
 				t.Errorf("warnings = %d, want one per part with members (%d)", n, len(tt.titles))
 			}
 			all := posts.firsts()
@@ -328,16 +328,16 @@ func TestDropNoticeNoChannel(t *testing.T) {
 	if len(posts.posts) != 0 {
 		t.Errorf("posts = %+v, want none without a channel", posts.posts)
 	}
-	w := logs.warnings("members with dropped actions")
+	w := logs.At(slog.LevelWarn, "members with dropped actions")
 	if len(w) != 2 {
 		t.Fatalf("warnings = %v, want one per part", w)
 	}
-	if w[0]["reason"] != "queue bytes full, queue full" || w[0]["members"] != "3" ||
-		w[0]["ids"] != "1215000000000300000 1215000000000300001 1215000000000300002" ||
-		w[0]["since"] != r.Since.String() || w[0]["last"] != r.Last.String() {
+	if w[0].Attrs["reason"] != "queue bytes full, queue full" || w[0].Attrs["members"] != "3" ||
+		w[0].Attrs["ids"] != "1215000000000300000 1215000000000300001 1215000000000300002" ||
+		w[0].Attrs["since"] != r.Since.String() || w[0].Attrs["last"] != r.Last.String() {
 		t.Errorf("full part's warning = %v", w[0])
 	}
-	if w[1]["reason"] != "shutdown" || w[1]["members"] != "10000+" || len(strings.Fields(w[1]["ids"])) != dropnote.Listed {
+	if w[1].Attrs["reason"] != "shutdown" || w[1].Attrs["members"] != "10000+" || len(strings.Fields(w[1].Attrs["ids"])) != dropnote.Listed {
 		t.Errorf("shutdown part's warning = %v", w[1])
 	}
 }
@@ -499,7 +499,7 @@ func TestShutdownNotice(t *testing.T) {
 		if _, _, q := healthtest.Queue(t, m.queue); q.Failed != 3 || q.DroppedProtected != 5 {
 			t.Errorf("queue %+v, want 3 failed (the cut ones) and 5 dropped", q)
 		}
-		if w := logs.warnings("members with dropped actions"); len(w) != 1 || w[0]["members"] != "5" || w[0]["reason"] != "shutdown" {
+		if w := logs.At(slog.LevelWarn, "members with dropped actions"); len(w) != 1 || w[0].Attrs["members"] != "5" || w[0].Attrs["reason"] != "shutdown" {
 			t.Errorf("warnings = %v, want one for the 5 at shutdown", w)
 		}
 
@@ -561,7 +561,7 @@ func TestDropNoticeQuietDay(t *testing.T) {
 		time.Sleep(dropnote.MaxSpan)
 		synctest.Wait()
 		if st := m.queue.Stats(); st.Dropped != 0 || len(posts.firsts()) != 0 ||
-			len(logs.warnings("members with dropped actions")) != 0 {
+			len(logs.At(slog.LevelWarn, "members with dropped actions")) != 0 {
 			t.Errorf("dropped %d, %d notices; want none", st.Dropped, len(posts.firsts()))
 		}
 		if n := len(bans.bannedIDs()); n != hits {
@@ -594,7 +594,7 @@ func TestDropNoticeCappedRaid(t *testing.T) {
 		if e.Title != "Actions dropped for 10,000 members" || !strings.HasSuffix(e.Description, "```\n…and more than 9,900 more") {
 			t.Errorf("notice %q / …%q, want 10000 and the capped line", e.Title, e.Description[max(0, len(e.Description)-40):])
 		}
-		if w := logs.warnings("members with dropped actions"); len(w) != 1 || w[0]["members"] != "10000+" {
+		if w := logs.At(slog.LevelWarn, "members with dropped actions"); len(w) != 1 || w[0].Attrs["members"] != "10000+" {
 			t.Errorf("warnings = %v, want 10000+", w)
 		}
 	})

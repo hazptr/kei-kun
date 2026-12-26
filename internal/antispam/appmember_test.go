@@ -144,19 +144,6 @@ func TestRaidStalledFetch(t *testing.T) {
 	}
 }
 
-// times is when each record with msg was logged.
-func (l *logRecorder) times(msg string) []time.Time {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []time.Time
-	for i := range l.records {
-		if l.records[i].Message == msg {
-			out = append(out, l.records[i].Time)
-		}
-	}
-	return out
-}
-
 // timedBans is the ban bucket, recording when each ban went through.
 type timedBans struct {
 	bucket func(ctx context.Context) error
@@ -254,20 +241,20 @@ func raidStalledFetch(t *testing.T, perDeparted int) {
 				t.Errorf("a fetch gave up after %v, want %v", d, memberFetchTimeout)
 			}
 		}
-		opened := logs.times("actions paused: transient failures")
+		opened := logs.Find("actions paused: transient failures")
 		if len(opened) != 1 {
 			t.Fatalf("member route opened %d times, want once", len(opened))
 		}
 		before := 0
 		for _, a := range at {
-			if !a.After(opened[0]) {
+			if !a.After(opened[0].Time) {
 				before++
 			}
 		}
 		if before > 8 || len(gaveUp) > 11 {
 			t.Errorf("%d give-ups before the pause, %d in all; want at most 8 and 11", before, len(gaveUp))
 		}
-		if n := len(logs.warnings(unknownSender)); n != len(gaveUp) {
+		if n := len(logs.At(slog.LevelWarn, unknownSender)); n != len(gaveUp) {
 			t.Errorf("warnings = %d, want one per give-up (%d)", n, len(gaveUp))
 		}
 		for _, u := range r.bannedIDs() {
@@ -275,10 +262,10 @@ func raidStalledFetch(t *testing.T, perDeparted int) {
 				t.Errorf("departed owner %d banned during the stall", u)
 			}
 		}
-		paused := end.Sub(opened[0])
-		rate := float64(bans.between(opened[0], end)) / paused.Seconds()
+		paused := end.Sub(opened[0].Time)
+		rate := float64(bans.between(opened[0].Time, end)) / paused.Seconds()
 		t.Logf("route opened after %v; %d give-ups (%d before); cached bans %.2f a second while paused; at most %d fetches at once; messages per departed owner: %d",
-			opened[0].Sub(start), len(gaveUp), before, rate, most, perDeparted)
+			opened[0].Time.Sub(start), len(gaveUp), before, rate, most, perDeparted)
 		if rate < 0.8 {
 			t.Errorf("cached bans at %.2f a second while the member route was paused, want at least 0.8", rate)
 		}
@@ -424,7 +411,7 @@ func TestOutageAppMember(t *testing.T) {
 			if got := r.bannedIDs(); len(got) != 0 {
 				t.Errorf("banned %v after a failed fetch, want nothing done", got)
 			}
-			if n := logs.count(slog.LevelWarn); n != 1 || len(logs.warnings(unknownSender)) != 1 {
+			if n := len(logs.At(slog.LevelWarn, "")); n != 1 || len(logs.At(slog.LevelWarn, unknownSender)) != 1 {
 				t.Errorf("warnings = %d, want the one unknown sender", n)
 			}
 			stepApp(t, m, 2, userID) // the claim was released: acts again
@@ -470,10 +457,10 @@ func TestShutdownUnansweredFetch(t *testing.T) {
 		if _, _, q := healthtest.Queue(t, m.queue); q.Failed != 1 {
 			t.Errorf("queue = %+v, want 1 failed action", q)
 		}
-		if n := len(logs.warnings(unknownSender)); n != 0 {
+		if n := len(logs.At(slog.LevelWarn, unknownSender)); n != 0 {
 			t.Errorf("unknown-sender warnings = %d, want none", n)
 		}
-		if logs.errors() == 0 {
+		if len(logs.Errors()) == 0 {
 			t.Error("no error log, want the action failed")
 		}
 	})

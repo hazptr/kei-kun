@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +15,8 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/gorilla/websocket"
+
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // canary is what a member wrote, in what the fakes send and the client does.
@@ -69,35 +70,6 @@ func fakeGateway(t *testing.T, identified chan<- []byte) *httptest.Server {
 	return srv
 }
 
-// lockedBuffer is a log destination the gateway's goroutines and the test share.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-// waitFor polls b until it contains s.
-func (b *lockedBuffer) waitFor(t *testing.T, s string) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(b.String(), s); {
-		if time.Now().After(deadline) {
-			t.Fatalf("no %q in log:\n%s", s, b.String())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 // TestLoggerRedacts runs the client as main builds it (newClient, newLogger, the secrets
 // LoadConfig reads) at debug against a fake gateway and REST API: the Identify, the REST
 // request and the rate limiter's bucket cleanup are logged without the token or the
@@ -137,7 +109,7 @@ func TestLoggerRedacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var buf lockedBuffer
+			var buf logtest.Buffer
 			log := newLogger(cfg, &buf)
 			limiter := newRateLimiter(log, rest.WithCleanupInterval(10*time.Millisecond))
 			client, err := newClient(cfg, limiter, log,
@@ -161,8 +133,9 @@ func TestLoggerRedacts(t *testing.T) {
 				t.Fatalf("interaction response: %v", err)
 			}
 			// The interaction's bucket, not GET /gateway's from building the client.
-			buf.waitFor(t, "{interaction.token}/callback+interaction.token=")
-			buf.waitFor(t, fmt.Sprintf("%d bytes", len(canaryMessage)))
+			waitFor(t, "the bucket's cleanup", func() bool { return strings.Contains(buf.String(), "{interaction.token}/callback+interaction.token=") })
+			size := fmt.Sprintf("%d bytes", len(canaryMessage))
+			waitFor(t, size, func() bool { return strings.Contains(buf.String(), size) })
 			client.Close(ctx)
 
 			if sent := <-identified; !bytes.Contains(sent, []byte(token)) {

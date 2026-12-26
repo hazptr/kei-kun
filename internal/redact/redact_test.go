@@ -11,13 +11,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/redact"
 )
 
@@ -160,24 +160,6 @@ func TestHandlerKeeps(t *testing.T) {
 	}
 }
 
-// lockedBuffer is a log destination shared with disgo's goroutines.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 // TestRESTInteractionToken runs a real disgo REST client at debug: neither the request log nor
 // the rate limiter's bucket cleanup ("cleaning up bucket", whose hash carries
 // interaction.token=…) shows the interaction token, which no one configured.
@@ -196,7 +178,7 @@ func TestRESTInteractionToken(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
-	var buf lockedBuffer
+	var buf logtest.Buffer
 	log := newLogger(&buf, false, token)
 	client := rest.NewClient(token, rest.WithLogger(log), rest.WithURL(srv.URL),
 		rest.WithRateLimiterConfigOpts(rest.WithRateLimiterLogger(log), rest.WithCleanupInterval(10*time.Millisecond)))

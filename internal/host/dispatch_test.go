@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -176,15 +177,15 @@ func TestQueueFullDropsForThatModuleOnly(t *testing.T) {
 	if fast := healthOf(t, h, "fast"); fast.Host.Dropped != 0 || fast.State != core.StateOK {
 		t.Errorf("fast = %+v, want no drops, OK", fast)
 	}
-	warns := logs.find(slogWarn, "queue full, events dropped")
-	if len(warns) != 1 || warns[0].attrs["dropped"] != "1" || warns[0].attrs["module"] != "slow" {
+	warns := logs.At(slog.LevelWarn, "queue full, events dropped")
+	if len(warns) != 1 || warns[0].Attrs["dropped"] != "1" || warns[0].Attrs["module"] != "slow" {
 		t.Fatalf("warnings = %+v, want one for the first drop", warns)
 	}
 
 	clk.Advance(time.Minute)
 	send(7) // drops; a minute since the last warning: warn with the 2 unwarned + this one
-	warns = logs.find(slogWarn, "queue full, events dropped")
-	if len(warns) != 2 || warns[1].attrs["dropped"] != "3" {
+	warns = logs.At(slog.LevelWarn, "queue full, events dropped")
+	if len(warns) != 2 || warns[1].Attrs["dropped"] != "3" {
 		t.Errorf("warnings = %+v, want a second one counting 3", warns)
 	}
 
@@ -296,9 +297,9 @@ func TestPanicIsIsolated(t *testing.T) {
 	if a := healthOf(t, h, "a").Host; a.Panics != 1 || a.Handled != 2 || a.Errors != 0 {
 		t.Errorf("a stats = %+v, want 1 panic of 2 handled", a)
 	}
-	recs := logs.find(slogError, "handler panicked")
-	if len(recs) != 1 || recs[0].attrs["module"] != "a" || recs[0].attrs["event"] != "GuildMessageCreate" ||
-		recs[0].attrs["panic"] != "boom" || recs[0].attrs["stack"] == "" {
+	recs := logs.At(slog.LevelError, "handler panicked")
+	if len(recs) != 1 || recs[0].Attrs["module"] != "a" || recs[0].Attrs["event"] != "GuildMessageCreate" ||
+		recs[0].Attrs["panic"] != "boom" || recs[0].Attrs["stack"] == "" {
 		t.Errorf("panic logs = %+v, want one with module, event, panic and stack", recs)
 	}
 }
@@ -313,9 +314,9 @@ func TestHandlerErrorLoggedOnce(t *testing.T) {
 	h.OnEvent(msg(1, 1, 1))
 	shutdown(t, h)
 
-	recs := logs.find(slogError, "handler failed")
-	if len(recs) != 1 || recs[0].attrs["module"] != "failing" || recs[0].attrs["event"] != "GuildMessageCreate" ||
-		recs[0].attrs["err"] != "store down" {
+	recs := logs.At(slog.LevelError, "handler failed")
+	if len(recs) != 1 || recs[0].Attrs["module"] != "failing" || recs[0].Attrs["event"] != "GuildMessageCreate" ||
+		recs[0].Attrs["err"] != "store down" {
 		t.Errorf("error logs = %+v, want one with module, event and err", recs)
 	}
 	if got := healthOf(t, h, "failing").Host; got.Errors != 1 || got.Handled != 1 {
@@ -349,7 +350,7 @@ func TestKeyPanicDropsForThatModule(t *testing.T) {
 	if got := healthOf(t, h, "bad").Host.Panics; got != 1 {
 		t.Errorf("bad panics = %d, want 1", got)
 	}
-	if n := len(logs.find(slogError, "key panicked")); n != 1 {
+	if n := len(logs.At(slog.LevelError, "key panicked")); n != 1 {
 		t.Errorf("%d key panic logs, want 1", n)
 	}
 }
@@ -543,8 +544,8 @@ func TestPendingDropsAreLogged(t *testing.T) {
 				h.OnEvent(msg(id+2, 1, 1)) // 2 queues; 3, 4 and 5 drop: one warning, two pending
 			}
 			tt.flush(t, e)
-			warns := logs.find(slogWarn, "queue full, events dropped")
-			if len(warns) != 2 || warns[0].attrs["dropped"] != "1" || warns[1].attrs["dropped"] != "2" {
+			warns := logs.At(slog.LevelWarn, "queue full, events dropped")
+			if len(warns) != 2 || warns[0].Attrs["dropped"] != "1" || warns[1].Attrs["dropped"] != "2" {
 				t.Errorf("warnings = %+v, want 1 then the 2 pending", warns)
 			}
 			shutdown(t, h)

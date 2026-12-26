@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // Per-route pauses at Drain, in the full period's hold (G5b), under concurrency and in outages
@@ -53,7 +54,7 @@ func TestRouteDrain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
 		p := pauseFor(time.Hour)
-		q := reportQueue(2, actionQueueSize, p, time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(2, actionQueueSize, p, time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		rec := &recorder{}
@@ -107,7 +108,7 @@ func TestRouteDrain(t *testing.T) {
 func TestRouteDrainProbing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		release := make(chan struct{})
@@ -144,7 +145,7 @@ func TestRouteDrainOpens(t *testing.T) {
 	t.Run("from closed", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			for i := range snowflake.ID(5) {
 				q.Enqueue(t.Context(), callItem(i+1, "fails", onA, routeA, errServer))
 			}
@@ -160,7 +161,7 @@ func TestRouteDrainOpens(t *testing.T) {
 	t.Run("failed probe", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			startQueue(t, q)
 			openRoute(t, q, routeA)
 			q.Enqueue(t.Context(), callItem(1, "probe", onA, routeA, errServer))
@@ -186,7 +187,7 @@ func TestRouteDrainJoined(t *testing.T) {
 		cfg := routeConfig(1)
 		cfg.Global = g
 		cfg.Pause = pauseFor(time.Hour)
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		release := make(chan struct{})
@@ -215,7 +216,7 @@ func TestRouteDrainJoined(t *testing.T) {
 	t.Run("deadline", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			startQueue(t, q)
 			openRoute(t, q, routeA)
 			q.Enqueue(t.Context(), Item{Key: 1, Name: "hung probe", Routes: onA, Run: func(ctx context.Context) error {
@@ -243,7 +244,7 @@ func TestRouteHoldReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
 		p := pauseFor(5 * time.Minute)
-		q := reportQueue(1, 1, p, time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(1, 1, p, time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		start := time.Now()
 		openRoute(t, q, routeA)
@@ -282,7 +283,7 @@ func TestRouteHoldReportClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
 		p := pauseFor(5 * time.Minute)
-		q := reportQueue(1, 1, p, time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(1, 1, p, time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		q.Enqueue(t.Context(), callItem(1, "probe", onA, routeA, nil))
@@ -308,7 +309,7 @@ func TestRouteHoldCapped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
 		p := pauseFor(time.Hour)
-		q := reportQueue(1, 1, p, time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(1, 1, p, time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		opened := time.Now()
 		openRoute(t, q, routeA)
@@ -448,7 +449,7 @@ func TestRouteObserveRace(t *testing.T) {
 func TestRoutePartialOutage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(routeConfig(1), time.Now, slog.New(logs))
 		startQueue(t, q)
 		rnd := rand.New(rand.NewPCG(2026, 12)) // drawn by the one worker, in order
@@ -469,10 +470,10 @@ func TestRoutePartialOutage(t *testing.T) {
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		total := time.Since(start)
-		opens := len(logs.lines("actions paused: transient failures"))
+		opens := len(logs.Find("actions paused: transient failures"))
 		var held time.Duration
-		for _, l := range logs.lines("actions resumed") {
-			d, err := time.ParseDuration(l["paused_for"])
+		for _, l := range logs.Find("actions resumed") {
+			d, err := time.ParseDuration(l.Attrs["paused_for"])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -496,7 +497,7 @@ func TestRouteFullOutage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const items, keys = 300, 4
-		q := New(routeConfig(4), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(4), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		call := &fakeCall{}
 		call.set(errServer)
@@ -584,7 +585,7 @@ func TestRouteHoldBusyWorkers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := reportQueue(2, 1, pauseFor(2*time.Minute), 5*time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(2, 1, pauseFor(2*time.Minute), 5*time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		start := time.Now()
 		openRoute(t, q, routeA)
@@ -625,7 +626,7 @@ func TestRouteHoldProbeTaken(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := reportQueue(1, 10, pauseFor(time.Minute), time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(1, 10, pauseFor(time.Minute), time.Minute, r, slog.New(slog.DiscardHandler))
 		var mu sync.Mutex
 		var stored []int64
 		q.holdStored = func(n int64) { // set before the workers start
@@ -666,7 +667,7 @@ func TestRouteFreedProbeHold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := reportQueue(1, 1, pauseFor(5*time.Minute), time.Minute, r, slog.New(&logRecorder{}))
+		q := reportQueue(1, 1, pauseFor(5*time.Minute), time.Minute, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		start := time.Now()
 		openRoute(t, q, routeA)

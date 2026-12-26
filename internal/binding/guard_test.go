@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // t0 is Discord's clock at the first check: far from the bubble's clock, so a test that passes
@@ -220,54 +221,11 @@ func (f *fakeChunker) ctx(i int) context.Context {
 	return f.ctxs[i]
 }
 
-// logs records each record as "LEVEL message key=value …", the logger's own attributes last.
-type logs struct {
-	mu  sync.Mutex
-	all []string
-}
-
-func (l *logs) Enabled(context.Context, slog.Level) bool { return true }
-func (l *logs) Handle(ctx context.Context, r slog.Record) error {
-	return logHandler{l: l}.Handle(ctx, r)
-}
-func (l *logs) WithAttrs(as []slog.Attr) slog.Handler { return logHandler{l: l, attrs: as} }
-func (l *logs) WithGroup(string) slog.Handler         { return l }
-
-// logHandler is logs with the logger's attributes.
-type logHandler struct {
-	l     *logs
-	attrs []slog.Attr
-}
-
-func (h logHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h logHandler) Handle(_ context.Context, r slog.Record) error {
-	var b strings.Builder
-	b.WriteString(r.Level.String() + " " + r.Message)
-	r.Attrs(func(a slog.Attr) bool {
-		fmt.Fprintf(&b, " %s=%v", a.Key, a.Value)
-		return true
-	})
-	for _, a := range h.attrs {
-		fmt.Fprintf(&b, " %s=%v", a.Key, a.Value)
-	}
-	h.l.mu.Lock()
-	h.l.all = append(h.l.all, b.String())
-	h.l.mu.Unlock()
-	return nil
-}
-
-func (h logHandler) WithAttrs(as []slog.Attr) slog.Handler {
-	return logHandler{l: h.l, attrs: slices.Concat(h.attrs, as)}
-}
-func (h logHandler) WithGroup(string) slog.Handler { return h }
-
-// count is the number of records containing s.
-func (l *logs) count(s string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+// logged is the number of records containing s, a part of "LEVEL message key=value …".
+func logged(l *logtest.Log, s string) int {
 	n := 0
-	for _, r := range l.all {
-		if strings.Contains(r, s) {
+	for _, r := range l.All() {
+		if strings.Contains(r.String(), s) {
 			n++
 		}
 	}
@@ -281,7 +239,7 @@ type env struct {
 	rest   *fakeRest
 	caches *fakeCaches
 	chunk  *fakeChunker
-	logs   *logs
+	logs   *logtest.Log
 	// jump is added to the guard's clock: a clock step the ticker doesn't see.
 	jump atomic.Int64
 }
@@ -297,7 +255,7 @@ func newEnv(tb testing.TB, bound snowflake.ID, answers ...result) *env {
 		rest:   &fakeRest{fail: map[snowflake.ID][]error{}, gate: map[snowflake.ID]chan struct{}{}},
 		caches: &fakeCaches{MemberCache: discordtest.Caches(), SelfUserCache: discordtest.Caches()},
 		chunk:  &fakeChunker{},
-		logs:   &logs{},
+		logs:   &logtest.Log{},
 	}
 	g, err := binding.NewGuard(binding.GuardDeps{
 		Now: func() time.Time { return time.Now().Add(time.Duration(e.jump.Load())) },
@@ -416,8 +374,8 @@ func TestBindLiveJoin(t *testing.T) {
 		if st := e.g.State(); st != (binding.State{Known: true, Bound: target}) {
 			t.Errorf("State = %+v", st)
 		}
-		if e.logs.count("INFO binding: bound guild_id=10 guild_name=server 10 via=join") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "INFO binding: bound guild_id=10 guild_name=server 10 via=join") != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 
 		j = e.start(t)
@@ -427,8 +385,8 @@ func TestBindLiveJoin(t *testing.T) {
 		if e.chunk.count() != 1 {
 			t.Errorf("member requests = %d, want 1", e.chunk.count())
 		}
-		if e.logs.count("WARN binding: left server") != 3 || e.logs.count("reason=other_server") != 3 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "WARN binding: left server") != 3 || logged(e.logs, "reason=other_server") != 3 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		h := wantHealth(t, e.g, core.StateOK, "")
 		if healthtest.Figure(&h, "Servers left") != "3" {
@@ -467,8 +425,8 @@ func TestPrivateSinceFromDate(t *testing.T) {
 					t.Errorf("bound = %v, want %v", ended, tt.bound)
 				}
 				if !tt.bound {
-					if e.logs.count("reason=joined_before_check") != 1 || e.check.count() != 1 {
-						t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
+					if logged(e.logs, "reason=joined_before_check") != 1 || e.check.count() != 1 {
+						t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.All())
 					}
 					_ = j.stop()
 				}
@@ -486,14 +444,14 @@ func TestJoinWhilePublic(t *testing.T) {
 		j := e.start(t)
 		e.g.OnEvent(joinEv(5, t0.Add(time.Hour)))
 		synctest.Wait()
-		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{5}) || e.logs.count("reason=public_bot") != 1 {
-			t.Errorf("left %v, logs = %q", got, e.logs.all)
+		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{5}) || logged(e.logs, "reason=public_bot") != 1 {
+			t.Errorf("left %v, logs = %q", got, e.logs.All())
 		}
 		if st := e.g.State(); st != (binding.State{Known: true, PublicBot: true}) {
 			t.Errorf("State = %+v", st)
 		}
-		if e.check.count() != 1 || len(e.store.calls()) != 0 || e.logs.count("WARN binding: public bot on") != 1 {
-			t.Errorf("checks %d, binds %v, logs %q", e.check.count(), e.store.calls(), e.logs.all)
+		if e.check.count() != 1 || len(e.store.calls()) != 0 || logged(e.logs, "WARN binding: public bot on") != 1 {
+			t.Errorf("checks %d, binds %v, logs %q", e.check.count(), e.store.calls(), e.logs.All())
 		}
 		wantHealth(t, e.g, core.StateDegraded, "Public Bot is on. Turn it off in the Discord developer portal")
 		_ = j.stop()
@@ -521,8 +479,8 @@ func TestLeftWithoutCheck(t *testing.T) {
 				j := e.start(t)
 				e.g.OnEvent(joinEv(5, tt.joined))
 				synctest.Wait()
-				if e.logs.count("reason="+tt.reason) != 1 || e.check.count() != 1 || e.g.State().Bound != 0 {
-					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
+				if logged(e.logs, "reason="+tt.reason) != 1 || e.check.count() != 1 || e.g.State().Bound != 0 {
+					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.All())
 				}
 				_ = j.stop()
 			})
@@ -556,12 +514,12 @@ func TestPrivateSinceRestarts(t *testing.T) {
 				}
 				e.g.OnEvent(joinEv(5, t0.Add(30*time.Second)))
 				synctest.Wait()
-				if e.logs.count("guild_id=5 guild_name=server 5 reason=joined_before_check") != 1 || e.check.count() != 3 {
-					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
+				if logged(e.logs, "guild_id=5 guild_name=server 5 reason=joined_before_check") != 1 || e.check.count() != 3 {
+					t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.All())
 				}
 				e.g.OnEvent(joinEv(6, t0.Add(2*time.Minute+3*time.Second)))
 				if ended, _ := j.ended(t); !ended || e.g.State().Bound != 6 {
-					t.Errorf("not bound after the restart; logs = %q", e.logs.all)
+					t.Errorf("not bound after the restart; logs = %q", e.logs.All())
 				}
 			})
 		})
@@ -587,8 +545,8 @@ func TestFreshCheck(t *testing.T) {
 				j := e.start(t)
 				e.g.OnEvent(joinEv(5, t0.Add(30*time.Second)))
 				synctest.Wait()
-				if e.logs.count("reason="+tt.reason) != 1 || e.check.count() != 2 || len(e.store.calls()) != 0 {
-					t.Errorf("checks %d, binds %v, logs = %q", e.check.count(), e.store.calls(), e.logs.all)
+				if logged(e.logs, "reason="+tt.reason) != 1 || e.check.count() != 2 || len(e.store.calls()) != 0 {
+					t.Errorf("checks %d, binds %v, logs = %q", e.check.count(), e.store.calls(), e.logs.All())
 				}
 				_ = j.stop()
 			})
@@ -649,8 +607,8 @@ func TestReadyAtSetupStart(t *testing.T) {
 		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{1, 2, 3}) {
 			t.Errorf("left = %v", got)
 		}
-		if e.logs.count("reason=joined_before_check") != 3 || e.check.count() != 1 {
-			t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
+		if logged(e.logs, "reason=joined_before_check") != 3 || e.check.count() != 1 {
+			t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -690,8 +648,8 @@ func TestBoundEvents(t *testing.T) {
 		if len(e.rest.left()) != 2 || e.chunk.count() != 3 || len(binding.Pending(e.g)) != 0 {
 			t.Errorf("left %v, member requests %d, pending %v", e.rest.left(), e.chunk.count(), binding.Pending(e.g))
 		}
-		if e.logs.count("WARN binding: removed from bound server guild_id=1") != 1 || e.check.count() != 0 {
-			t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.all)
+		if logged(e.logs, "WARN binding: removed from bound server guild_id=1") != 1 || e.check.count() != 0 {
+			t.Errorf("checks %d, logs = %q", e.check.count(), e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -847,8 +805,8 @@ func TestLateFailure(t *testing.T) {
 		e.chunk.done(0)
 		time.Sleep(90 * time.Second)
 		synctest.Wait()
-		if n := e.chunk.count(); n != 2 || e.logs.count("request members failed") != 0 {
-			t.Errorf("%d requests, want 2; logs = %q", n, e.logs.all)
+		if n := e.chunk.count(); n != 2 || logged(e.logs, "request members failed") != 0 {
+			t.Errorf("%d requests, want 2; logs = %q", n, e.logs.All())
 		}
 		e.chunk.done(1)
 		_ = j.stop()
@@ -924,7 +882,7 @@ func TestLeaveSkipsReadded(t *testing.T) {
 		e.g.OnEvent(joinEv(2, t0.Add(10*time.Second)))
 		close(gate)
 		if ended, err := j.ended(t); !ended || err != nil || e.g.State().Bound != 2 {
-			t.Fatalf("re-added server not bound: ended %v, %v; logs %q", ended, err, e.logs.all)
+			t.Fatalf("re-added server not bound: ended %v, %v; logs %q", ended, err, e.logs.All())
 		}
 		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{1}) {
 			t.Errorf("left = %v, want 1 only", got)
@@ -950,12 +908,12 @@ func TestCheckGapRestartsRun(t *testing.T) {
 		}
 		e.g.OnEvent(joinEv(2, t0.Add(100*time.Second)))
 		synctest.Wait()
-		if e.logs.count("guild_id=2 guild_name=server 2 reason=joined_before_check") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "guild_id=2 guild_name=server 2 reason=joined_before_check") != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		e.g.OnEvent(joinEv(3, t0.Add(203*time.Second)))
 		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 3 {
-			t.Errorf("join after the new run's start not bound; logs = %q", e.logs.all)
+			t.Errorf("join after the new run's start not bound; logs = %q", e.logs.All())
 		}
 	})
 }
@@ -984,7 +942,7 @@ func TestLongLeaveBacklog(t *testing.T) {
 		}
 		e.g.OnEvent(joinEv(100, t0.Add(10*time.Second)))
 		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 100 {
-			t.Errorf("run broken by the backlog; logs = %q", e.logs.all)
+			t.Errorf("run broken by the backlog; logs = %q", e.logs.All())
 		}
 	})
 }
@@ -1021,7 +979,7 @@ func TestGuildAvailable(t *testing.T) {
 		e.g.OnEvent(availableEv(5, t0.Add(-time.Hour)))
 		synctest.Wait()
 		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{5, 6}) || e.g.State().Bound != 0 {
-			t.Errorf("left = %v; logs = %q", got, e.logs.all)
+			t.Errorf("left = %v; logs = %q", got, e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -1030,8 +988,8 @@ func TestGuildAvailable(t *testing.T) {
 		j := e.start(t)
 		e.g.OnEvent(availableEv(2, t0))
 		synctest.Wait()
-		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{2}) || e.logs.count("reason=other_server") != 1 {
-			t.Errorf("bound: left = %v; logs = %q", got, e.logs.all)
+		if got := e.rest.left(); !slices.Equal(got, []snowflake.ID{2}) || logged(e.logs, "reason=other_server") != 1 {
+			t.Errorf("bound: left = %v; logs = %q", got, e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -1077,12 +1035,12 @@ func TestCancelledCheck(t *testing.T) {
 		if err := <-j.done; err != nil {
 			t.Fatalf("job = %v", err)
 		}
-		if got := binding.Pending(e.g); !maps.Equal(got, map[snowflake.ID]string{5: "decision"}) || e.logs.count("check") != 0 {
-			t.Errorf("pending %v, logs %q", got, e.logs.all)
+		if got := binding.Pending(e.g); !maps.Equal(got, map[snowflake.ID]string{5: "decision"}) || logged(e.logs, "check") != 0 {
+			t.Errorf("pending %v, logs %q", got, e.logs.All())
 		}
 		j = e.start(t)
 		if ended, _ := j.ended(t); !ended || e.g.State().Bound != 5 {
-			t.Errorf("privateSince lost; logs = %q", e.logs.all)
+			t.Errorf("privateSince lost; logs = %q", e.logs.All())
 		}
 	})
 }
@@ -1115,8 +1073,8 @@ func TestPublicThenFailed(t *testing.T) {
 		synctest.Wait()
 		e.g.OnEvent(joinEv(5, t0.Add(time.Hour)))
 		synctest.Wait()
-		if e.logs.count("reason=joined_before_check") != 1 || e.logs.count("reason=public_bot") != 0 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "reason=joined_before_check") != 1 || logged(e.logs, "reason=public_bot") != 0 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -1137,8 +1095,8 @@ func TestCacheGoneNotCounted(t *testing.T) {
 		}
 		j = e.start(t)
 		h := wantHealth(t, e.g, core.StateOK, "")
-		if healthtest.Figure(&h, "Servers left") != "0" || e.logs.count("binding: left server") != 0 || len(e.rest.left()) != 1 {
-			t.Errorf("fields %s, left %v, logs %q", healthtest.Text(&h), e.rest.left(), e.logs.all)
+		if healthtest.Figure(&h, "Servers left") != "0" || logged(e.logs, "binding: left server") != 0 || len(e.rest.left()) != 1 {
+			t.Errorf("fields %s, left %v, logs %q", healthtest.Text(&h), e.rest.left(), e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -1154,8 +1112,8 @@ func TestFreshCheckAfterJump(t *testing.T) {
 		e.jump.Store(int64(10 * time.Minute))
 		e.g.OnEvent(joinEv(5, t0.Add(30*time.Second)))
 		synctest.Wait()
-		if e.check.count() != 2 || len(e.store.calls()) != 0 || e.logs.count("guild_id=5 guild_name=server 5 reason=joined_before_check") != 1 {
-			t.Errorf("checks %d, binds %v, logs %q", e.check.count(), e.store.calls(), e.logs.all)
+		if e.check.count() != 2 || len(e.store.calls()) != 0 || logged(e.logs, "guild_id=5 guild_name=server 5 reason=joined_before_check") != 1 {
+			t.Errorf("checks %d, binds %v, logs %q", e.check.count(), e.store.calls(), e.logs.All())
 		}
 		_ = j.stop()
 	})
@@ -1170,8 +1128,8 @@ func TestCheckFailing(t *testing.T) {
 		j := e.start(t)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if e.logs.count("WARN binding: application check failed") != 1 || e.logs.count("DEBUG binding: application check failed") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "WARN binding: application check failed") != 1 || logged(e.logs, "DEBUG binding: application check failed") != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		wantHealth(t, e.g, core.StateDegraded, "No answer from Discord about the application")
 		time.Sleep(time.Minute)
@@ -1179,8 +1137,8 @@ func TestCheckFailing(t *testing.T) {
 		wantHealth(t, e.g, core.StateDegraded, "Not in a server yet. Add the bot to yours")
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if e.logs.count("WARN binding: application check failed") != 2 {
-			t.Errorf("logs = %q", e.logs.all)
+		if logged(e.logs, "WARN binding: application check failed") != 2 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		_ = j.stop()
 	})

@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -192,7 +193,7 @@ func TestMemberEventsRecorded(t *testing.T) {
 				if !logsOn && len(h.rest.Calls()) != 0 {
 					t.Errorf("REST calls %v with every log channel unset, want none", h.rest.Methods())
 				}
-				if n := h.logs.errors(); n != 0 {
+				if n := len(h.logs.Errors()); n != 0 {
 					t.Errorf("%d error logs", n)
 				}
 			})
@@ -234,7 +235,7 @@ func TestAuditReplayed(t *testing.T) {
 	if got := h.rest.Created(); len(got) != 2 {
 		t.Errorf("%d posts, want the ban posted for each delivery as before", len(got))
 	}
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d error logs", n)
 	}
 }
@@ -298,7 +299,7 @@ func TestMemberEventWriteFails(t *testing.T) {
 	if got := h.rest.Created(); len(got) != 1 || got[0].ChannelID != membersLog {
 		t.Errorf("posts = %+v, want the join in the members log", got)
 	}
-	if n := h.logs.errors(); n != 1 {
+	if n := len(h.logs.Errors()); n != 1 {
 		t.Errorf("%d error logs, want the failed write once", n)
 	}
 }
@@ -411,7 +412,7 @@ func TestPurgeJobMemberEvents(t *testing.T) {
 	pool := testdb.Pool(t)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	logs := &logRecorder{notify: make(chan slog.Record, 10)}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	ttl := 30 * 24 * time.Hour
 	m := New(Deps{
@@ -425,16 +426,8 @@ func TestPurgeJobMemberEvents(t *testing.T) {
 	if err := m.purge(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	rec := waitLog(t, logs.notify)
-	var rows int64
-	rec.Attrs(func(a slog.Attr) bool {
-		if a.Key == "rows" {
-			rows = a.Value.Int64()
-		}
-		return true
-	})
-	if rec.Message != "purged member events" || rows != 4 {
-		t.Errorf("log = %q rows=%d, want purged member events, 4", rec.Message, rows)
+	if all := logs.All(); len(all) != 1 || all[0].Message != "purged member events" || all[0].Attrs["rows"] != "4" {
+		t.Errorf("logged %q, want purged member events, 4", all)
 	}
 	if left := countMemberEvents(t, pool, "at > $1", clock().Add(-ttl)); left != 2 || countMemberEvents(t, pool, "true") != 2 {
 		t.Errorf("rows left = %d, want only the 2 newer ones", left)

@@ -478,7 +478,7 @@ func TestMemberListRetries(t *testing.T) {
 				t.Errorf("requests at minutes %v: %d after %d, want %d", at, at[i], at[i-1], want)
 			}
 		}
-		if n := b.logs.count("WARN binding: member list incomplete"); n != 1 {
+		if n := logged(b.logs, "WARN binding: member list incomplete"); n != 1 {
 			t.Errorf("%d warnings, want 1", n)
 		}
 		b.session(1)

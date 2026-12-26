@@ -31,6 +31,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -39,7 +40,7 @@ import (
 type harness struct {
 	t      *testing.T
 	d      *dashboard.Dashboard
-	logs   *logs
+	logs   *logtest.Log
 	pool   *pgxpool.Pool
 	clock  *clocktest.Clock
 	access *fakeAccess
@@ -65,9 +66,9 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, data: &fakeMemberData{}, doc: staffDoc(), webDir: webDir}
+	h := &harness{t: t, logs: &logtest.Log{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, data: &fakeMemberData{}, doc: staffDoc(), webDir: webDir}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
-	deps := testDeps(t, slog.New(logHandler{l: h.logs}), h.pool, h.access)
+	deps := testDeps(t, slog.New(h.logs), h.pool, h.access)
 	deps.Now, deps.Caps, deps.MemberData = h.clock.Now, testCaps(t, h.doc), h.data
 	if over != nil {
 		over(&deps)
@@ -461,7 +462,7 @@ func TestSweep(t *testing.T) {
 			t.Errorf("user %d: %d sessions, want %d", user, n, want)
 		}
 	}
-	if r := h.logs.find("swept sessions"); len(r) != 1 || r[0].attrs["rows"] != "2" {
+	if r := h.logs.Find("swept sessions"); len(r) != 1 || r[0].Attrs["rows"] != "2" {
 		t.Errorf("sweep log %+v", r)
 	}
 	jobs := h.d.Jobs()
@@ -512,14 +513,14 @@ func TestCSRF(t *testing.T) {
 		expect(t, tt.name, rec, tt.status, code)
 		h.clock.Advance(time.Minute) // a window each: a user's failures log once per window
 	}
-	if n := len(h.logs.find("csrf check failed")); n != 15 {
+	if n := len(h.logs.Find("csrf check failed")); n != 15 {
 		t.Errorf("%d csrf log records, want 15", n)
 	}
 	forged := req{method: "POST", path: "/api/m/things/things", ck: ck, header: map[string]string{dashboard.CSRFHeader: "x"}}
 	for range 3 {
 		expect(t, "forged in one window", h.do(forged), http.StatusForbidden, "csrf")
 	}
-	if n := len(h.logs.find("csrf check failed")); n != 16 {
+	if n := len(h.logs.Find("csrf check failed")); n != 16 {
 		t.Errorf("%d csrf log records after three in one window, want 16", n)
 	}
 	if _, status := h.me(ck); status != http.StatusOK {
@@ -681,7 +682,7 @@ func TestRecheckRefused(t *testing.T) {
 	if n := h.sessions(11); n != 1 {
 		t.Errorf("other user: %d sessions", n)
 	}
-	if r := h.logs.find("access revoked"); len(r) != 1 || r[0].attrs["sessions"] != "2" || r[0].attrs["user_id"] != "10" {
+	if r := h.logs.Find("access revoked"); len(r) != 1 || r[0].Attrs["sessions"] != "2" || r[0].Attrs["user_id"] != "10" {
 		t.Errorf("log %+v", r)
 	}
 	if got := h.audit(); len(got) != 4 || got[3] != "10 POST /api/m/things/things things 401 Access revoked" {
@@ -888,9 +889,9 @@ func TestAuditFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, "post", h.do(req{method: "POST", path: "/api/m/things/things", ck: ck}), http.StatusOK, "")
-	r := h.logs.find("audit write failed")
-	if len(r) != 1 || r[0].level != slog.LevelError || r[0].attrs["route"] != "/api/m/things/things" ||
-		r[0].attrs["status"] != "200" || r[0].attrs["user_id"] != "40" {
+	r := h.logs.Find("audit write failed")
+	if len(r) != 1 || r[0].Level != slog.LevelError || r[0].Attrs["route"] != "/api/m/things/things" ||
+		r[0].Attrs["status"] != "200" || r[0].Attrs["user_id"] != "40" {
 		t.Errorf("log %+v", r)
 	}
 	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "Audit page") {

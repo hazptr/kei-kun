@@ -187,7 +187,7 @@ func TestStoreHoldsNoMessage(t *testing.T) {
 	if took := time.Since(start); took > db.HandlerTimeout {
 		t.Errorf("three events took %s", took)
 	}
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d errors logged", n)
 	}
 }
@@ -243,7 +243,7 @@ func TestDeleteMemberHoldsNoMessage(t *testing.T) {
 	if err := h.db.QueryRow(t.Context(), `SELECT count(*) FROM message_log WHERE kind = 'deleted'`).Scan(&logged); err != nil || logged != 2 {
 		t.Errorf("%d deletes logged, %v, want 2", logged, err)
 	}
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d errors logged", n)
 	}
 	if err := tx.Rollback(t.Context()); err != nil {

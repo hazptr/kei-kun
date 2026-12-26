@@ -270,14 +270,14 @@ func TestReconcile(t *testing.T) {
 	}
 	h.m.reconcile(t.Context())
 	check("first run")
-	if n := h.logs.count(slog.LevelInfo, "reconciled"); n != 1 {
+	if n := len(h.logs.At(slog.LevelInfo, "reconciled")); n != 1 {
 		t.Errorf("%d reconciled logs, want 1", n)
 	}
 	h.m.pageSize = 7
 	h.m.reconcile(t.Context())
 	check("second run")
-	if h.logs.count(slog.LevelWarn, "") != 0 {
-		t.Errorf("%d warnings, want none", h.logs.count(slog.LevelWarn, ""))
+	if len(h.logs.At(slog.LevelWarn, "")) != 0 {
+		t.Errorf("%d warnings, want none", len(h.logs.At(slog.LevelWarn, "")))
 	}
 }
 
@@ -298,8 +298,8 @@ func TestReconcilePages(t *testing.T) {
 	}
 	h.members.err = errDown
 	h.m.reconcile(t.Context())
-	if pages, _ := h.members.state(); pages != 4 || h.logs.count(slog.LevelWarn, "reconcile failed") != 1 {
-		t.Errorf("a failed page: %d pages in all, %d warnings; want 4, 1", pages, h.logs.count(slog.LevelWarn, "reconcile failed"))
+	if pages, _ := h.members.state(); pages != 4 || len(h.logs.At(slog.LevelWarn, "reconcile failed")) != 1 {
+		t.Errorf("a failed page: %d pages in all, %d warnings; want 4, 1", pages, len(h.logs.At(slog.LevelWarn, "reconcile failed")))
 	}
 }
 
@@ -311,8 +311,8 @@ func TestReconcileSkipsPartialCache(t *testing.T) {
 	h := newHarness(t, enabled(), time.Now, maxHeld)
 	h.members.left[member1] = false
 	h.m.reconcile(t.Context())
-	if pages, _ := h.members.state(); pages != 0 || h.logs.count(slog.LevelWarn, "") != 0 {
-		t.Fatalf("guild not cached: %d pages, %d warnings; want none", pages, h.logs.count(slog.LevelWarn, ""))
+	if pages, _ := h.members.state(); pages != 0 || len(h.logs.At(slog.LevelWarn, "")) != 0 {
+		t.Fatalf("guild not cached: %d pages, %d warnings; want none", pages, len(h.logs.At(slog.LevelWarn, "")))
 	}
 
 	cached := users(1215000000000002000, 94)
@@ -321,7 +321,7 @@ func TestReconcileSkipsPartialCache(t *testing.T) {
 	if pages, _ := h.members.state(); pages != 0 {
 		t.Errorf("94 of 100 cached: %d pages, want skipped", pages)
 	}
-	if n := h.logs.count(slog.LevelWarn, "reconcile skipped: member cache partial"); n != 1 {
+	if n := len(h.logs.At(slog.LevelWarn, "reconcile skipped: member cache partial")); n != 1 {
 		t.Errorf("%d skip warnings, want 1", n)
 	}
 	health := h.m.Health(t.Context())
@@ -353,8 +353,8 @@ func TestReconcileWaitsForList(t *testing.T) {
 		go func() { done <- job(t, h.m, "reconcile").Run(ctx) }()
 		h.m.wakeReconcile()
 		synctest.Wait()
-		if pages, _ := h.members.state(); pages != 0 || h.logs.count(slog.LevelWarn, "") != 0 {
-			t.Errorf("list not read: %d pages, %d warnings; want none", pages, h.logs.count(slog.LevelWarn, ""))
+		if pages, _ := h.members.state(); pages != 0 || len(h.logs.At(slog.LevelWarn, "")) != 0 {
+			t.Errorf("list not read: %d pages, %d warnings; want none", pages, len(h.logs.At(slog.LevelWarn, "")))
 		}
 		h.client.Caches.RemoveMember(discordtest.GuildID, member1)
 		h.client.Caches.RemoveMember(discordtest.GuildID, member2)
@@ -392,7 +392,7 @@ func TestReconcileOutage(t *testing.T) {
 			if pages, marks := h.members.state(); pages != 1 || len(marks) != 0 {
 				t.Errorf("%d pages, marks %v; want 1, none", pages, marks)
 			}
-			if n := h.logs.count(slog.LevelWarn, "") + h.logs.count(slog.LevelInfo, "reconciled"); n != 0 {
+			if n := len(h.logs.At(slog.LevelWarn, "")) + len(h.logs.At(slog.LevelInfo, "reconciled")); n != 0 {
 				t.Errorf("%d warnings or finished runs, want none", n)
 			}
 		})
@@ -447,7 +447,7 @@ func TestPendingLeave(t *testing.T) {
 	if left, _ := pending(h.m); len(left) != 0 {
 		t.Errorf("pending leaves after Drain = %v, want none", left)
 	}
-	if n := h.logs.count(slog.LevelWarn, ""); n != 0 {
+	if n := len(h.logs.At(slog.LevelWarn, "")); n != 0 {
 		t.Errorf("%d warnings, want none", n)
 	}
 }
@@ -462,9 +462,9 @@ func TestPendingLeaveFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if left, _ := pending(h.m); !slices.Equal(left, []snowflake.ID{member1}) ||
-		h.logs.count(slog.LevelWarn, "mark pending leaves failed") != 1 {
+		len(h.logs.At(slog.LevelWarn, "mark pending leaves failed")) != 1 {
 		t.Fatalf("after a failed mark: pending %v, %d warnings; want member1 kept, 1", left,
-			h.logs.count(slog.LevelWarn, "mark pending leaves failed"))
+			len(h.logs.At(slog.LevelWarn, "mark pending leaves failed")))
 	}
 	h.members.err = nil
 	if err := h.m.flush(t.Context()); err != nil {
@@ -538,7 +538,7 @@ func TestReconcileRetry(t *testing.T) {
 		check := func(skips, pages int, degraded bool, when string) {
 			t.Helper()
 			synctest.Wait()
-			gotSkips := h.logs.count(slog.LevelWarn, "reconcile skipped: member cache partial")
+			gotSkips := len(h.logs.At(slog.LevelWarn, "reconcile skipped: member cache partial"))
 			gotPages, _ := h.members.state()
 			hl := h.m.Health(ctx)
 			gotDegraded := hl.Worst() == core.StateDegraded

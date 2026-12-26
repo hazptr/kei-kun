@@ -1,7 +1,6 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
@@ -51,31 +50,13 @@ const (
 	owner       snowflake.ID = 1215000000000000203 // the guild's owner: staff
 )
 
-// logBuf is a log a module's workers write to concurrently.
-type logBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuf) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuf) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 // refsHarness is the module with references on, over the sync harness's index of
 // example-org/app (alias app, items 1 to 7) and the fake GitHub, with Discord faked.
 type refsHarness struct {
 	*syncHarness
 	rest   *discordtest.Rest
 	client *bot.Client
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 }
 
@@ -87,7 +68,7 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	s.References, s.ReferenceChannels = true, []snowflake.ID{refsA, refsB, refsC, refsD}
 	sh.set.set(s)
 	sh.synced()
-	h := &refsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logBuf{}}
+	h := &refsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logtest.Buffer{}}
 	h.client = discordtest.Client(h.rest)
 	h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
 	var th discord.GuildThread

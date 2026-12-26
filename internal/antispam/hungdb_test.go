@@ -105,7 +105,7 @@ func TestHungDatabase(t *testing.T) {
 		if got := r.deletedIDs(); len(got) != 3 {
 			t.Errorf("deleted = %v, want the duplicate run's 3 copies", got)
 		}
-		if n := logs.errors(); n != 2 {
+		if n := len(logs.Errors()); n != 2 {
 			t.Errorf("errors logged = %d, want one failed action per member", n)
 		}
 	})

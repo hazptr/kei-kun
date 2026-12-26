@@ -388,9 +388,9 @@ func TestCommandsAndPaths(t *testing.T) {
 		t.Errorf("commands %v, want [tag ping]", names)
 	}
 	start(t, h)
-	recs := logs.find(slogInfo, "module registered")
-	if len(recs) != 2 || recs[0].attrs["module"] != "tag" ||
-		recs[0].attrs["capabilities"] != "[commands components limits]" {
+	recs := logs.At(slog.LevelInfo, "module registered")
+	if len(recs) != 2 || recs[0].Attrs["module"] != "tag" ||
+		recs[0].Attrs["capabilities"] != "[commands components limits]" {
 		t.Errorf("capability logs = %+v", recs)
 	}
 }
@@ -423,8 +423,8 @@ func TestPermissions(t *testing.T) {
 		t.Errorf("Permissions = %d, want %d", p, want)
 	}
 	start(t, h)
-	recs := logs.find(slogInfo, "module registered")
-	if len(recs) != 4 || recs[0].attrs["capabilities"] != "[permissions]" || recs[1].attrs["capabilities"] != "[]" {
+	recs := logs.At(slog.LevelInfo, "module registered")
+	if len(recs) != 4 || recs[0].Attrs["capabilities"] != "[permissions]" || recs[1].Attrs["capabilities"] != "[]" {
 		t.Errorf("capability logs = %+v", recs)
 	}
 }

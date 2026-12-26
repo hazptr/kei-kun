@@ -32,6 +32,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/welcome"
@@ -88,92 +89,28 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-// capabilityLog is a slog handler keeping each module's capabilities from the host's "module
-// registered" records.
-type capabilityLog struct {
-	mu     sync.Mutex
-	caps   map[string]string
-	module string // from WithAttrs; records of derived handlers go to the shared map
-	shared *capabilityLog
-}
-
-func (l *capabilityLog) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *capabilityLog) Handle(_ context.Context, r slog.Record) error {
-	if r.Message != "module registered" {
-		return nil
-	}
-	root := l
-	if l.shared != nil {
-		root = l.shared
-	}
-	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == "capabilities" {
-			root.mu.Lock()
-			if root.caps == nil {
-				root.caps = map[string]string{}
-			}
-			root.caps[l.module] = a.Value.String()
-			root.mu.Unlock()
-		}
-		return true
-	})
-	return nil
-}
-
-func (l *capabilityLog) WithAttrs(attrs []slog.Attr) slog.Handler {
-	root := l
-	if l.shared != nil {
-		root = l.shared
-	}
-	d := &capabilityLog{module: l.module, shared: root}
-	for _, a := range attrs {
-		if a.Key == "module" {
-			d.module = a.Value.String()
+// capabilities are module's, from the host's "module registered" record.
+func capabilities(l *logtest.Log, module string) string {
+	for _, r := range l.Find("module registered") {
+		if r.Attrs["module"] == module {
+			return r.Attrs["capabilities"]
 		}
 	}
-	return d
+	return ""
 }
 
-func (l *capabilityLog) WithGroup(string) slog.Handler { return l }
-
-func (l *capabilityLog) of(module string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.caps[module]
-}
-
-// errorCounter is a slog handler collecting error-level records: each one's message and err.
-type errorCounter struct {
-	mu   sync.Mutex
-	errs []string
-}
-
-func (l *errorCounter) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *errorCounter) Handle(_ context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelError {
+// errorTexts are the error-level records, each one's message and err.
+func errorTexts(l *logtest.Log) []string {
+	errs := l.Errors()
+	out := make([]string, 0, len(errs))
+	for _, r := range errs {
 		text := r.Message
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "err" {
-				text += ": " + a.Value.String()
-			}
-			return true
-		})
-		l.mu.Lock()
-		l.errs = append(l.errs, text)
-		l.mu.Unlock()
+		if err, ok := r.Attrs["err"]; ok {
+			text += ": " + err
+		}
+		out = append(out, text)
 	}
-	return nil
-}
-
-func (l *errorCounter) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *errorCounter) WithGroup(string) slog.Handler      { return l }
-
-func (l *errorCounter) errors() []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Clone(l.errs)
+	return out
 }
 
 // stopHost shuts the host down (which drains anti-spam's actions), then closes the posts, as
@@ -199,7 +136,7 @@ func TestBuildHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &errorCounter{}
+	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
@@ -250,7 +187,7 @@ func TestBuildHost(t *testing.T) {
 	if _, err := os.Stat(cfg.HealthFile); !os.IsNotExist(err) {
 		t.Errorf("health report left after shutdown (stat: %v)", err)
 	}
-	if errs := logs.errors(); len(errs) != 0 {
+	if errs := errorTexts(logs); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
 }
@@ -293,7 +230,7 @@ func TestBuildHostServerLocale(t *testing.T) {
 	set := defaultSettings()
 	set.shared.src = shared
 	catalog := i18ntest.Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
-	logs := &errorCounter{}
+	logs := &logtest.Log{}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), catalog, client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), testOps())
 	if err != nil {
@@ -329,7 +266,7 @@ func TestBuildHostServerLocale(t *testing.T) {
 		t.Errorf("after the change to de: %q", got)
 	}
 	stopHost(t, h, posts)
-	if errs := logs.errors(); len(errs) != 0 {
+	if errs := errorTexts(logs); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
 }
@@ -359,7 +296,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, core.ModeOn), pool, i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), testOps())
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +340,7 @@ func TestModulesThroughHost(t *testing.T) {
 	// The bot may ban, else the honeypot's DM is skipped.
 	c.Caches.AddRole(discord.Role{ID: discordtest.GuildID, GuildID: discordtest.GuildID, Permissions: discord.PermissionBanMembers})
 	c.Caches.AddMember(discord.Member{GuildID: discordtest.GuildID, User: discord.User{ID: discordtest.SelfID}})
-	logs := &errorCounter{}
+	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
 	put(t, pool, discordtest.GuildID, map[string]string{
@@ -415,9 +352,8 @@ func TestModulesThroughHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	set.modes = allModes(core.ModeOn)
-	caps := &capabilityLog{}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
-		slog.New(slog.NewMultiHandler(logs, caps)), testOps())
+		slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,10 +361,10 @@ func TestModulesThroughHost(t *testing.T) {
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := caps.of("antispam"); !strings.Contains(got, "drain") {
+	if got := capabilities(logs, "antispam"); !strings.Contains(got, "drain") {
 		t.Errorf("antispam capabilities %q, want drain: the host drains its action queue", got)
 	}
-	if got := caps.of("modlog"); !strings.Contains(got, "drop notices") {
+	if got := capabilities(logs, "modlog"); !strings.Contains(got, "drop notices") {
 		t.Errorf("modlog capabilities %q, want drop notices: the host tells it of missed events", got)
 	}
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -469,7 +405,7 @@ func TestModulesThroughHost(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("posts = %v, want %v", got, want)
 	}
-	if errs := logs.errors(); len(errs) != 0 {
+	if errs := errorTexts(logs); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
 }
@@ -569,7 +505,7 @@ func TestShadowThroughHost(t *testing.T) {
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
-	logs := &errorCounter{}
+	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
 	put(t, pool, discordtest.GuildID, map[string]string{
@@ -609,7 +545,7 @@ func TestShadowThroughHost(t *testing.T) {
 	if alerts != 1 {
 		t.Errorf("%d mod log alerts, want 1 (the honeypot hit)", alerts)
 	}
-	if errs := logs.errors(); len(errs) != 0 {
+	if errs := errorTexts(logs); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
 }
@@ -751,7 +687,7 @@ func TestShutdown(t *testing.T) {
 				h.OnEvent(discordtest.GuildMessage(c, discord.Message{ID: 1, ChannelID: 2}))
 				<-mod.started
 
-				logs := &errorCounter{}
+				logs := &logtest.Log{}
 				shutdown(t.Context(), closers{
 					gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h},
 					posts: postsStep{o: o, p: posts}, shadow: shadowFake{o: o},
@@ -762,7 +698,7 @@ func TestShutdown(t *testing.T) {
 				if got := o.get(); !slices.Equal(got, want) {
 					t.Errorf("shutdown order = %q, want %q", got, want)
 				}
-				if errs := logs.errors(); !slices.Equal(errs, tt.errs) {
+				if errs := errorTexts(logs); !slices.Equal(errs, tt.errs) {
 					t.Errorf("error records: %q, want %q", errs, tt.errs)
 				}
 			})

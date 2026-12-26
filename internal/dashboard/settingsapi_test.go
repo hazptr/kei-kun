@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -104,8 +105,8 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: pool, clock: newClock(), access: &fakeAccess{}, doc: staffDoc(), host: testHost}
-	deps := testDeps(t, slog.New(logHandler{l: h.logs}), pool, h.access)
+	h := &harness{t: t, logs: &logtest.Log{}, pool: pool, clock: newClock(), access: &fakeAccess{}, doc: staffDoc(), host: testHost}
+	deps := testDeps(t, slog.New(h.logs), pool, h.access)
 	deps.Now = h.clock.Now
 	deps.Caps = testCaps(t, h.doc, accesstest.Declaring("settings", settingsapi.Capabilities(eds), nil))
 	if h.d, err = dashboard.New(cfg, deps, api); err != nil {

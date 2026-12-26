@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // Anti-spam's routes on the action queue (ADR 0014 G3c): its calls observed per route, its
@@ -128,7 +129,7 @@ func (o *orderedREST) entries() ([]string, time.Time) {
 
 // routeModule is the module on fakes with r as its REST, its alerts and notices recorded and the
 // mod log set, and its settings switchable.
-func routeModule(r discordREST) (*Module, *logRecorder, *bot.Client, *recordingPoster, *liveSettings) {
+func routeModule(r discordREST) (*Module, *logtest.Log, *bot.Client, *recordingPoster, *liveSettings) {
 	m, logs, c := fakeModuleClient(&fakeREST{}, nil, time.Now)
 	m.rest = r
 	live := &liveSettings{v: m.settings.Current()}
@@ -244,10 +245,10 @@ func TestOutageHour(t *testing.T) {
 		if n := alertsTitled(posts, "Honeypot: ban failed"); n != failed {
 			t.Errorf("%d failed alerts, want one per failed ban (%d)", n, failed)
 		}
-		if st := m.queue.Stats(); st.Expired != 0 || st.Dropped != 0 || logs.find("actions expired") != 0 {
+		if st := m.queue.Stats(); st.Expired != 0 || st.Dropped != 0 || len(logs.Find("actions expired")) != 0 {
 			t.Errorf("expired %d, dropped %d after an hour's pause; want none", st.Expired, st.Dropped)
 		}
-		if n := len(logs.times("actions paused: transient failures")); n != 1 {
+		if n := len(logs.Find("actions paused: transient failures")); n != 1 {
 			t.Errorf("%d opening warnings, want 1", n)
 		}
 		failedAt = tried(r.fakeREST)
@@ -414,7 +415,7 @@ func TestShutdownMidPause(t *testing.T) {
 // route opened while it keeps failing, or until it closes when Discord answers before that.
 func TestRouteQueueFull(t *testing.T) {
 	t.Parallel()
-	fill := func(t *testing.T) (*Module, *failingBan, *recordingPoster, *logRecorder, func(), snowflake.ID, time.Time) {
+	fill := func(t *testing.T) (*Module, *failingBan, *recordingPoster, *logtest.Log, func(), snowflake.ID, time.Time) {
 		t.Helper()
 		fb := &failingBan{err: restErr(http.StatusInternalServerError)}
 		r := &fakeREST{ban: fb.ban}
@@ -432,7 +433,7 @@ func TestRouteQueueFull(t *testing.T) {
 			n++
 		}
 		synctest.Wait()
-		opened := logs.times("actions paused: transient failures")
+		opened := logs.Find("actions paused: transient failures")
 		if len(opened) != 1 {
 			t.Fatalf("ban route opened %d times, want once", len(opened))
 		}
@@ -456,7 +457,7 @@ func TestRouteQueueFull(t *testing.T) {
 		if d := drops(m.queue); d.dropped != 2 || d.protected != 1 || d.why != "low-priority share full" {
 			t.Errorf("drops = %+v, want the repeat's delete at the low share", d)
 		}
-		return m, fb, posts, logs, endJob, duper, opened[0]
+		return m, fb, posts, logs, endJob, duper, opened[0].Time
 	}
 	checkNotice := func(t *testing.T, posts *recordingPoster, duper snowflake.ID) time.Time {
 		t.Helper()
@@ -505,7 +506,7 @@ func TestRouteQueueFull(t *testing.T) {
 			}
 			fb.set(nil)
 			<-m.queue.Settled()
-			closed := logs.times("actions resumed")
+			closed := logs.Find("actions resumed")
 			if len(closed) != 1 {
 				t.Fatalf("route closed %d times, want once", len(closed))
 			}
@@ -514,7 +515,7 @@ func TestRouteQueueFull(t *testing.T) {
 			at := checkNotice(t, posts, duper)
 			// A route holds while its probe runs, up to the probe's start plus the action timeout,
 			// so a probe closing it early can leave the report up to that late (ADR 0014 G3).
-			if d := at.Sub(closed[0]); d < 0 || d > actionTimeout {
+			if d := at.Sub(closed[0].Time); d < 0 || d > actionTimeout {
 				t.Errorf("notice %v after the route closed, want once it stopped holding", d)
 			}
 			if at.Sub(opened) >= routeHoldLimit {
@@ -560,7 +561,7 @@ func TestRoutePartialBans(t *testing.T) {
 		<-m.queue.Settled()
 		took := time.Since(start)
 		banned := len(r.bannedIDs())
-		pauses := len(logs.times("actions paused: transient failures"))
+		pauses := len(logs.Find("actions paused: transient failures"))
 		t.Logf("%d of %d banned in %v, %d pauses", banned, raiders, took, pauses)
 		if banned*100 < raiders*65 {
 			t.Errorf("%d of %d banned, want at least 65 %%", banned, raiders)

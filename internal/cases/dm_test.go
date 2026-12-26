@@ -1,12 +1,11 @@
 package cases_test
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -17,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 func TestDMEmbed(t *testing.T) {
@@ -51,24 +51,6 @@ func TestDMEmbed(t *testing.T) {
 			utf8.RuneCountInString(long.Description), utf8.RuneCountInString(long.Footer.Text))
 	}
 }
-
-// logRecorder is a slog.Handler keeping the level of each record by message.
-type logRecorder struct {
-	mu     *sync.Mutex
-	levels map[string][]slog.Level
-}
-
-func (l logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.levels[r.Message] = append(l.levels[r.Message], r.Level)
-	return nil
-}
-
-func (l logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l logRecorder) WithGroup(string) slog.Handler      { return l }
 
 // TestSendDM: a DM goes to the user's DM channel mentioning nobody and is DMSent; any failure is
 // DMFailed, refused and logged at info when the member takes no DMs, at warn otherwise.
@@ -122,12 +104,17 @@ func TestSendDM(t *testing.T) {
 			if tt.err != nil {
 				r.Fail(tt.method, tt.err)
 			}
-			logs := logRecorder{mu: &sync.Mutex{}, levels: map[string][]slog.Level{}}
+			logs := &logtest.Log{}
 			svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, time.Now, slog.New(logs))
 			if got, refused := svc.TryDM(t.Context(), 5, cases.DMAutomatic, embed, "n"); got != tt.want || refused != tt.refused {
 				t.Errorf("TryDM = %q, %v, want %q, %v", got, refused, tt.want, tt.refused)
 			}
-			if got := logs.levels["DM failed"]; !reflect.DeepEqual(got, tt.levels) {
+			failed := logs.Find("DM failed")
+			got := make([]slog.Level, 0, len(failed))
+			for _, r := range failed {
+				got = append(got, r.Level)
+			}
+			if !slices.Equal(got, tt.levels) {
 				t.Errorf("log levels = %v, want %v", got, tt.levels)
 			}
 			if tt.err != nil {

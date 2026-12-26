@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // The tests run the queue with anti-spam's sizes and budgets (internal/antispam/queue.go).
@@ -41,50 +42,6 @@ func newActionQueue(now func() time.Time, maxBytes int64, log *slog.Logger) *Que
 
 // clock is the queue's clock in tests.
 func clock() time.Time { return time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC) }
-
-// logRecorder is a slog handler that keeps every record.
-type logRecorder struct {
-	mu      sync.Mutex
-	records []slog.Record
-}
-
-func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.records = append(l.records, r)
-	return nil
-}
-
-func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
-
-// count counts the records at level.
-func (l *logRecorder) count(level slog.Level) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Level == level {
-			n++
-		}
-	}
-	return n
-}
-
-// errorRecords is the attributes of each error-level record, in order.
-func (l *logRecorder) errorRecords() []map[string]string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]string
-	for i := range l.records {
-		if l.records[i].Level >= slog.LevelError {
-			out = append(out, attrs(l.records[i]))
-		}
-	}
-	return out
-}
 
 // startQueue runs q's job as the host would. endJob ends the job's context (the start of
 // shutdown) and waits for it to return; cleanup drains the queue.
@@ -123,7 +80,7 @@ func waitFor(tb testing.TB, ch <-chan struct{}, what string) {
 // TestJob: the queue's job is named "actions".
 func TestJob(t *testing.T) {
 	t.Parallel()
-	if name := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{})).Job().Name; name != "actions" {
+	if name := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler)).Job().Name; name != "actions" {
 		t.Errorf("job = %q, want actions", name)
 	}
 }
@@ -132,7 +89,7 @@ func TestJob(t *testing.T) {
 // rule queued them; another member's run meanwhile.
 func TestQueueMemberOrder(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	startQueue(t, q)
 	var (
 		mu    sync.Mutex
@@ -178,7 +135,7 @@ func TestQueueMemberOrder(t *testing.T) {
 // them run, so another member's timeout still runs.
 func TestQueueBanCap(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	startQueue(t, q)
 	var running atomic.Int32
 	started := make(chan struct{}, 16)
@@ -214,7 +171,7 @@ func TestQueueBanCap(t *testing.T) {
 // backlog is deep or old.
 func TestQueueOverflow(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	tc := clocktest.New(clock())
 	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
 	noop := func(context.Context) error { return nil }
@@ -240,7 +197,7 @@ func TestQueueOverflow(t *testing.T) {
 	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
 		t.Errorf("health = %v %q %+v; want Degraded, full, %+v", state, text, qh, want)
 	}
-	if n := logs.count(slog.LevelWarn); n != 1 {
+	if n := len(logs.At(slog.LevelWarn, "")); n != 1 {
 		t.Errorf("warnings = %d, want 1 for the drops", n)
 	}
 
@@ -254,7 +211,7 @@ func TestQueueOverflow(t *testing.T) {
 func TestQueueBacklogAge(t *testing.T) {
 	t.Parallel()
 	tc := clocktest.New(clock())
-	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(slog.DiscardHandler))
 	q.Enqueue(t.Context(), Item{Key: 1, Run: func(context.Context) error { return nil }})
 	if state, _, _ := healthtest.Queue(t, q); state != core.StateOK {
 		t.Errorf("state = %v, want ok", state)
@@ -271,7 +228,7 @@ func TestQueueBacklogAge(t *testing.T) {
 // worker goes on with the next action.
 func TestQueueFailures(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	q := newActionQueue(clock, actionQueueBytes, slog.New(logs))
 	startQueue(t, q)
 	ran := make(chan struct{})
@@ -288,8 +245,8 @@ func TestQueueFailures(t *testing.T) {
 	}})
 	waitFor(t, ran, "the action after the failures")
 	waitFor(t, q.Settled(), "idle queue")
-	if errs := logs.errorRecords(); len(errs) != 2 || errs[0]["key"] != "1" || errs[1]["key"] != "1" ||
-		errs[0]["user"] != "" || errs[1]["user"] != "" {
+	if errs := logs.Errors(); len(errs) != 2 || errs[0].Attrs["key"] != "1" || errs[1].Attrs["key"] != "1" ||
+		errs[0].Attrs["user"] != "" || errs[1].Attrs["user"] != "" {
 		t.Errorf("errors logged = %v, want 2 naming key 1", errs)
 	}
 	if _, _, qh := healthtest.Queue(t, q); qh.Failed != 2 {
@@ -301,7 +258,7 @@ func TestQueueFailures(t *testing.T) {
 // host drains still run; drain runs what is left and then refuses more.
 func TestQueueShutdownDrains(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	endJob := startQueue(t, q)
 	var (
 		mu  sync.Mutex
@@ -339,7 +296,7 @@ func TestQueueShutdownDrains(t *testing.T) {
 // TestQueueDrainWithoutJob: with the job never started, drain runs the queue on its context.
 func TestQueueDrainWithoutJob(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	var ran atomic.Int32
 	for i := range 10 {
 		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i + 1), Run: func(context.Context) error {
@@ -359,7 +316,7 @@ func TestQueueDrainWithoutJob(t *testing.T) {
 // what is still queued is dropped with its claim released, and drain says how many.
 func TestQueueShutdownAbandons(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	endJob := startQueue(t, q)
 	started := make(chan struct{})
 	var cancelled error
@@ -402,7 +359,7 @@ func TestQueueShutdownAbandons(t *testing.T) {
 func TestQueueDrainBudget(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+		q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		started := make(chan struct{})
 		var cancelledAt time.Time
@@ -442,7 +399,7 @@ func TestQueueDrainBudget(t *testing.T) {
 // member has queued; a member with nothing left is forgotten.
 func TestQueueRoundRobin(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{})) // not started: the test takes the actions
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler)) // not started: the test takes the actions
 	for i, m := range []snowflake.ID{1, 1, 1, 2, 3} {
 		q.Enqueue(t.Context(), Item{Key: m, Name: fmt.Sprintf("%d-%d", m, i), Run: func(context.Context) error { return nil }})
 	}
@@ -501,12 +458,12 @@ func TestNewValidates(t *testing.T) {
 					t.Error("New didn't panic")
 				}
 			}()
-			New(cfg, clock, slog.New(&logRecorder{}))
+			New(cfg, clock, slog.New(slog.DiscardHandler))
 		})
 	}
 
 	cfg := valid()
-	q := New(cfg, clock, slog.New(&logRecorder{}))
+	q := New(cfg, clock, slog.New(slog.DiscardHandler))
 	cfg.Caps["ban"] = 100 // the caller's map changing later leaves the queue's cap alone
 	q.mu.Lock()
 	got := q.cfg.Caps["ban"]
@@ -520,7 +477,7 @@ func TestNewValidates(t *testing.T) {
 // the drop count, reason and health alone, and doesn't hide a real drop's reason.
 func TestDropOfNothing(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	tc := clocktest.New(clock())
 	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
 	noop := func(context.Context) error { return nil }
@@ -539,7 +496,7 @@ func TestDropOfNothing(t *testing.T) {
 	if st := q.Stats(); st.Dropped != 1 || st.Reason != "low-priority share full" {
 		t.Errorf("stats %+v, want the real drop and its reason", st)
 	}
-	if n := logs.count(slog.LevelWarn); n != 1 {
+	if n := len(logs.At(slog.LevelWarn, "")); n != 1 {
 		t.Errorf("warnings = %d, want 1 for the real drop", n)
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // nonceWindow is how long the fake Discord remembers a nonce, as Discord does for a few minutes.
@@ -404,7 +405,7 @@ func typedNilErr() error {
 func TestSendTypedNil(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
 		Would: &h.would, Now: h.clock.Now, Log: slog.New(logs),
@@ -418,7 +419,7 @@ func TestSendTypedNil(t *testing.T) {
 	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "HTTP 0" || !r.nextAt.Equal(h.clock.Now().Add(chanWait(1))) {
 		t.Errorf("%d calls, row %+v, want one call and a wait of %v", h.dc.callCount(), r, chanWait(1))
 	}
-	if w := logs.warnings(); !slices.Equal(w, []string{"post waiting"}) {
+	if w := warnings(logs); !slices.Equal(w, []string{"post waiting"}) {
 		t.Errorf("warnings = %q, want one post waiting", w)
 	}
 }
@@ -606,8 +607,8 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 	if r, _ := h.row(young); r.sentAt == nil || len(h.dc.sent()) != 1 {
 		t.Errorf("young row %+v, %d sent", r, len(h.dc.sent()))
 	}
-	if !h.logs.has("WARN unsent post dropped") {
-		t.Errorf("drop not logged: %q", h.logs.warnings())
+	if len(h.logs.At(slog.LevelWarn, "unsent post dropped")) == 0 {
+		t.Errorf("drop not logged: %q", warnings(h.logs))
 	}
 	if hl := h.m.Health(h.ctx); healthtest.Problems(&hl) != "1 unsent post dropped: too old" {
 		t.Errorf("health = %+v", hl)
@@ -651,7 +652,7 @@ func TestSendRemovedRepository(t *testing.T) {
 	if h.dc.callCount() != 0 || h.count(`SELECT count(*) FROM extannounce_posts`) != 0 {
 		t.Errorf("%d calls, %d rows", h.dc.callCount(), h.count(`SELECT count(*) FROM extannounce_posts`))
 	}
-	if !h.logs.has("INFO repository removed") {
+	if len(h.logs.At(slog.LevelInfo, "repository removed")) == 0 {
 		t.Errorf("removal not logged")
 	}
 }

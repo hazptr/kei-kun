@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -112,7 +113,7 @@ func TestChain(t *testing.T) {
 						tt.errors[s.name], tt.panics[s.name])
 				}
 			}
-			if got := len(logs.find(slogWarn, "late claim ignored")); got != tt.lateClaims {
+			if got := len(logs.At(slog.LevelWarn, "late claim ignored")); got != tt.lateClaims {
 				t.Errorf("%d late claim warnings, want %d", got, tt.lateClaims)
 			}
 		})
@@ -244,7 +245,7 @@ func TestChainOwnsClaimed(t *testing.T) {
 	if !slices.Equal(seen, []string{"", ""}) {
 		t.Errorf("later step saw Claimed %q, want it reset to \"\"", seen)
 	}
-	if n := len(logs.find(slogWarn, "unknown verdict treated as pass")); n != 2 {
+	if n := len(logs.At(slog.LevelWarn, "unknown verdict treated as pass")); n != 2 {
 		t.Errorf("%d unknown verdict warnings, want 2", n)
 	}
 	if got := healthOf(t, h, "chain").Host.Handled; got != 2 {

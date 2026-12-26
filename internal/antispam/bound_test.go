@@ -12,6 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // checkDetector fails unless d's counters, ring and map agree: every held post has a slot,
@@ -350,7 +351,7 @@ func TestLateCopyAfterSettingsChange(t *testing.T) {
 // counted, warned about once a minute and makes health Degraded for a minute.
 func TestBoundHealth(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	tc := clocktest.New(clock())
 	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour})
 	d.order = newRing[postSlot](2)
@@ -369,7 +370,7 @@ func TestBoundHealth(t *testing.T) {
 	if healthtest.Figure(&h, "Messages forgotten early") != "3" || healthtest.Figure(&h, "Messages remembered") != "2" {
 		t.Errorf("figures = %+v", h.Groups)
 	}
-	if n := logs.count(slog.LevelWarn); n != 1 {
+	if n := len(logs.At(slog.LevelWarn, "")); n != 1 {
 		t.Errorf("warnings = %d, want 1", n)
 	}
 
@@ -380,7 +381,7 @@ func TestBoundHealth(t *testing.T) {
 		healthtest.Figure(&h, "Spammers forgotten early") != "4" {
 		t.Errorf("health %s %q %+v, want Degraded, claims forgotten", h.Worst(), healthtest.Problems(&h), h.Groups)
 	}
-	if n := logs.count(slog.LevelWarn); n != 3 { // the evictions held back, then the claims
+	if n := len(logs.At(slog.LevelWarn, "")); n != 3 { // the evictions held back, then the claims
 		t.Errorf("warnings = %d, want 3", n)
 	}
 	tc.Advance(time.Minute)

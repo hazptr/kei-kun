@@ -1,49 +1,33 @@
 package githubapi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
-
-// lockedBuffer is a log's text, written from several goroutines.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-// count is how many lines say msg.
-func (b *lockedBuffer) count(msg string) int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return strings.Count(b.buf.String(), `msg="`+msg+`"`)
-}
 
 // tokenFake is a GitHub that answers 401 while refusing, and what the client logs. probe, when set,
 // answers GET /rate_limit instead.
 type tokenFake struct {
 	*fake
 	refusing atomic.Bool
-	log      *lockedBuffer
+	log      *logtest.Buffer
 }
+
+// logged is how many lines say msg.
+func (tf *tokenFake) logged(msg string) int { return strings.Count(tf.log.String(), `msg="`+msg+`"`) }
 
 func newTokenFake(tb testing.TB, probe http.HandlerFunc) *tokenFake {
 	tb.Helper()
-	tf := &tokenFake{log: &lockedBuffer{}}
+	tf := &tokenFake{log: &logtest.Buffer{}}
 	tf.refusing.Store(true)
 	tf.fake = newFake(tb, func(_ *fake, w http.ResponseWriter, r *http.Request, _ string) {
 		switch {
@@ -101,7 +85,7 @@ func TestTokenState(t *testing.T) {
 	if err := errors.Join(f.issue(t), ask(t.Context(), f.c)); err != nil {
 		t.Errorf("after it: %v", err)
 	}
-	if r, a := f.log.count("token rejected"), f.log.count("token accepted"); r != 1 || a != 1 {
+	if r, a := f.logged("token rejected"), f.logged("token accepted"); r != 1 || a != 1 {
 		t.Errorf("logged rejected %d times, accepted %d times", r, a)
 	}
 }
@@ -215,7 +199,7 @@ func TestProbeOutcomes(t *testing.T) {
 			if !f.c.TokenOK(t.Context()) || f.sent("/rate_limit") != 2 {
 				t.Errorf("the next probe: %d sent", f.sent("/rate_limit"))
 			}
-			if got := f.log.count("token probe failed"); got != tt.warnings {
+			if got := f.logged("token probe failed"); got != tt.warnings {
 				t.Errorf("%d warnings, want %d", got, tt.warnings)
 			}
 		})

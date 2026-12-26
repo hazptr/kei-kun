@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
@@ -192,42 +193,14 @@ func TestSyncPayload(t *testing.T) {
 	}
 }
 
-// logs records each record's level and message.
-type logs struct {
-	mu  sync.Mutex
-	all []string
-}
-
-func (l *logs) Enabled(context.Context, slog.Level) bool { return true }
-func (l *logs) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	l.all = append(l.all, r.Level.String()+" "+r.Message)
-	l.mu.Unlock()
-	return nil
-}
-func (l *logs) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logs) WithGroup(string) slog.Handler      { return l }
-
-func (l *logs) count(entry string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for _, e := range l.all {
-		if e == entry {
-			n++
-		}
-	}
-	return n
-}
-
-const accessWarning = "WARN not in the server or the bot lacks the applications.commands scope"
+const accessWarning = "not in the server or the bot lacks the applications.commands scope"
 
 // env is a module on a fake REST client whose SetGuildCommands fails while fail returns an
 // error, with its waits recorded instead of slept.
 type env struct {
 	m     *Module
 	r     *discordtest.Rest
-	logs  *logs
+	logs  *logtest.Log
 	mu    sync.Mutex
 	fail  []error // the next calls' errors, in order; nil or empty: success
 	waits []time.Duration
@@ -235,7 +208,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{r: &discordtest.Rest{}, logs: &logs{}}
+	e := &env{r: &discordtest.Rest{}, logs: &logtest.Log{}}
 	for _, err := range []error{errAccess, errOther} {
 		e.r.FailWhere(discordtest.MethodSetGuildCommands, err, func(discordtest.Call) bool { return e.pop(err) })
 	}
@@ -411,7 +384,7 @@ func TestSyncAtStart(t *testing.T) {
 			t.Fatalf("refused Sync = %v, want nil", err)
 		}
 	}
-	if n := e.logs.count(accessWarning); n != 1 {
+	if n := len(e.logs.At(slog.LevelWarn, accessWarning)); n != 1 {
 		t.Errorf("access warnings = %d, want 1", n)
 	}
 	if st := e.m.State(); st != (State{NotInServer: true}) {
@@ -446,8 +419,8 @@ func TestJoinRetries(t *testing.T) {
 		if e.syncs() != 2 || !slices.Equal(e.waits, []time.Duration{20 * time.Second}) {
 			t.Errorf("syncs, waits = %d, %v", e.syncs(), e.waits)
 		}
-		if e.logs.count("WARN register commands failed") != 1 || e.logs.count("INFO commands registered") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if len(e.logs.At(slog.LevelWarn, "register commands failed")) != 1 || len(e.logs.At(slog.LevelInfo, "commands registered")) != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		wantHealth(t, e.health(t), "ok")
 	})
@@ -473,8 +446,8 @@ func TestJoinFailsThenReady(t *testing.T) {
 		if e.syncs() != 4 || !slices.Equal(e.waits, []time.Duration{20 * time.Second, 40 * time.Second}) {
 			t.Errorf("syncs, waits = %d, %v; want 4, [20s 40s]", e.syncs(), e.waits)
 		}
-		if e.logs.count("WARN register commands failed") != 2 || e.logs.count("ERROR register commands failed") != 1 {
-			t.Errorf("logs = %q", e.logs.all)
+		if len(e.logs.At(slog.LevelWarn, "register commands failed")) != 2 || len(e.logs.At(slog.LevelError, "register commands failed")) != 1 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		wantHealth(t, e.health(t), detailOther)
 		for want := 5; want <= 6; want++ { // registered or not, each READY registers them
@@ -507,8 +480,8 @@ func TestKickThenReinvite(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if e.logs.count("WARN removed from the server") != 1 || e.syncs() != 1 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		if len(e.logs.At(slog.LevelWarn, "removed from the server")) != 1 || e.syncs() != 1 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
 		}
 		if st := e.m.State(); st != (State{NotInServer: true}) {
 			t.Errorf("State = %+v", st)
@@ -518,8 +491,8 @@ func TestKickThenReinvite(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if e.syncs() != 2 || e.logs.count("INFO commands registered") != 1 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		if e.syncs() != 2 || len(e.logs.At(slog.LevelInfo, "commands registered")) != 1 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
 		}
 		wantHealth(t, e.health(t), "ok")
 	})
@@ -561,8 +534,8 @@ func TestJobStopsInWait(t *testing.T) {
 		if d := time.Since(start); d != 0 {
 			t.Errorf("job ended after %v, want at once", d)
 		}
-		if e.syncs() != 1 || e.logs.count("ERROR register commands failed") != 0 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		if e.syncs() != 1 || len(e.logs.At(slog.LevelError, "register commands failed")) != 0 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
 		}
 		wantHealth(t, e.health(t), detailOther)
 	})

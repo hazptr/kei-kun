@@ -8,7 +8,6 @@
 package restlimit
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +23,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/rest"
+
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // token is the bot token the client sends; it must never reach the log.
@@ -80,26 +81,8 @@ func with(shape http.Header, kv ...string) http.Header {
 	return h
 }
 
-// logs collects the limiter's JSON log lines.
-type logs struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (l *logs) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.Write(p)
-}
-
-func (l *logs) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.String()
-}
-
-// records are the lines with message msg.
-func (l *logs) records(tb testing.TB, msg string) []map[string]any {
+// logged are the lines with message msg.
+func logged(tb testing.TB, l *logtest.Buffer, msg string) []map[string]any {
 	tb.Helper()
 	var out []map[string]any
 	for line := range strings.Lines(l.String()) {
@@ -177,7 +160,7 @@ type env struct {
 	l      *Limiter
 	client rest.Client
 	srv    *server
-	logs   *logs
+	logs   *logtest.Buffer
 }
 
 // newInner is disgo's limiter, or wrap(disgo's), built outside the bubble.
@@ -194,7 +177,7 @@ func newInner(wrap func(rest.RateLimiter) rest.RateLimiter) rest.RateLimiter {
 func newEnv(tb testing.TB, inner rest.RateLimiter) *env {
 	tb.Helper()
 	discard := slog.New(slog.DiscardHandler)
-	lg := &logs{}
+	lg := &logtest.Buffer{}
 	l := New(inner, time.Now, slog.New(slog.NewJSONHandler(lg, nil)))
 	srv := &server{script: map[string][]http.Header{}, always: map[string]http.Header{}, hits: map[string][]time.Time{}}
 	client := rest.NewClient(token, rest.WithURL("http://discord.test"), rest.WithHTTPClient(&http.Client{Transport: srv}),
@@ -272,7 +255,7 @@ func TestGlobal429(t *testing.T) {
 				if gap := hits[1].Sub(hits[0]); gap != time.Second {
 					t.Errorf("retry after %v, want 1s", gap)
 				}
-				recs := e.logs.records(t, "global rate limit")
+				recs := logged(t, e.logs, "global rate limit")
 				if len(recs) != 1 {
 					t.Fatalf("%d warnings, want 1:\n%s", len(recs), e.logs)
 				}
@@ -566,7 +549,7 @@ func TestRouteWithoutBucket(t *testing.T) {
 		if u := e.l.Until(); !u.IsZero() {
 			t.Errorf("reset %v recorded", u)
 		}
-		recs := e.logs.records(t, "route rate limit without bucket")
+		recs := logged(t, e.logs, "route rate limit without bucket")
 		// The first 429 warns; the other 9 of that call and 10 of the next are counted; the third
 		// call's first 429, 61 s on, warns with them.
 		wantCounts := []float64{1, 20}
@@ -578,7 +561,7 @@ func TestRouteWithoutBucket(t *testing.T) {
 				t.Errorf("warning %d: %v, want count %v", i, r, wantCounts[i])
 			}
 		}
-		if n := len(e.logs.records(t, "global rate limit")); n != 0 {
+		if n := len(logged(t, e.logs, "global rate limit")); n != 0 {
 			t.Errorf("%d global warnings", n)
 		}
 	})
@@ -595,12 +578,12 @@ func TestWarnOncePerReset(t *testing.T) {
 		e.srv.refuse("/b", with(cloudflare(), "Retry-After", "3"))
 		e.held(t, "/a", 500*time.Millisecond)
 		unlock429(e.l, "/b", with(cloudflare(), "Retry-After", "3"))
-		if n := len(e.logs.records(t, "global rate limit")); n != 1 {
+		if n := len(logged(t, e.logs, "global rate limit")); n != 1 {
 			t.Errorf("%d warnings while pending, want 1", n)
 		}
 		time.Sleep(3 * time.Second)
 		e.held(t, "/b", 500*time.Millisecond)
-		recs := e.logs.records(t, "global rate limit")
+		recs := logged(t, e.logs, "global rate limit")
 		if len(recs) != 2 {
 			t.Fatalf("%d warnings, want 2:\n%s", len(recs), e.logs)
 		}
@@ -688,7 +671,7 @@ func TestRetriesAfterOddWait(t *testing.T) {
 // headers doesn't stay for good: each has its own.
 func TestInteractionBucketsDropped(t *testing.T) {
 	t.Parallel()
-	lg := &logs{}
+	lg := &logtest.Buffer{}
 	inner := rest.NewRateLimiter(rest.WithCleanupInterval(time.Millisecond),
 		rest.WithRateLimiterLogger(slog.New(slog.NewJSONHandler(lg, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 	l := New(inner, time.Now, slog.New(slog.DiscardHandler))
@@ -699,7 +682,7 @@ func TestInteractionBucketsDropped(t *testing.T) {
 	if err := l.Unlock(ep, &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}}); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); len(lg.records(t, "cleaned up rate limit buckets")) == 0; {
+	for deadline := time.Now().Add(10 * time.Second); len(logged(t, lg, "cleaned up rate limit buckets")) == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("bucket kept")
 		}

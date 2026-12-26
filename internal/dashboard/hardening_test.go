@@ -96,8 +96,8 @@ func TestPanicsAbort(t *testing.T) {
 	if err == nil || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("half: read %q, %v; want a truncated body", body, err)
 	}
-	recs := logs.find("request panicked")
-	if len(recs) != 1 || !strings.Contains(recs[0].attrs["panic"], "partial write") {
+	recs := logs.Find("request panicked")
+	if len(recs) != 1 || !strings.Contains(recs[0].Attrs["panic"], "partial write") {
 		t.Errorf("logged %+v, want the one real panic", recs)
 	}
 }
@@ -146,7 +146,7 @@ func TestContextErrors(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("cancelled: wrote %q", rec.Body)
 	}
-	if recs := logs.find("api request cancelled"); len(recs) != 1 || recs[0].level != slog.LevelDebug {
+	if recs := logs.Find("api request cancelled"); len(recs) != 1 || recs[0].Level != slog.LevelDebug {
 		t.Errorf("cancelled: logged %+v", recs)
 	}
 
@@ -157,10 +157,10 @@ func TestContextErrors(t *testing.T) {
 		env.Error.Code != "timeout" || env.Error.Message != "Timed out." || env.Error.RequestID == "" {
 		t.Errorf("deadline: %d %s (%v)", rec.Code, rec.Body, err)
 	}
-	if recs := logs.find("api request timed out"); len(recs) != 1 || recs[0].level != slog.LevelWarn {
+	if recs := logs.Find("api request timed out"); len(recs) != 1 || recs[0].Level != slog.LevelWarn {
 		t.Errorf("deadline: logged %+v", recs)
 	}
-	if recs := logs.find("api request failed"); len(recs) != 0 {
+	if recs := logs.Find("api request failed"); len(recs) != 0 {
 		t.Errorf("logged as failures: %+v", recs)
 	}
 }
@@ -174,7 +174,7 @@ func TestNothingWrittenLogged200(t *testing.T) {
 	if rec := do(t, d, "POST", "/api/m/s/nothing", strings.NewReader("{}")); rec.Code != http.StatusOK {
 		t.Errorf("status %d", rec.Code)
 	}
-	if recs := logs.find("request"); len(recs) != 1 || recs[0].attrs["status"] != "200" {
+	if recs := logs.Find("request"); len(recs) != 1 || recs[0].Attrs["status"] != "200" {
 		t.Errorf("logged %+v", recs)
 	}
 }
@@ -333,10 +333,10 @@ func TestTooBroad(t *testing.T) {
 		env.Error.Code != "too_broad" || env.Error.Message != "Too broad. Narrow the search." {
 		t.Errorf("%d %s (%v)", rec.Code, rec.Body, err)
 	}
-	if recs := logs.find("api request too broad"); len(recs) != 1 || recs[0].level != slog.LevelInfo {
+	if recs := logs.Find("api request too broad"); len(recs) != 1 || recs[0].Level != slog.LevelInfo {
 		t.Errorf("logged %+v", recs)
 	}
-	if recs := logs.find("api request failed"); len(recs) != 0 {
+	if recs := logs.Find("api request failed"); len(recs) != 0 {
 		t.Errorf("logged as a failure: %+v", recs)
 	}
 }
@@ -406,8 +406,8 @@ func TestRawErrors(t *testing.T) {
 				}
 			}
 			for _, msg := range []string{"api request cancelled", "api response failed", "api request timed out", "api request failed on Discord", "api request failed"} {
-				recs := logs.find(msg)
-				if msg != tt.log && len(recs) != 0 || msg == tt.log && (len(recs) != 1 || recs[0].level != tt.level) {
+				recs := logs.Find(msg)
+				if msg != tt.log && len(recs) != 0 || msg == tt.log && (len(recs) != 1 || recs[0].Level != tt.level) {
 					t.Errorf("%s: logged %+v", msg, recs)
 				}
 			}

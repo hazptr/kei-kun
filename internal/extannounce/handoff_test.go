@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -198,14 +199,14 @@ func TestHandoffExpired(t *testing.T) {
 	if got := h.posted(); len(got) != 1 || !strings.Contains(got[0], "1.6.7") {
 		t.Errorf("posted %q", got)
 	}
-	if w := h.logs.warnings(); !slices.Equal(w, []string{"changes expired before they were announced"}) {
+	if w := warnings(h.logs); !slices.Equal(w, []string{"changes expired before they were announced"}) {
 		t.Errorf("warnings %q", w)
 	}
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "Some changes were too old to announce" {
 		t.Errorf("health = %+v", hl)
 	}
 	h.poll(runEvery)
-	if n := len(h.logs.warnings()); n != 1 {
+	if n := len(warnings(h.logs)); n != 1 {
 		t.Errorf("warned %d times", n)
 	}
 	h.clock.Advance(droppedFor)
@@ -239,7 +240,7 @@ func TestHandoffExpiredEmpty(t *testing.T) {
 	}
 	h.restart()
 	h.poll(runEvery)
-	if w := h.logs.warnings(); !slices.Equal(w, []string{"changes expired before they were announced"}) {
+	if w := warnings(h.logs); !slices.Equal(w, []string{"changes expired before they were announced"}) {
 		t.Errorf("warnings %q", w)
 	}
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
@@ -283,7 +284,7 @@ func TestRemovedHeldUntilPoll(t *testing.T) {
 	if h.outbox() != 0 || len(h.dc.sent()) != 0 || h.changes() != 0 {
 		t.Errorf("after the poll: %d rows, %d sent, %d changes", h.outbox(), len(h.dc.sent()), h.changes())
 	}
-	if !h.logs.has("INFO repository removed") {
+	if len(h.logs.At(slog.LevelInfo, "repository removed")) == 0 {
 		t.Errorf("removal not logged")
 	}
 }
@@ -335,7 +336,7 @@ func TestReaddedAfterPoll(t *testing.T) {
 	if h.outbox() != 0 || len(h.dc.sent()) != 0 {
 		t.Errorf("after the seed: %d rows, %d sent", h.outbox(), len(h.dc.sent()))
 	}
-	if !h.logs.has("INFO repository re-added") {
+	if len(h.logs.At(slog.LevelInfo, "repository re-added")) == 0 {
 		t.Errorf("re-add not logged")
 	}
 	// The new feed's own changes post.

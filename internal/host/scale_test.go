@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -65,7 +66,7 @@ func (f *feed) create(tb testing.TB, id, ch, author snowflake.ID) *events.GuildM
 // step keyed by author, each sleeping its simulated duration per event.
 type scaleHost struct {
 	h    *host.Host
-	logs *logs
+	logs *logtest.Log
 
 	mu      sync.Mutex
 	handled map[snowflake.ID]int64 // events modlog handled, per channel
@@ -73,8 +74,8 @@ type scaleHost struct {
 
 func newScaleHost(t *testing.T, modlog, step time.Duration) *scaleHost {
 	t.Helper()
-	l := &logs{}
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: allIntents}, slog.New(logHandler{l: l}))
+	l := &logtest.Log{}
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: allIntents}, slog.New(l))
 	sh := &scaleHost{h: h, logs: l, handled: make(map[snowflake.ID]int64)}
 	work := func(ctx context.Context, ch snowflake.ID) error {
 		select {
@@ -176,7 +177,7 @@ func TestScaleRaid(t *testing.T) {
 		mod, chain := sh.row(t, "modlog"), sh.row(t, "chain")
 		sh.stop(t)
 		chain.Handled = sh.row(t, "chain").Handled
-		warns := sh.logs.find(slogWarn, "queue full, events dropped")
+		warns := sh.logs.At(slog.LevelWarn, "queue full, events dropped")
 		t.Logf("raid: heap growth peak %.1f MiB; modlog %+v; chain %+v; %d warnings", float64(peak)/mib, mod, chain, len(warns))
 		if peak > 30*mib {
 			t.Errorf("heap grew %.1f MiB, want at most 30", float64(peak)/mib)

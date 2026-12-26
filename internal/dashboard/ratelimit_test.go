@@ -74,10 +74,10 @@ func TestUserRateLimit(t *testing.T) {
 		t.Errorf("file Retry-After %q, want 45", got)
 	}
 	expect(t, "file GET after HEADs", h.do(req{method: "GET", path: "/api/m/lim/file", ck: ann}), http.StatusTooManyRequests, webapi.CodeRateLimited)
-	records := h.logs.find("api request rate limited")
+	records := h.logs.Find("api request rate limited")
 	logged := make([]string, 0, len(records))
 	for _, r := range records {
-		logged = append(logged, r.attrs["user_id"]+" "+r.attrs["bucket"]+" "+r.attrs["route"])
+		logged = append(logged, r.Attrs["user_id"]+" "+r.Attrs["bucket"]+" "+r.Attrs["route"])
 	}
 	wantLogged := "40 read /api/m/lim/read\n40 change /api/m/lim/change\n40 file /api/m/lim/file"
 	if got := strings.Join(logged, "\n"); got != wantLogged {

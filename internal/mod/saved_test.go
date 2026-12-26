@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 const (
@@ -648,7 +649,7 @@ func TestSavedNotWritable(t *testing.T) {
 	for name, status := range map[string]int{"missing access": http.StatusForbidden, "server error": http.StatusBadGateway} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			logs := newLogRecorder()
+			logs := &logtest.Log{}
 			e := newSavedEnv(t, envOpts{log: logs})
 			e.rest.FailWhere(discordtest.MethodCreateMessage, &rest.Error{Response: &http.Response{StatusCode: status}},
 				func(c discordtest.Call) bool { return c.ChannelID == chatID })
@@ -667,7 +668,7 @@ func TestSavedNotWritable(t *testing.T) {
 			if st := e.queue(t); st.Failed != 0 {
 				t.Errorf("%d failed: the timeouts went through", st.Failed)
 			}
-			if len(logs.levels("saved command not answered")) == 0 {
+			if len(logs.Find("saved command not answered")) == 0 {
 				t.Error("no line about the answers")
 			}
 		})

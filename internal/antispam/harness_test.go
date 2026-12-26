@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -117,7 +118,7 @@ type harness struct {
 	staff  []snowflake.ID
 	client *bot.Client
 	db     dbtx
-	logs   *logRecorder
+	logs   *logtest.Log
 	clock  *clocktest.Clock
 	would  *shadowlogtest.Log
 }
@@ -152,7 +153,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: guildID, Permissions: discord.PermissionAdministrator})
 	c.Caches.AddRole(discord.Role{ID: exemptRole, GuildID: guildID})
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: guildID, Permissions: discord.PermissionSendMessages})
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	tc := clocktest.New(clock())
 	posts := logpost.New(r, tc.Now, log)
@@ -364,63 +365,6 @@ func embedString(e discord.Embed) string {
 func strPtr(s string) *string { return &s }
 
 func int64Ptr(n int64) *int64 { return &n }
-
-// logRecorder is a slog handler that keeps the level and message of every record.
-type logRecorder struct {
-	mu      sync.Mutex
-	records []slog.Record
-}
-
-func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.records = append(l.records, r)
-	return nil
-}
-
-func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
-
-// count counts the records at level.
-func (l *logRecorder) count(level slog.Level) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Level == level {
-			n++
-		}
-	}
-	return n
-}
-
-// find counts the records logged with msg.
-func (l *logRecorder) find(msg string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Message == msg {
-			n++
-		}
-	}
-	return n
-}
-
-// errors counts the error-level records.
-func (l *logRecorder) errors() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Level >= slog.LevelError {
-			n++
-		}
-	}
-	return n
-}
 
 // gatedRest is the module's REST in tests: discordtest.Rest, except that a method with a gate
 // waits for the gate to open (or the call's context to end, failing with its error) before

@@ -1,7 +1,6 @@
 package welcome
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/tagtext"
@@ -119,24 +119,6 @@ func (s *settable) Current() Settings { return *s.p.Load() }
 
 func (s *settable) set(v Settings) { s.p.Store(&v) }
 
-// logBuf is a log handler's output, safe for concurrent writes.
-type logBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuf) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuf) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 // listener is the module on a host without its queue's worker, which the test runs.
 type listener struct{ m *Module }
 
@@ -153,13 +135,13 @@ type env struct {
 	set    *settable
 	tags   *fakeTags
 	clk    *clocktest.Clock
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 }
 
 func newEnv(t *testing.T, shadow bool) *env {
 	t.Helper()
-	e := &env{t: t, rest: &discordtest.Rest{}, set: &settable{}, tags: &fakeTags{}, clk: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)), logs: &logBuf{}}
+	e := &env{t: t, rest: &discordtest.Rest{}, set: &settable{}, tags: &fakeTags{}, clk: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)), logs: &logtest.Buffer{}}
 	e.set.set(Settings{Channel: hall, Tag: plainTag})
 	e.tags.change(tagtext.StateReady, plainTag, embedTag, noPing, blankTag)
 	e.client = discordtest.Client(e.rest)

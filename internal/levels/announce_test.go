@@ -373,7 +373,7 @@ func TestAnnounceModuleShadow(t *testing.T) {
 		if a, d, w := e.counts(); a != 0 || d != 0 || w != 1 {
 			t.Errorf("counts %d, %d, %d; want 0, 0, 1 would", a, d, w)
 		}
-		if n := e.logs.count(slog.LevelInfo, "would announce"); n != 1 {
+		if n := len(e.logs.At(slog.LevelInfo, "would announce")); n != 1 {
 			t.Errorf("%d would announce logs, want 1", n)
 		}
 		if got := e.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindLevelUp || got[0].Channel != chanA ||
@@ -478,7 +478,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 		if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Announcement channel deleted. Choose another" {
 			t.Errorf("health %+v after Unknown Channel, want Degraded, Announcement channel missing", h)
 		}
-		if n := e.logs.count(slog.LevelWarn, "announcement channel unknown"); n != 1 {
+		if n := len(e.logs.At(slog.LevelWarn, "announcement channel unknown")); n != 1 {
 			t.Errorf("%d warnings, want 1", n)
 		}
 		e.say(t, member3, chanA)
@@ -510,7 +510,7 @@ func TestAnnouncePermissionsPause(t *testing.T) {
 		if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != want {
 			t.Errorf("health %+v, want Degraded, %s", h, want)
 		}
-		if n := e.logs.count(slog.LevelWarn, "announcements paused: missing permissions"); n != 1 {
+		if n := len(e.logs.At(slog.LevelWarn, "announcements paused: missing permissions")); n != 1 {
 			t.Errorf("%d warnings, want 1", n)
 		}
 		refuse.Store(false)

@@ -20,86 +20,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 const allIntents = gateway.IntentGuilds | gateway.IntentGuildMessages | gateway.IntentGuildMembers |
 	gateway.IntentGuildModeration | gateway.IntentMessageContent
-
-// record is one captured log record with its attributes flattened (logger attributes too).
-type record struct {
-	level slog.Level
-	msg   string
-	attrs map[string]string
-}
-
-// logs captures every record of a logger and its derived loggers.
-type logs struct {
-	mu      sync.Mutex
-	all     []record
-	waiters map[string]chan struct{}
-}
-
-// logged returns a channel closed once a record with message msg has been logged.
-func (l *logs) logged(msg string) <-chan struct{} {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	ch := make(chan struct{})
-	for _, r := range l.all {
-		if r.msg == msg {
-			close(ch)
-			return ch
-		}
-	}
-	if l.waiters == nil {
-		l.waiters = map[string]chan struct{}{}
-	}
-	l.waiters[msg] = ch
-	return ch
-}
-
-func (l *logs) find(level slog.Level, msg string) []record {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []record
-	for _, r := range l.all {
-		if r.level == level && r.msg == msg {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-type logHandler struct {
-	l     *logs
-	attrs []slog.Attr
-}
-
-func (h logHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-func (h logHandler) Handle(_ context.Context, r slog.Record) error {
-	rec := record{level: r.Level, msg: r.Message, attrs: map[string]string{}}
-	for _, a := range h.attrs {
-		rec.attrs[a.Key] = a.Value.String()
-	}
-	r.Attrs(func(a slog.Attr) bool {
-		rec.attrs[a.Key] = a.Value.String()
-		return true
-	})
-	h.l.mu.Lock()
-	defer h.l.mu.Unlock()
-	h.l.all = append(h.l.all, rec)
-	if ch, ok := h.l.waiters[rec.msg]; ok {
-		close(ch)
-		delete(h.l.waiters, rec.msg)
-	}
-	return nil
-}
-
-func (h logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return logHandler{l: h.l, attrs: append(append([]slog.Attr{}, h.attrs...), attrs...)}
-}
-
-func (h logHandler) WithGroup(string) slog.Handler { return h }
 
 func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC))
@@ -136,7 +61,7 @@ func recordTimeouts(h *host.Host, clk *clocktest.Clock) *timeouts {
 
 // newHost returns a host for the test guild with every intent (unless cfg names some), English
 // replies (unless cfg has Locales), its captured logs and fake clock, shut down at the end of the test.
-func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clocktest.Clock) {
+func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logtest.Log, *clocktest.Clock) {
 	tb.Helper()
 	cfg.GuildID = discordtest.GuildID
 	if cfg.Intents == 0 {
@@ -151,8 +76,8 @@ func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clocktest.Cloc
 	if cfg.Members == nil {
 		cfg.Members = newMemberCache()
 	}
-	l := &logs{}
-	h := host.New(cfg, slog.New(logHandler{l: l}))
+	l := &logtest.Log{}
+	h := host.New(cfg, slog.New(l))
 	c := newClock()
 	host.SetClock(h, c.Now)
 	tb.Cleanup(func() {
@@ -451,12 +376,6 @@ func mustRegister(tb testing.TB, h *host.Host, mods ...core.Module) {
 		tb.Fatalf("Register: %v", err)
 	}
 }
-
-const (
-	slogWarn  = slog.LevelWarn
-	slogError = slog.LevelError
-	slogInfo  = slog.LevelInfo
-)
 
 func snowflakeID(n int) snowflake.ID { return snowflake.ID(n) }
 

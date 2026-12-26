@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,46 +14,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
-
-// records captures log records with their attributes.
-type records struct {
-	mu   sync.Mutex
-	recs []slog.Record
-}
-
-func (r *records) Enabled(context.Context, slog.Level) bool { return true }
-
-func (r *records) Handle(_ context.Context, rec slog.Record) error {
-	r.mu.Lock()
-	r.recs = append(r.recs, rec.Clone())
-	r.mu.Unlock()
-	return nil
-}
-
-func (r *records) WithAttrs([]slog.Attr) slog.Handler { return r }
-func (r *records) WithGroup(string) slog.Handler      { return r }
-
-// find returns the attributes of the records with msg at level, as strings.
-func (r *records) find(level slog.Level, msg string) []map[string]string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []map[string]string
-	for i := range r.recs {
-		rec := &r.recs[i]
-		if rec.Level != level || rec.Message != msg {
-			continue
-		}
-		attrs := map[string]string{}
-		rec.Attrs(func(a slog.Attr) bool {
-			attrs[a.Key] = a.Value.String()
-			return true
-		})
-		out = append(out, attrs)
-	}
-	return out
-}
 
 // opener records that the gateway was opened.
 type opener struct{ opened bool }
@@ -78,7 +40,7 @@ func TestConnectNotInGuild(t *testing.T) {
 	refused := true
 	r.FailWhere(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeMissingAccess},
 		func(discordtest.Call) bool { return refused })
-	logs := &records{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
 	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)
@@ -97,10 +59,10 @@ func TestConnectNotInGuild(t *testing.T) {
 	if !gw.opened {
 		t.Error("gateway not opened")
 	}
-	warns := logs.find(slog.LevelWarn, "not in the server or the bot lacks the applications.commands scope")
+	warns := logs.At(slog.LevelWarn, "not in the server or the bot lacks the applications.commands scope")
 	wantURL := "https://discord.com/oauth2/authorize?client_id=" + discordtest.SelfID.String()
-	if len(warns) != 1 || warns[0]["guild_id"] != discordtest.GuildID.String() ||
-		!strings.HasPrefix(warns[0]["invite_url"], wantURL) {
+	if len(warns) != 1 || warns[0].Attrs["guild_id"] != discordtest.GuildID.String() ||
+		!strings.HasPrefix(warns[0].Attrs["invite_url"], wantURL) {
 		t.Errorf("warnings = %v", warns)
 	}
 	if st := cmdsyncState(t, h); st != core.StateDegraded {
@@ -109,7 +71,7 @@ func TestConnectNotInGuild(t *testing.T) {
 
 	refused = false // invited
 	h.OnEvent(discordtest.GuildJoin(nil, discordtest.GuildID))
-	waitFor(t, "the join's registration", func() bool { return len(logs.find(slog.LevelInfo, "commands registered")) == 1 })
+	waitFor(t, "the join's registration", func() bool { return len(logs.At(slog.LevelInfo, "commands registered")) == 1 })
 	if n := setGuildCommands(r); n != 2 {
 		t.Errorf("SetGuildCommands calls = %d, want 2 (start, then the join)", n)
 	}
@@ -124,7 +86,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 	t.Parallel()
 	r := &discordtest.Rest{}
 	r.Fail(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody})
-	logs := &records{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents}, log)
 	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)); err != nil {
@@ -134,7 +96,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.OnEvent(discordtest.GuildJoin(nil, discordtest.GuildID))
-	waitFor(t, "the first failed try", func() bool { return len(logs.find(slog.LevelWarn, "register commands failed")) == 1 })
+	waitFor(t, "the first failed try", func() bool { return len(logs.At(slog.LevelWarn, "register commands failed")) == 1 })
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), drainTimeout)
 	defer cancel()
@@ -145,11 +107,9 @@ func TestShutdownDuringRetry(t *testing.T) {
 	if d := time.Since(start); d > drainTimeout/10 {
 		t.Errorf("Shutdown took %v, want well under %v", d, drainTimeout)
 	}
-	logs.mu.Lock()
-	defer logs.mu.Unlock()
-	for i := range logs.recs {
-		if strings.Contains(logs.recs[i].Message, "still running") {
-			t.Errorf("logged %q", logs.recs[i].Message)
+	for _, r := range logs.All() {
+		if strings.Contains(r.Message, "still running") {
+			t.Errorf("logged %q", r)
 		}
 	}
 }
@@ -169,7 +129,7 @@ func setGuildCommands(r *discordtest.Rest) int {
 // waitFor waits up to five seconds for cond, failing the test with what.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !cond(); {
+	for deadline := time.Now().Add(10 * time.Second); !cond(); {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}

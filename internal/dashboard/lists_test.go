@@ -17,13 +17,14 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // listDashboard is a dashboard on pool whose gate lets everyone through as v, with deps changed
 // by over.
-func listDashboard(t *testing.T, pool *pgxpool.Pool, v webapi.Viewer, over func(*dashboard.Deps)) (*dashboard.Dashboard, *logs) {
+func listDashboard(t *testing.T, pool *pgxpool.Pool, v webapi.Viewer, over func(*dashboard.Deps)) (*dashboard.Dashboard, *logtest.Log) {
 	t.Helper()
 	cfg, err := dashboard.ParseConfig(dashboard.Vars{
 		BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret,
@@ -31,12 +32,12 @@ func listDashboard(t *testing.T, pool *pgxpool.Pool, v webapi.Viewer, over func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &logs{}
+	l := &logtest.Log{}
 	var dbtx db.DBTX = noDB{}
 	if pool != nil {
 		dbtx = pool
 	}
-	deps := testDeps(t, slog.New(logHandler{l: l}), dbtx, &fakeAccess{})
+	deps := testDeps(t, slog.New(l), dbtx, &fakeAccess{})
 	if over != nil {
 		over(&deps)
 	}
@@ -277,7 +278,7 @@ func TestAuditListTooBroad(t *testing.T) {
 		env.Error.Code != "too_broad" {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
-	if recs := logs.find("api request too broad"); len(recs) != 1 {
+	if recs := logs.Find("api request too broad"); len(recs) != 1 {
 		t.Errorf("logged %+v", recs)
 	}
 }

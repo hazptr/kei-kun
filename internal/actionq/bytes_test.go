@@ -19,47 +19,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // The byte bound (ADR 0014 G9c), on synthetic sizes and a shrunk bound.
 
 func noop(context.Context) error { return nil }
-
-// attrs is a record's attributes as text.
-func attrs(r slog.Record) map[string]string {
-	out := map[string]string{}
-	r.Attrs(func(a slog.Attr) bool {
-		out[a.Key] = a.Value.String()
-		return true
-	})
-	return out
-}
-
-// warnings is the attributes of each "actions dropped" warning, in order.
-func (l *logRecorder) warnings() []map[string]string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]string
-	for i := range l.records {
-		if l.records[i].Message == "actions dropped" {
-			out = append(out, attrs(l.records[i]))
-		}
-	}
-	return out
-}
-
-// releasedTwice counts the released-twice errors.
-func (l *logRecorder) releasedTwice() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Message == "action queue bytes released twice" {
-			n++
-		}
-	}
-	return n
-}
 
 // queueBytes is the queue's byte counter.
 func queueBytes(q *Queue) int64 {
@@ -84,7 +49,7 @@ func drops(q *Queue) dropState {
 // at the bound the incoming action is dropped, never a queued one, with queue bytes full.
 func TestQueueBytesBound(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	tc := clocktest.New(clock())
 	q := newActionQueue(tc.Now, 1000, slog.New(logs)) // not started: nothing leaves the queue
 	kept := func() int { t.Error("queued action dropped"); return 1 }
@@ -127,18 +92,18 @@ func TestQueueBytesBound(t *testing.T) {
 	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
 		t.Errorf("health = %v %q %+v, want Degraded, %+v", state, text, qh, want)
 	}
-	w := logs.warnings()
-	if len(w) != 1 || w[0]["dropped"] != "1" || w[0]["protected"] != "0" || w[0]["reason"] != "low-priority share full" ||
-		w[0]["protected_reason"] != "" {
+	w := logs.Find("actions dropped")
+	if len(w) != 1 || w[0].Attrs["dropped"] != "1" || w[0].Attrs["protected"] != "0" || w[0].Attrs["reason"] != "low-priority share full" ||
+		w[0].Attrs["protected_reason"] != "" {
 		t.Errorf("warnings = %v, want the first drop's, low", w)
 	}
 	tc.Advance(dropWarnEvery)
 	healthtest.Queue(t, q)
-	if w = logs.warnings(); len(w) != 2 || w[1]["dropped"] != "3" || w[1]["protected"] != "2" ||
-		w[1]["reason"] != "queue bytes full" || w[1]["protected_reason"] != "queue bytes full" {
+	if w = logs.Find("actions dropped"); len(w) != 2 || w[1].Attrs["dropped"] != "3" || w[1].Attrs["protected"] != "2" ||
+		w[1].Attrs["reason"] != "queue bytes full" || w[1].Attrs["protected_reason"] != "queue bytes full" {
 		t.Errorf("warnings = %v, want the held-back drops with 2 protected", w)
 	}
-	if n := logs.releasedTwice(); n != 0 {
+	if n := len(logs.Find("action queue bytes released twice")); n != 0 {
 		t.Errorf("released twice logged %d times", n)
 	}
 }
@@ -147,7 +112,7 @@ func TestQueueBytesBound(t *testing.T) {
 // reason; protected actions use every slot, then meet queue full.
 func TestQueueLowShareSlots(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, actionQueueBytes, slog.New(slog.DiscardHandler))
 	for i := range actionQueueSize / 2 {
 		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i), Size: 1, Run: noop})
 	}
@@ -175,7 +140,7 @@ func TestQueueLowShareSlots(t *testing.T) {
 // low share's.
 func TestQueueProtectedThenLow(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	tc := clocktest.New(clock())
 	q := newActionQueue(tc.Now, 1000, slog.New(logs))
 	q.Enqueue(t.Context(), Item{Key: 1, Size: 900, Run: noop})
@@ -191,10 +156,10 @@ func TestQueueProtectedThenLow(t *testing.T) {
 	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 		t.Errorf("detail = %q, want the protected drop's", detail)
 	}
-	w := logs.warnings()
-	if len(w) != 2 || w[0]["protected"] != "0" || w[0]["protected_reason"] != "" ||
-		w[1]["dropped"] != "2" || w[1]["protected"] != "1" || w[1]["reason"] != "low-priority share full" ||
-		w[1]["protected_reason"] != "queue bytes full" {
+	w := logs.Find("actions dropped")
+	if len(w) != 2 || w[0].Attrs["protected"] != "0" || w[0].Attrs["protected_reason"] != "" ||
+		w[1].Attrs["dropped"] != "2" || w[1].Attrs["protected"] != "1" || w[1].Attrs["reason"] != "low-priority share full" ||
+		w[1].Attrs["protected_reason"] != "queue bytes full" {
 		t.Errorf("warnings = %v, want the low drop's, then the held-back pair with the protected drop's reason", w)
 	}
 	tc.Advance(11 * time.Second) // the protected drop a minute ago, the last low drop not yet
@@ -210,7 +175,7 @@ func TestQueueProtectedThenLow(t *testing.T) {
 // TestQueueBytesBacklog: half the bound queued makes health Degraded with the size.
 func TestQueueBytesBacklog(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, 4<<20, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, 4<<20, slog.New(slog.DiscardHandler))
 	q.Enqueue(t.Context(), Item{Key: 1, Size: 2<<20 - 1, Run: noop})
 	if state, _, qh := healthtest.Queue(t, q); state != core.StateOK || qh.Bytes != 2<<20-1 {
 		t.Errorf("health under half the bound = %v %v, want OK", state, qh)
@@ -234,8 +199,8 @@ func TestQueueZeroValues(t *testing.T) {
 		}()
 		f()
 	}
-	panics("max bytes 0", func() { newActionQueue(clock, 0, slog.New(&logRecorder{})) })
-	q := newActionQueue(clock, 100, slog.New(&logRecorder{}))
+	panics("max bytes 0", func() { newActionQueue(clock, 0, slog.New(slog.DiscardHandler)) })
+	q := newActionQueue(clock, 100, slog.New(slog.DiscardHandler))
 	panics("negative size", func() { q.Enqueue(t.Context(), Item{Key: 1, Size: -1, Run: noop}) })
 	panics("negative charge", func() { q.Charge(t.Context(), -1, false) })
 	panics("negative release", func() { q.Release(-1) })
@@ -248,7 +213,7 @@ func TestQueueZeroValues(t *testing.T) {
 // TestQueueReleasedTwice: a release below zero clamps the counter at 0 and is logged once.
 func TestQueueReleasedTwice(t *testing.T) {
 	t.Parallel()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	q := newActionQueue(clock, 100, slog.New(logs))
 	q.Charge(t.Context(), 10, false)
 	q.Release(10)
@@ -257,7 +222,7 @@ func TestQueueReleasedTwice(t *testing.T) {
 	if got := queueBytes(q); got != 0 {
 		t.Errorf("bytes = %d, want 0", got)
 	}
-	if n := logs.releasedTwice(); n != 1 {
+	if n := len(logs.Find("action queue bytes released twice")); n != 1 {
 		t.Errorf("released twice logged %d times, want once", n)
 	}
 }
@@ -265,7 +230,7 @@ func TestQueueReleasedTwice(t *testing.T) {
 // TestQueueChargeAfterDrain: once closed, a charge is refused at shutdown.
 func TestQueueChargeAfterDrain(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, 100, slog.New(&logRecorder{}))
+	q := newActionQueue(clock, 100, slog.New(slog.DiscardHandler))
 	if err := q.Drain(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +247,7 @@ func TestQueueChargeAfterDrain(t *testing.T) {
 func TestQueueShutdownBytesFull(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := newActionQueue(clock, 10_000, slog.New(logs))
 		endJob := startQueue(t, q)
 		started := make(chan struct{})
@@ -310,8 +275,8 @@ func TestQueueShutdownBytesFull(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) || d.why != "shutdown" || d.dropped != 200 {
 			t.Errorf("drain = %v, drops %+v; want 200 dropped at shutdown", err, d)
 		}
-		if got := queueBytes(q); got != 0 || logs.releasedTwice() != 0 {
-			t.Errorf("bytes after drain = %d (released twice %d), want 0", got, logs.releasedTwice())
+		if got := queueBytes(q); got != 0 || len(logs.Find("action queue bytes released twice")) != 0 {
+			t.Errorf("bytes after drain = %d (released twice %d), want 0", got, len(logs.Find("action queue bytes released twice")))
 		}
 	})
 }
@@ -541,7 +506,7 @@ func (a *accounting) runNext(ctx context.Context) {
 // it returns the units expired.
 func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Duration) int64 {
 	t.Helper()
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	maxBytes := int64(48 << 10) // the bytes bind
 	if seed%3 == 0 {
 		maxBytes = 1 << 20 // the count binds
@@ -603,7 +568,7 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Du
 	default:
 		t.Error("not settled after drain")
 	}
-	if n := logs.releasedTwice(); n != 0 {
+	if n := len(logs.Find("action queue bytes released twice")); n != 0 {
 		t.Errorf("released twice logged %d times", n)
 	}
 	a.seen <- drops(a.q).why

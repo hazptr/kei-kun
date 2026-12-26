@@ -42,7 +42,7 @@ func TestDuplicatesTimeoutTypedNil(t *testing.T) {
 	if got := failedActions(t, h.svc.m); got != 1 {
 		t.Errorf("failed actions = %d, want 1", got)
 	}
-	if n := h.logs.find("action panicked"); n != 0 {
+	if n := len(h.logs.Find("action panicked")); n != 0 {
 		t.Errorf("action panicked logged %d times, want none", n)
 	}
 }
@@ -55,7 +55,7 @@ func TestDuplicatesTimeoutBareTypedNil(t *testing.T) {
 	h.rest.Fail(discordtest.MethodUpdateMember, typedNilErr())
 	sendDuplicates(h)
 
-	if n := h.logs.find("action panicked"); n != 1 {
+	if n := len(h.logs.Find("action panicked")); n != 1 {
 		t.Errorf("action panicked logged %d times, want 1", n)
 	}
 	if runHeld(h.svc.m, userID) {
@@ -169,7 +169,7 @@ func TestDuplicates(t *testing.T) {
 			if got := h.rest.Methods(); !slices.Equal(got, tt.wantCalls) {
 				t.Fatalf("REST calls = %v, want %v", got, tt.wantCalls)
 			}
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			var would []shadowlog.Entry
@@ -454,7 +454,7 @@ func TestLateCopies(t *testing.T) {
 			if want := tt.wantDelete; want != slices.Equal(got, []string{discordtest.MethodDeleteMessage}) || (!want && len(got) != 0) {
 				t.Errorf("calls for the late copy = %v, want delete %v", got, want)
 			}
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			if got := h.would.Take(); tt.shadow != (len(got) == 2 && got[1].Kind == shadowlog.KindDelete && got[1].Message == messageID(4)) || !tt.shadow && len(got) != 0 {

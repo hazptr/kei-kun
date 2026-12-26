@@ -366,8 +366,8 @@ func TestSyncPanics(t *testing.T) {
 		if got := h.m.queuedSyncs(); len(got) != 0 {
 			t.Errorf("queued after the panic = %v, want none", got)
 		}
-		if _, ok := h.db.sync(member1); !ok || h.logs.count(slog.LevelError, "action panicked") != 1 {
-			t.Fatalf("row kept %v, panics logged %d; want kept, 1", ok, h.logs.count(slog.LevelError, "action panicked"))
+		if _, ok := h.db.sync(member1); !ok || len(h.logs.At(slog.LevelError, "action panicked")) != 1 {
+			t.Fatalf("row kept %v, panics logged %d; want kept, 1", ok, len(h.logs.At(slog.LevelError, "action panicked")))
 		}
 		h.roles.setBeforeState(nil)
 		h.syncNow(t)
@@ -479,8 +479,8 @@ func TestSyncBacksOff(t *testing.T) {
 				t.Errorf("sync of %d = %+v, %v; want 1 attempt, due in a minute", u, s, ok)
 			}
 		}
-		if _, ok := h.db.sync(member2); ok || h.logs.count(slog.LevelWarn, "role change refused") != 2 {
-			t.Errorf("refused sync left %v, %d warnings; want deleted, 2", ok, h.logs.count(slog.LevelWarn, "role change refused"))
+		if _, ok := h.db.sync(member2); ok || len(h.logs.At(slog.LevelWarn, "role change refused")) != 2 {
+			t.Errorf("refused sync left %v, %d warnings; want deleted, 2", ok, len(h.logs.At(slog.LevelWarn, "role change refused")))
 		}
 		time.Sleep(time.Minute)
 		h.syncNow(t)
@@ -537,8 +537,8 @@ func TestSyncShadow(t *testing.T) {
 			if len(h.rest.Calls()) != 0 {
 				t.Errorf("reward_roles %v: calls = %v, want none", on, h.rest.Calls())
 			}
-			if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
-				t.Errorf("reward_roles %v: row left %v, would sync logs %d; want deleted, 1", on, ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+			if _, ok := h.db.sync(member1); ok || len(h.logs.At(slog.LevelInfo, "would sync roles")) != 1 {
+				t.Errorf("reward_roles %v: row left %v, would sync logs %d; want deleted, 1", on, ok, len(h.logs.At(slog.LevelInfo, "would sync roles")))
 			}
 			if got := h.would.Take(); len(got) != 1 || got[0].Kind != shadowlog.KindRoles || !slices.Equal(got[0].Users, []snowflake.ID{member1}) ||
 				!slices.Equal(got[0].Detail.Levels, []int{10}) || len(got[0].Detail.Add) == 0 || !slices.Contains(got[0].Detail.Remove, rTop) {
@@ -581,7 +581,7 @@ func TestSyncOff(t *testing.T) {
 				t.Errorf("sync of %d left: %+v", u, s)
 			}
 		}
-		if n := h.logs.count(slog.LevelInfo, "would sync roles"); n != 0 {
+		if n := len(h.logs.At(slog.LevelInfo, "would sync roles")); n != 0 {
 			t.Errorf("%d would sync logs, want none", n)
 		}
 		if hl := h.m.Health(t.Context()); healthtest.Figure(&hl, "Would change roles") != "" || len(hl.Silent) != 0 {

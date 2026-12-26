@@ -19,6 +19,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // Per-route pauses (ADR 0014 G3b). Each test runs in a synctest bubble with a fake Run that
@@ -169,7 +170,7 @@ func TestRouteClassify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+				q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 				startQueue(t, q)
 				q.Enqueue(t.Context(), callItem(1, "calls", nil, routeA, tt.errs...))
 				synctest.Wait()
@@ -187,7 +188,7 @@ func TestRouteClassify(t *testing.T) {
 func TestRouteWindow(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		q.Enqueue(t.Context(), callItem(1, "calls", nil, routeA, failures(4, errServer)...))
 		synctest.Wait()
@@ -214,7 +215,7 @@ func TestRouteIgnoredWhileGlobal(t *testing.T) {
 		g := &fakeGlobal{}
 		cfg := routeConfig(1)
 		cfg.Global = g
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		start := make(chan struct{})
 		q.Enqueue(t.Context(), Item{Key: 1, Name: "calls", Run: func(ctx context.Context) error {
@@ -239,7 +240,7 @@ func TestRouteIgnoredWhileGlobal(t *testing.T) {
 func TestObserveOutsideItem(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		for range 10 {
 			Observe(t.Context(), routeA, errServer)
@@ -274,7 +275,7 @@ func TestObserveAfterOwnContext(t *testing.T) {
 	t.Run("timeout", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			startQueue(t, q)
 			q.Enqueue(t.Context(), Item{Key: 1, Name: "late", Run: afterEnd})
 			time.Sleep(2 * time.Minute)
@@ -287,7 +288,7 @@ func TestObserveAfterOwnContext(t *testing.T) {
 	t.Run("drain cut", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			q.Enqueue(t.Context(), Item{Key: 1, Name: "late", Run: afterEnd})
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -302,7 +303,7 @@ func TestObserveAfterOwnContext(t *testing.T) {
 	t.Run("sub-deadline counts", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 			startQueue(t, q)
 			q.Enqueue(t.Context(), Item{Key: 1, Name: "fetches", Run: func(ctx context.Context) error {
 				for range 5 {
@@ -326,7 +327,7 @@ func TestObserveAfterOwnContext(t *testing.T) {
 func TestRouteRunningNotInterrupted(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(2), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(2), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		release := make(chan struct{})
 		var interrupted atomic.Bool
@@ -354,7 +355,7 @@ func TestRouteHolding(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(1)
 		cfg.Pause = pauseFor(time.Hour) // A stays open until a call gets through
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		r := &recorder{}
@@ -386,7 +387,7 @@ func TestRouteHolding(t *testing.T) {
 func TestRouteHoldingEither(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeB)
 		r := &recorder{}
@@ -406,7 +407,7 @@ func TestRouteHoldingEither(t *testing.T) {
 func TestRouteProbe(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(routeConfig(4), time.Now, slog.New(logs))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
@@ -449,27 +450,12 @@ func TestRouteProbe(t *testing.T) {
 		if got := stateOf(q, routeA); got != "closed" {
 			t.Errorf("route %s after the probe's success, want closed", got)
 		}
-		lines := logs.lines("actions resumed")
-		if len(lines) != 1 || lines[0]["route"] != "a" || lines[0]["tries"] != "1" || lines[0]["held"] != "3" ||
-			lines[0]["paused_for"] != time.Since(opened).String() || lines[0]["level"] != "INFO" {
+		lines := logs.Find("actions resumed")
+		if len(lines) != 1 || lines[0].Attrs["route"] != "a" || lines[0].Attrs["tries"] != "1" || lines[0].Attrs["held"] != "3" ||
+			lines[0].Attrs["paused_for"] != time.Since(opened).String() || lines[0].Level != slog.LevelInfo {
 			t.Errorf("resumed lines = %v, want one for a after 5s, 1 try, 3 held", lines)
 		}
 	})
-}
-
-// lines is the attributes (and level) of each record with message msg, in order.
-func (l *logRecorder) lines(msg string) []map[string]string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]string
-	for i := range l.records {
-		if l.records[i].Message == msg {
-			a := attrs(l.records[i])
-			a["level"] = l.records[i].Level.String()
-			out = append(out, a)
-		}
-	}
-	return out
 }
 
 // TestRouteProbeBackoff: a failed probe reopens the route for 10, 20, 40, then 60 s, never
@@ -477,7 +463,7 @@ func (l *logRecorder) lines(msg string) []map[string]string {
 func TestRouteProbeBackoff(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(routeConfig(4), time.Now, slog.New(logs))
 		startQueue(t, q)
 		call := &fakeCall{}
@@ -507,17 +493,17 @@ func TestRouteProbeBackoff(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("probes at %v, want %v", got, want)
 		}
-		if n := logs.count(slog.LevelWarn); n != 1 {
+		if n := len(logs.At(slog.LevelWarn, "")); n != 1 {
 			t.Errorf("%d warnings, want the one opening", n)
 		}
-		opening := logs.lines("actions paused: transient failures")
-		if len(opening) != 1 || opening[0]["route"] != "a" || opening[0]["failures"] != "5" ||
-			opening[0]["err"] != errServer.Error() || opening[0]["until"] != start.Add(5*time.Second).Round(0).String() {
+		opening := logs.Find("actions paused: transient failures")
+		if len(opening) != 1 || opening[0].Attrs["route"] != "a" || opening[0].Attrs["failures"] != "5" ||
+			opening[0].Attrs["err"] != errServer.Error() || opening[0].Attrs["until"] != start.Add(5*time.Second).Round(0).String() {
 			t.Errorf("opening = %v", opening)
 		}
-		ext := logs.lines("actions pause extended")
-		if len(ext) != 10 || ext[0]["tries"] != "1" || ext[0]["until"] != start.Add(15*time.Second).Round(0).String() ||
-			ext[3]["until"] != start.Add(135*time.Second).Round(0).String() || ext[9]["tries"] != "10" || ext[0]["level"] != "INFO" {
+		ext := logs.Find("actions pause extended")
+		if len(ext) != 10 || ext[0].Attrs["tries"] != "1" || ext[0].Attrs["until"] != start.Add(15*time.Second).Round(0).String() ||
+			ext[3].Attrs["until"] != start.Add(135*time.Second).Round(0).String() || ext[9].Attrs["tries"] != "10" || ext[0].Level != slog.LevelInfo {
 			t.Errorf("extended = %v", ext)
 		}
 	})
@@ -539,7 +525,7 @@ func TestRouteProbeFreed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				q := New(routeConfig(2), time.Now, slog.New(&logRecorder{}))
+				q := New(routeConfig(2), time.Now, slog.New(slog.DiscardHandler))
 				startQueue(t, q)
 				openRoute(t, q, routeA)
 				q.Enqueue(t.Context(), Item{Key: 1, Name: "probe", Routes: onA, Run: run})
@@ -565,7 +551,7 @@ func TestRouteProbeFreed(t *testing.T) {
 func TestRouteLateProbe(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(2), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(2), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		release := make(chan struct{})
@@ -596,7 +582,7 @@ func TestRouteProbeAnswer(t *testing.T) {
 		t.Run(err.Error(), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+				q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 				startQueue(t, q)
 				openRoute(t, q, routeA)
 				q.Enqueue(t.Context(), callItem(1, "probe", onA, routeA, err))
@@ -615,7 +601,7 @@ func TestRouteProbeAnswer(t *testing.T) {
 func TestRouteNonProbe(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(2), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(2), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		until := q.Stats().Routes[routeA].Until
@@ -652,7 +638,7 @@ func TestRouteProbeCap(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(2)
 		cfg.Caps = map[Class]int{"ban": 1}
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		release := make(chan struct{})
@@ -683,7 +669,7 @@ func TestRouteProbeGlobal(t *testing.T) {
 		g := &fakeGlobal{}
 		cfg := routeConfig(1)
 		cfg.Global = g
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		reset := g.set(time.Minute)
@@ -716,7 +702,7 @@ func TestRouteHealth(t *testing.T) {
 		g := &fakeGlobal{}
 		cfg := routeConfig(2)
 		cfg.Global = g
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		check := func(what string, wantState core.State, want string) {
 			t.Helper()
@@ -765,7 +751,7 @@ func TestRouteHealth(t *testing.T) {
 func TestRouteTooMany(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(routeConfig(1), time.Now, slog.New(logs))
 		startQueue(t, q)
 		q.Enqueue(t.Context(), Item{Key: 1, Name: "many", Run: func(ctx context.Context) error {
@@ -784,8 +770,8 @@ func TestRouteTooMany(t *testing.T) {
 		if _, ok := st["q"]; ok {
 			t.Error("the 17th route was tracked")
 		}
-		lines := logs.lines("action route ignored: too many routes")
-		if len(lines) != 1 || lines[0]["route"] != "q" || lines[0]["level"] != "ERROR" {
+		lines := logs.Find("action route ignored: too many routes")
+		if len(lines) != 1 || lines[0].Attrs["route"] != "q" || lines[0].Level != slog.LevelError {
 			t.Errorf("lines = %v, want one error for q", lines)
 		}
 	})
@@ -830,7 +816,7 @@ func TestRouteNeverPauses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(1)
 		cfg.Pause = PauseConfig{}
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		q.Enqueue(t.Context(), callItem(1, "calls", onA, routeA, failures(20, errServer)...))
 		r := &recorder{}
@@ -852,7 +838,7 @@ func TestRouteHeldNoCapSlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(2)
 		cfg.Caps = map[Class]int{"ban": 1}
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		r := &recorder{}
@@ -876,7 +862,7 @@ func TestRouteHeldNoCapSlot(t *testing.T) {
 func TestRoutePauseResetsAfterClose(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(routeConfig(1), time.Now, slog.New(logs))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
@@ -904,8 +890,8 @@ func TestRoutePauseResetsAfterClose(t *testing.T) {
 		q.Enqueue(t.Context(), callItem(9, "probe", onA, routeA, errServer))
 		time.Sleep(testPause.First)
 		synctest.Wait()
-		ext := logs.lines("actions pause extended")
-		if last := ext[len(ext)-1]; last["tries"] != "1" || last["until"] != time.Now().Add(2*testPause.First).Round(0).String() {
+		ext := logs.Find("actions pause extended")
+		if last := ext[len(ext)-1]; last.Attrs["tries"] != "1" || last.Attrs["until"] != time.Now().Add(2*testPause.First).Round(0).String() {
 			t.Errorf("first failed probe after the reopening = %v, want try 1, paused for 10 s", last)
 		}
 		time.Sleep(time.Minute)
@@ -918,7 +904,7 @@ func TestRoutePauseResetsAfterClose(t *testing.T) {
 func TestRouteReopenFromNow(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		start := time.Now()
 		openRoute(t, q, routeA)
@@ -944,7 +930,7 @@ func TestRouteCloseWakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(2)
 		cfg.Pause = pauseFor(time.Hour)
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		r := &recorder{}
@@ -973,7 +959,7 @@ func TestRouteCloseWakes(t *testing.T) {
 func TestRouteProbeTwoRoutes(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(3), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(3), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		openRoute(t, q, routeB)
@@ -1014,7 +1000,7 @@ func TestRouteExpireWhileHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := routeConfig(1)
 		cfg.Pause, cfg.MaxAge = pauseFor(time.Hour), time.Minute
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		var dropped atomic.Int32
@@ -1042,7 +1028,7 @@ func TestAttempt(t *testing.T) {
 		t.Error("outside an item: not attempted")
 	}
 	synctest.Test(t, func(t *testing.T) {
-		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		q := New(routeConfig(1), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		openRoute(t, q, routeA)
 		var mu sync.Mutex
@@ -1099,7 +1085,7 @@ func TestRouteEndsBetweenReadings(t *testing.T) {
 				}
 				return time.Now()
 			}
-			q := New(routeConfig(1), now, slog.New(&logRecorder{}))
+			q := New(routeConfig(1), now, slog.New(slog.DiscardHandler))
 			startQueue(t, q)
 			openRoute(t, q, routeA)
 			time.Sleep(testPause.First - time.Second/2)

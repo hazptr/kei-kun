@@ -23,14 +23,15 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // newObserver builds the module for its drop notices only: no database (EventsDropped reads
 // none), the mod log set to modLog, posts through a logpost on r.
-func newObserver(tb testing.TB, r *discordtest.Rest, mod snowflake.ID) (*Module, *logpost.Poster, *logRecorder) {
+func newObserver(tb testing.TB, r *discordtest.Rest, mod snowflake.ID) (*Module, *logpost.Poster, *logtest.Log) {
 	tb.Helper()
 	c := discordtest.Client(r)
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	m := New(Deps{
@@ -101,7 +102,7 @@ func TestEventsDropped(t *testing.T) {
 			if e.Title != tt.title || e.Description != strings.Join(tt.lines, "\n") || strings.Contains(e.Description, "<@") {
 				t.Errorf("embed %q\n%s\nwant %q\n%s", e.Title, e.Description, tt.title, strings.Join(tt.lines, "\n"))
 			}
-			if n := len(logs.find(slog.LevelWarn, "events missed")); n != 1 {
+			if n := len(logs.At(slog.LevelWarn, "events missed")); n != 1 {
 				t.Errorf("%d warn lines, want 1", n)
 			}
 		})
@@ -123,29 +124,13 @@ func TestEventsDroppedWithoutModLog(t *testing.T) {
 	if n := len(r.Calls()); n != 0 {
 		t.Errorf("%d REST calls, want none", n)
 	}
-	recs := logs.find(slog.LevelWarn, "events missed")
+	recs := logs.At(slog.LevelWarn, "events missed")
 	if len(recs) != 1 {
 		t.Fatalf("%d warn lines, want 1", len(recs))
 	}
-	got := map[string]string{}
-	var keys, grouped []string
-	recs[0].Attrs(func(a slog.Attr) bool {
-		keys = append(keys, a.Key)
-		if a.Key != "events" {
-			got[a.Key] = a.Value.String()
-			return true
-		}
-		for _, e := range a.Value.Group() {
-			grouped = append(grouped, e.Key)
-			got["events."+e.Key] = e.Value.String()
-		}
-		return true
-	})
-	wantKeys := []string{"since", "last", "discarded", "events"}
-	wantEvents := []string{"GuildMessageDelete", "GuildMemberLeave"}
-	if !slices.Equal(keys, wantKeys) || !slices.Equal(grouped, wantEvents) || got["discarded"] != "2" ||
-		got["events.GuildMessageDelete"] != "5" || got["events.GuildMemberLeave"] != "1" || got["since"] != since.String() {
-		t.Errorf("attributes %v (keys %v, events %v), want keys %v and events %v with the counts", got, keys, grouped, wantKeys, wantEvents)
+	want := fmt.Sprintf("WARN events missed since=%v last=%v discarded=2 events.GuildMessageDelete=5 events.GuildMemberLeave=1 module=modlog", since, since.Add(time.Minute))
+	if got := recs[0].String(); got != want {
+		t.Errorf("logged %q, want %q", got, want)
 	}
 }
 
@@ -187,19 +172,6 @@ func TestMissedEmbedTranslated(t *testing.T) {
 	if n := len([]rune(e.Description)); n > maxDescription {
 		t.Errorf("description of %d characters, want at most %d", n, maxDescription)
 	}
-}
-
-// find returns the records with level and message msg.
-func (l *logRecorder) find(level slog.Level, msg string) []slog.Record {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []slog.Record
-	for i := range l.records {
-		if l.records[i].Level == level && l.records[i].Message == msg {
-			out = append(out, l.records[i])
-		}
-	}
-	return out
 }
 
 // slowRest sends one message a second, like a log channel at its rate limit, and records when
@@ -250,7 +222,7 @@ func TestEventsDroppedAtShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &discordtest.Rest{}
 		c := discordtest.Client(r)
-		log := slog.New(&logRecorder{})
+		log := slog.New(&logtest.Log{})
 		slow := &slowRest{Rest: r}
 		posts := logpost.New(slow, time.Now, log)
 		m := New(Deps{

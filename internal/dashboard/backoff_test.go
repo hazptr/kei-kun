@@ -48,10 +48,8 @@ func (e *oauthEnv) isBlocked(name, addr string, hdr http.Header) {
 // checkNoAddrs fails the test if a log record holds one of addrs.
 func (e *oauthEnv) checkNoAddrs(addrs ...string) {
 	e.t.Helper()
-	e.logs.mu.Lock()
-	defer e.logs.mu.Unlock()
-	for _, r := range e.logs.all {
-		line := r.msg + fmt.Sprint(r.attrs)
+	for _, r := range e.logs.All() {
+		line := r.String()
 		for _, a := range addrs {
 			if strings.Contains(line, a) {
 				e.t.Errorf("log %q holds the client address %s", line, a)
@@ -119,8 +117,8 @@ func TestBackoffEndToEnd(t *testing.T) {
 	e.isBlocked("before 15 minutes", abuser, nil)
 	e.clock.Advance(time.Second)
 	e.startsLogin("after the block", abuser, nil)
-	rs := e.logs.find("sign-in blocked")
-	if len(rs) != 1 || rs[0].level != slog.LevelInfo || len(rs[0].attrs["client_hash"]) != 12 || rs[0].attrs["block"] != "15m0s" {
+	rs := e.logs.Find("sign-in blocked")
+	if len(rs) != 1 || rs[0].Level != slog.LevelInfo || len(rs[0].Attrs["client_hash"]) != 12 || rs[0].Attrs["block"] != "15m0s" {
 		t.Errorf("block logs %+v, want one at info with a 12-digit hash and 15m0s", rs)
 	}
 	e.checkNoAddrs("198.51.100.7", "203.0.113.9")
@@ -200,7 +198,7 @@ func TestBackoffNotCounted(t *testing.T) {
 			&http.Cookie{Name: ck.Name, Value: string(b)}), "/?signin=expired")
 	}
 	e.startsLogin("after all of them", abuser, nil)
-	if rs := e.logs.find("sign-in blocked"); len(rs) != 0 {
+	if rs := e.logs.Find("sign-in blocked"); len(rs) != 0 {
 		t.Errorf("blocked: %+v", rs)
 	}
 }
@@ -216,7 +214,7 @@ func TestBackoffUnusableHeader(t *testing.T) {
 		lands(t, fmt.Sprint("malformed ", i+1), e.verifiedFail(abuser, http.Header{"Cf-Connecting-Ip": {"nope"}}), "/?signin=expired")
 	}
 	e.startsLogin("proxy's own address", abuser, nil)
-	if rs := e.logs.find("client address header unusable"); len(rs) == 0 || rs[0].level != slog.LevelWarn {
+	if rs := e.logs.Find("client address header unusable"); len(rs) == 0 || rs[0].Level != slog.LevelWarn {
 		t.Errorf("header logs %+v, want a warning first", rs)
 	}
 	if h := e.d.Health(t.Context()); !strings.Contains(healthtest.Problems(&h), "Check the client address header") {
@@ -272,11 +270,11 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 		lands(t, "failure", e.verifiedFail(abuser, nil), "/?signin=expired")
 	}
 	e.startsLogin("backoff off", abuser, nil)
-	if rs := e.logs.find("sign-in backoff off: trusted proxies not set"); len(rs) != 1 || rs[0].level != slog.LevelWarn {
+	if rs := e.logs.Find("sign-in backoff off: trusted proxies not set"); len(rs) != 1 || rs[0].Level != slog.LevelWarn {
 		t.Errorf("start warnings %+v", rs)
 	}
-	if rs := e.logs.find("client address"); len(rs) != 1 || rs[0].level != slog.LevelInfo ||
-		rs[0].attrs["trusted_proxies"] != "none" || rs[0].attrs["header"] != "X-Forwarded-For" {
+	if rs := e.logs.Find("client address"); len(rs) != 1 || rs[0].Level != slog.LevelInfo ||
+		rs[0].Attrs["trusted_proxies"] != "none" || rs[0].Attrs["header"] != "X-Forwarded-For" {
 		t.Errorf("start info %+v", rs)
 	}
 	if h := e.d.Health(t.Context()); !strings.Contains(healthtest.Problems(&h), "Trusted proxies not set") {
@@ -284,11 +282,11 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 	}
 
 	on := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffAccess(), proxies: "loopback", header: "CF-Connecting-IP"})
-	if rs := on.logs.find("sign-in backoff off: trusted proxies not set"); len(rs) != 0 {
+	if rs := on.logs.Find("sign-in backoff off: trusted proxies not set"); len(rs) != 0 {
 		t.Errorf("warned with trusted proxies: %+v", rs)
 	}
-	if rs := on.logs.find("client address"); len(rs) != 1 ||
-		rs[0].attrs["trusted_proxies"] != "127.0.0.0/8,::1/128" || rs[0].attrs["header"] != "Cf-Connecting-Ip" {
+	if rs := on.logs.Find("client address"); len(rs) != 1 ||
+		rs[0].Attrs["trusted_proxies"] != "127.0.0.0/8,::1/128" || rs[0].Attrs["header"] != "Cf-Connecting-Ip" {
 		t.Errorf("start info %+v", rs)
 	}
 	if h := on.d.Health(t.Context()); strings.Contains(healthtest.Problems(&h), "Trusted proxies") {
@@ -383,7 +381,7 @@ func TestBackoffConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	e.isBlocked("after concurrent failures", abuser, nil)
-	if rs := e.logs.find("sign-in blocked"); len(rs) != 1 {
+	if rs := e.logs.Find("sign-in blocked"); len(rs) != 1 {
 		t.Errorf("%d block logs, want 1", len(rs))
 	}
 }

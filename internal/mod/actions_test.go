@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // botID is a bot account in the guild.
@@ -715,44 +715,11 @@ func TestNoteAnsweredBeforePost(t *testing.T) {
 	}
 }
 
-// logRecorder is a slog.Handler keeping every record.
-type logRecorder struct {
-	mu   *sync.Mutex
-	recs *[]slog.Record
-}
-
-func newLogRecorder() logRecorder { return logRecorder{mu: &sync.Mutex{}, recs: &[]slog.Record{}} }
-
-func (l logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	*l.recs = append(*l.recs, r.Clone())
-	return nil
-}
-
-func (l logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l logRecorder) WithGroup(string) slog.Handler      { return l }
-
-// levels returns the level of each record with message msg.
-func (l logRecorder) levels(msg string) []slog.Level {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []slog.Level
-	for i := range *l.recs {
-		if r := &(*l.recs)[i]; r.Message == msg {
-			out = append(out, r.Level)
-		}
-	}
-	return out
-}
-
 // TestWarnSetDMFails: a DM whose fate can't be recorded leaves the case pending, logs an error and
 // says so in the answer; the case is still posted. Recording runs on its own short deadline.
 func TestWarnSetDMFails(t *testing.T) {
 	t.Parallel()
-	logs := newLogRecorder()
+	logs := &logtest.Log{}
 	var deadline time.Duration
 	e := newEnvWith(t, envOpts{log: logs, wrap: func(s caseStore) caseStore {
 		return hookStore{caseStore: s, setDM: func(ctx context.Context, _ db.DBTX, _ int64, _ cases.DM) error {
@@ -773,8 +740,8 @@ func TestWarnSetDMFails(t *testing.T) {
 	if deadline <= 0 || deadline > bookkeepingTimeout {
 		t.Errorf("SetDM deadline in %v, want within %v", deadline, bookkeepingTimeout)
 	}
-	if got := logs.levels("record DM"); !reflect.DeepEqual(got, []slog.Level{slog.LevelError}) {
-		t.Errorf("log levels = %v, want one error", got)
+	if got := logs.Find("record DM"); len(got) != 1 || got[0].Level != slog.LevelError {
+		t.Errorf("logged %q, want one error", got)
 	}
 	posts := e.modLogPosts(t)
 	if len(posts) != 1 {

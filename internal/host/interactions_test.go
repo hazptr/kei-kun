@@ -3,6 +3,7 @@ package host_test
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 func slashJSON(guild any, name string) string {
@@ -40,7 +42,7 @@ func interactionHost(tb testing.TB, timeout time.Duration,
 	slash func(e *handler.CommandEvent) error,
 	button func(e *handler.ComponentEvent) error,
 	auto func(e *handler.AutocompleteEvent) error,
-) (*host.Host, *logs, *discordtest.Rest, *bot.Client) {
+) (*host.Host, *logtest.Log, *discordtest.Rest, *bot.Client) {
 	tb.Helper()
 	h, l, _ := newHost(tb, host.Config{Inline: true})
 	cmd := slashCmd("ping", func(r handler.Router) {
@@ -183,7 +185,7 @@ func TestInteractionErrorReply(t *testing.T) {
 			if st.Handled != 1 || (st.Panics == 1) != tt.panics || (st.Errors == 1) == tt.panics {
 				t.Errorf("stats = %+v", st)
 			}
-			if n := len(logs.find(slogError, "interaction failed")) + len(logs.find(slogError, "interaction panicked")); n != 1 {
+			if n := len(logs.At(slog.LevelError, "interaction failed")) + len(logs.At(slog.LevelError, "interaction panicked")); n != 1 {
 				t.Errorf("%d error records, want 1", n)
 			}
 		})
@@ -253,7 +255,7 @@ func TestAutocomplete(t *testing.T) {
 	if res, ok := resps[0].Data.(discord.AutocompleteResult); !ok || res.Choices == nil || len(res.Choices) != 0 {
 		t.Errorf("result %+v, want an empty choice list", resps[0].Data)
 	}
-	if n := len(logs.find(slogError, "interaction failed")); n != 1 {
+	if n := len(logs.At(slog.LevelError, "interaction failed")); n != 1 {
 		t.Errorf("%d error logs, want 1", n)
 	}
 }
@@ -328,7 +330,7 @@ func TestModalErrorReply(t *testing.T) {
 	if len(resps) != 1 || resps[0].Type != discord.InteractionResponseTypeCreateMessage {
 		t.Fatalf("responses %+v, want the ephemeral error reply", resps)
 	}
-	if recs := logs.find(slogError, "interaction failed"); len(recs) != 1 || recs[0].attrs["event"] != "modal /m/form" {
+	if recs := logs.At(slog.LevelError, "interaction failed"); len(recs) != 1 || recs[0].Attrs["event"] != "modal /m/form" {
 		t.Errorf("error logs = %+v", recs)
 	}
 }
@@ -339,7 +341,7 @@ func TestErrorReplyFailureIsLogged(t *testing.T) {
 	ev, got := discordtest.Slash(c, slashJSON(discordtest.GuildID, "ping"))
 	got.Fail(errors.New("discord down"))
 	h.OnEvent(ev)
-	if recs := logs.find(slogError, "error reply failed"); len(recs) != 1 || recs[0].attrs["module"] != "m" {
+	if recs := logs.At(slog.LevelError, "error reply failed"); len(recs) != 1 || recs[0].Attrs["module"] != "m" {
 		t.Errorf("logs = %+v, want the failed reply logged under the module", recs)
 	}
 }
@@ -350,10 +352,10 @@ func TestNotFoundCountedAndRouterErrors(t *testing.T) {
 	ev, got := discordtest.Slash(c, slashJSON(discordtest.GuildID, "gone"))
 	got.Fail(errors.New("discord down"))
 	h.OnEvent(ev)
-	if n := len(logs.find(slogInfo, "interaction not found")); n != 1 {
+	if n := len(logs.At(slog.LevelInfo, "interaction not found")); n != 1 {
 		t.Errorf("%d not found logs, want 1", n)
 	}
-	if recs := logs.find(slogError, "interaction routing failed"); len(recs) != 1 || recs[0].attrs["path"] != "/gone" {
+	if recs := logs.At(slog.LevelError, "interaction routing failed"); len(recs) != 1 || recs[0].Attrs["path"] != "/gone" {
 		t.Errorf("router error logs = %+v, want the failed NotFound answer", recs)
 	}
 	if row := healthOf(t, h, "router"); healthtest.Text(&row.Health) != "~ Not found: 1\n" {
@@ -369,7 +371,7 @@ func TestRoutePanicRecovered(t *testing.T) {
 		panic("responder") //nolint:forbidigo // the panic under test
 	}
 	h.OnEvent(ev) // the NotFound answer panics outside any module's middleware
-	if recs := logs.find(slogError, "interaction routing panicked"); len(recs) != 1 || recs[0].attrs["stack"] == "" {
+	if recs := logs.At(slog.LevelError, "interaction routing panicked"); len(recs) != 1 || recs[0].Attrs["stack"] == "" {
 		t.Errorf("logs = %+v, want the panic logged with its stack", recs)
 	}
 }

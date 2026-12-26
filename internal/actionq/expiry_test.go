@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // Config.MaxAge (ADR 0014 G3a): items waiting longer are expired rather than run. Each test runs
@@ -52,29 +53,13 @@ func holdingItem(key snowflake.ID, class Class, release <-chan struct{}) Item {
 	return Item{Key: key, Class: class, Name: "hold", Run: func(context.Context) error { <-release; return nil }}
 }
 
-// expiredLines is the attributes of each "actions expired" line, in order, and whether each
-// was at info.
-func (l *logRecorder) expiredLines() []map[string]string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]string
-	for i := range l.records {
-		if l.records[i].Message == "actions expired" {
-			a := attrs(l.records[i])
-			a["level"] = l.records[i].Level.String()
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
 // TestExpireAtTake: an item older than MaxAge when the worker reaches it is expired (its Drop
 // run once, its bytes released, Expired actions 1, never run, health OK), and the key's next,
 // fresh item runs.
 func TestExpireAtTake(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(expiringConfig(1, nil, nil), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(1, nil, nil), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		release := make(chan struct{})
 		q.Enqueue(t.Context(), holdingItem(9, "", release)) // the only worker: nobody waits
@@ -123,7 +108,7 @@ func TestExpireBehindRunning(t *testing.T) {
 		t.Run(fmt.Sprint(tt.workers), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				q := New(expiringConfig(tt.workers, nil, nil), time.Now, slog.New(&logRecorder{}))
+				q := New(expiringConfig(tt.workers, nil, nil), time.Now, slog.New(slog.DiscardHandler))
 				startQueue(t, q)
 				start := time.Now()
 				q.Enqueue(t.Context(), Item{Key: 1, Name: "running", Run: func(context.Context) error {
@@ -165,7 +150,7 @@ func TestExpireWhilePaused(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := New(expiringConfig(actionWorkers, g, nil), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(actionWorkers, g, nil), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		g.set(10 * time.Minute)
 		var dropped atomic.Int32
@@ -204,7 +189,7 @@ func TestExpireWhilePaused(t *testing.T) {
 func TestExpireHeldAtCap(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(expiringConfig(2, nil, map[Class]int{"ban": 1}), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(2, nil, map[Class]int{"ban": 1}), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		release := make(chan struct{})
 		defer close(release)
@@ -233,7 +218,7 @@ func TestExpireLogged(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(expiringConfig(1, g, nil), time.Now, slog.New(logs))
 		startQueue(t, q)
 		g.set(10 * time.Minute)
@@ -245,22 +230,22 @@ func TestExpireLogged(t *testing.T) {
 		q.Enqueue(t.Context(), staleItem(t, 3, "c", &dropped)) // at 80 s
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		lines := logs.expiredLines()
-		if len(lines) != 1 || lines[0]["expired"] != "1" || lines[0]["action"] != "a" || lines[0]["level"] != "INFO" {
+		lines := logs.Find("actions expired")
+		if len(lines) != 1 || lines[0].Attrs["expired"] != "1" || lines[0].Attrs["action"] != "a" || lines[0].Level != slog.LevelInfo {
 			t.Fatalf("lines at 80 s = %v, want a's alone, at info", lines)
 		}
 		time.Sleep(39 * time.Second) // 119 s: a minute since the first line not yet passed
 		healthtest.Queue(t, q)
-		if n := len(logs.expiredLines()); n != 1 {
+		if n := len(logs.Find("actions expired")); n != 1 {
 			t.Fatalf("%d lines within the minute, want 1", n)
 		}
 		time.Sleep(time.Second)
 		healthtest.Queue(t, q)
-		lines = logs.expiredLines()
-		if len(lines) != 2 || lines[1]["expired"] != "2" || lines[1]["action"] != "c" {
+		lines = logs.Find("actions expired")
+		if len(lines) != 2 || lines[1].Attrs["expired"] != "2" || lines[1].Attrs["action"] != "c" {
 			t.Errorf("lines = %v, want b and c counted in a second line naming c", lines)
 		}
-		if logs.count(slog.LevelWarn) != 0 {
+		if len(logs.At(slog.LevelWarn, "")) != 0 {
 			t.Error("expiry warned: it is no drop")
 		}
 	})
@@ -273,7 +258,7 @@ func TestExpireNever(t *testing.T) {
 		g := &fakeGlobal{}
 		cfg := expiringConfig(1, g, nil)
 		cfg.MaxAge = 0
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		g.set(time.Hour + time.Second)
 		r := &recorder{}
@@ -301,7 +286,7 @@ func TestExpireDrain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				g := &fakeGlobal{}
-				q := New(expiringConfig(actionWorkers, g, nil), time.Now, slog.New(&logRecorder{})) // not started
+				q := New(expiringConfig(actionWorkers, g, nil), time.Now, slog.New(slog.DiscardHandler)) // not started
 				var expired, shut atomic.Int32
 				q.Enqueue(t.Context(), staleItem(t, 1, "stale", &expired))
 				time.Sleep(maxAge + time.Second)
@@ -345,7 +330,7 @@ func TestExpireNoted(t *testing.T) {
 		r := &reports{}
 		cfg := expiringConfig(1, nil, nil)
 		cfg.Report = r.report
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		r.mu.Lock()
 		r.q = q
 		r.mu.Unlock()
@@ -385,7 +370,7 @@ func TestNewValidatesMaxAge(t *testing.T) {
 			t.Error("New didn't panic")
 		}
 	}()
-	New(Config{Workers: 1, Timeout: time.Minute, MaxBytes: 1, MaxAge: -time.Second}, clock, slog.New(&logRecorder{}))
+	New(Config{Workers: 1, Timeout: time.Minute, MaxBytes: 1, MaxAge: -time.Second}, clock, slog.New(slog.DiscardHandler))
 }
 
 // TestExpireAtCut: an item that turns stale while Drain waits, behind a hung item, is expired at
@@ -397,7 +382,7 @@ func TestExpireAtCut(t *testing.T) {
 		r := &reports{}
 		cfg := expiringConfig(1, nil, nil)
 		cfg.Report = r.report
-		q := New(cfg, time.Now, slog.New(&logRecorder{}))
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		q.Enqueue(t.Context(), blockingItem(1, nil)) // runs until the cut
 		synctest.Wait()
@@ -436,7 +421,7 @@ func TestExpirePauseEndsFirst(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := New(expiringConfig(1, g, nil), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(1, g, nil), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		g.set(30 * time.Second)
 		r := &recorder{}
@@ -455,7 +440,7 @@ func TestExpireBehindRunningPaused(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := New(expiringConfig(2, g, nil), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(2, g, nil), time.Now, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		release := make(chan struct{})
 		defer close(release)
@@ -477,7 +462,7 @@ func TestExpireBehindRunningPaused(t *testing.T) {
 func TestExpireUnits(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(expiringConfig(1, nil, nil), time.Now, slog.New(logs)) // not started: Drain expires
 		for i, n := range []int{3, 0} {
 			q.Enqueue(t.Context(), Item{Key: snowflake.ID(i + 1), Name: "batch", Run: noop, Drop: func() int { return n }})
@@ -489,7 +474,7 @@ func TestExpireUnits(t *testing.T) {
 		if st := q.Stats(); st.Expired != 3 {
 			t.Errorf("expired = %d, want 3 units", st.Expired)
 		}
-		if lines := logs.expiredLines(); len(lines) != 1 || lines[0]["expired"] != "3" {
+		if lines := logs.Find("actions expired"); len(lines) != 1 || lines[0].Attrs["expired"] != "3" {
 			t.Errorf("lines = %v, want one counting 3", lines)
 		}
 	})
@@ -500,7 +485,7 @@ func TestExpireDrainFlushesLog(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := New(expiringConfig(1, g, nil), time.Now, slog.New(logs))
 		endJob := startQueue(t, q)
 		g.set(10 * time.Minute)
@@ -514,8 +499,8 @@ func TestExpireDrainFlushesLog(t *testing.T) {
 		if err := q.Drain(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		lines := logs.expiredLines()
-		if len(lines) != 2 || lines[1]["expired"] != "1" || lines[1]["action"] != "b" {
+		lines := logs.Find("actions expired")
+		if len(lines) != 2 || lines[1].Attrs["expired"] != "1" || lines[1].Attrs["action"] != "b" {
 			t.Errorf("lines = %v, want b's logged by Drain", lines)
 		}
 	})
@@ -529,8 +514,8 @@ func TestExpireOldestFirst(t *testing.T) {
 		r := &reports{}
 		cfg := expiringConfig(1, nil, nil)
 		cfg.Report = r.report
-		q := New(cfg, time.Now, slog.New(&logRecorder{})) // not started: Drain expires them at once
-		want := make([]snowflake.ID, 64)                  // past a map's first group, so its order is not the keys'
+		q := New(cfg, time.Now, slog.New(slog.DiscardHandler)) // not started: Drain expires them at once
+		want := make([]snowflake.ID, 64)                       // past a map's first group, so its order is not the keys'
 		for i := range want {
 			want[i] = snowflake.ID((i*37)%64 + 1)
 		}
@@ -554,7 +539,7 @@ func TestExpireOldestFirst(t *testing.T) {
 func TestExpireSettledAfterDrop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		q := New(expiringConfig(1, nil, nil), time.Now, slog.New(&logRecorder{}))
+		q := New(expiringConfig(1, nil, nil), time.Now, slog.New(slog.DiscardHandler))
 		var dropped atomic.Bool
 		q.Enqueue(t.Context(), Item{Key: 1, Run: noop, Drop: func() int {
 			time.Sleep(time.Second) // a slow Drop: Settled must wait for it

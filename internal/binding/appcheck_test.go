@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 const testToken = "MTIz.secret-token-part.xyz"
@@ -158,7 +159,7 @@ func TestGuardLogsNoToken(t *testing.T) {
 	}))
 	t.Cleanup(echo.Close)
 	e := newEnv(t, 0)
-	l := &logs{}
+	l := &logtest.Log{}
 	g, err := binding.NewGuard(binding.GuardDeps{
 		Log: slog.New(l), Store: e.store, Check: newCheck(echo.URL),
 		Rest: e.rest, Caches: e.caches, Members: e.chunk,
@@ -169,8 +170,8 @@ func TestGuardLogsNoToken(t *testing.T) {
 	if binding.Refresh(t.Context(), g) {
 		t.Error("Refresh answered")
 	}
-	if l.count("binding: application check failed") != 1 || l.count("secret-token-part") != 0 {
-		t.Errorf("logs = %q", l.all)
+	if logged(l, "binding: application check failed") != 1 || logged(l, "secret-token-part") != 0 {
+		t.Errorf("logs = %q", l.All())
 	}
 }
 

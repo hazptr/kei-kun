@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -13,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -48,30 +47,6 @@ const (
 	shadowMember = snowflake.ID(1215000000000000020)
 )
 
-// messageLog records the messages logged, for a test waiting on one.
-type messageLog struct {
-	mu   sync.Mutex
-	msgs []string
-}
-
-func (*messageLog) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *messageLog) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.msgs = append(l.msgs, r.Message)
-	return nil
-}
-
-func (l *messageLog) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *messageLog) WithGroup(string) slog.Handler      { return l }
-
-func (l *messageLog) has(msg string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Contains(l.msgs, msg)
-}
-
 // shadowHost is the host main builds over set, every feature module Off but module, in mode,
 // with the mod log set, on a recording REST fake; started, with its poster.
 type shadowHost struct {
@@ -81,8 +56,7 @@ type shadowHost struct {
 	pool   *pgxpool.Pool
 	rest   *discordtest.Rest
 	client *bot.Client
-	logs   *messageLog
-	errs   *errorCounter
+	logs   *logtest.Log
 }
 
 func startShadowHost(t *testing.T, module string, mode core.Mode, set botSettings, setup func(c *bot.Client)) *shadowHost {
@@ -101,14 +75,14 @@ func startModesHost(t *testing.T, modes map[string]core.Mode, set botSettings, s
 	set.modes = allModes(core.ModeOff)
 	maps.Copy(set.modes, modes)
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Locale: "en", Logs: core.LogChannels{Mod: shadowModLog}})}
-	s := &shadowHost{pool: testdb.Pool(t), rest: &discordtest.Rest{}, logs: &messageLog{}, errs: &errorCounter{}}
+	s := &shadowHost{pool: testdb.Pool(t), rest: &discordtest.Rest{}, logs: &logtest.Log{}}
 	s.client = discordtest.Client(s.rest)
 	s.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
 	if setup != nil {
 		setup(s.client)
 	}
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, s.pool, i18ntest.Catalog(t), s.client,
-		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.NewMultiHandler(s.logs, s.errs)), testOps())
+		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(s.logs), testOps())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +205,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 				if len(w) != 0 {
 					t.Errorf("Discord writes in Shadow: %+v", w)
 				}
-				if !s.logs.has("would answer tag") {
+				if len(s.logs.Find("would answer tag")) == 0 {
 					t.Error("no would answer tag log")
 				}
 			default:
@@ -240,7 +214,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 					t.Errorf("writes On %+v, want the tag's reply, then the call deleted", w)
 				}
 			}
-			if errs := s.errs.errors(); len(errs) != 0 {
+			if errs := errorTexts(s.logs); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
 			}
 		})
@@ -307,7 +281,7 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 				if len(w) != 0 {
 					t.Errorf("Discord writes in Shadow: %+v", w)
 				}
-				if !s.logs.has("would answer") {
+				if len(s.logs.Find("would answer")) == 0 {
 					t.Error("no would answer log")
 				}
 			default:
@@ -316,7 +290,7 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 					t.Errorf("writes On %+v, want the response, then the message deleted", w)
 				}
 			}
-			if errs := s.errs.errors(); len(errs) != 0 {
+			if errs := errorTexts(s.logs); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
 			}
 		})
@@ -346,7 +320,7 @@ func TestAutorespTagThroughHost(t *testing.T) {
 			if w := s.writes(); len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].Message.Content != "See someone's guide" {
 				t.Errorf("writes %+v, want the tag's text", w)
 			}
-			if errs := s.errs.errors(); len(errs) != 0 {
+			if errs := errorTexts(s.logs); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
 			}
 		})
@@ -429,7 +403,7 @@ func TestWelcomeShadowThroughHost(t *testing.T) {
 				if len(w) != 0 {
 					t.Errorf("Discord writes in Shadow: %+v", w)
 				}
-				if !s.logs.has("would welcome") {
+				if len(s.logs.Find("would welcome")) == 0 {
 					t.Error("no would welcome log")
 				}
 			default:
@@ -439,7 +413,7 @@ func TestWelcomeShadowThroughHost(t *testing.T) {
 					t.Errorf("writes On %+v, want the tag, pinging the new member", w)
 				}
 			}
-			if errs := s.errs.errors(); len(errs) != 0 {
+			if errs := errorTexts(s.logs); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
 			}
 		})
@@ -469,7 +443,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 			s.post(t, sticky.Name, sticky.PathStickies, sticky.CreateSticky{ChannelID: shadowChat, Sticky: sticky.Input{
 				Kind: sticky.KindText, Content: "Read first", Quiet: "30s", Every: 10, Enabled: true,
 			}})
-			done := func() bool { return s.logs.has("would post sticky") }
+			done := func() bool { return len(s.logs.Find("would post sticky")) != 0 }
 			if mode == core.ModeOn {
 				done = func() bool { return len(s.writes()) > 0 }
 			}
@@ -492,7 +466,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 					t.Errorf("writes On %+v, want the sticky", w)
 				}
 			}
-			if errs := s.errs.errors(); len(errs) != 0 {
+			if errs := errorTexts(s.logs); len(errs) != 0 {
 				t.Errorf("error records: %q", errs)
 			}
 		})
@@ -516,7 +490,7 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 			s.say(time.Now(), "hello")
 			done := func() bool {
 				if mode == core.ModeShadow {
-					return s.logs.has("would announce")
+					return len(s.logs.Find("would announce")) != 0
 				}
 				return len(s.writes()) > 0
 			}
@@ -568,7 +542,7 @@ func TestAntispamNoticeShadowThroughHost(t *testing.T) {
 			s := startShadowHost(t, "antispam", mode, set, func(c *bot.Client) { c.Caches.AddChannel(text) })
 			done := func() bool {
 				if mode == core.ModeShadow {
-					return s.logs.has("honeypot notice: would post")
+					return len(s.logs.Find("honeypot notice: would post")) != 0
 				}
 				return len(s.writes()) > 0
 			}

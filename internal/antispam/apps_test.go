@@ -94,26 +94,6 @@ func notFoundErr(code rest.JSONErrorCode) error {
 	return &rest.Error{Response: &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found"}, Code: code}
 }
 
-// warnings returns the attributes of each warning logged with msg.
-func (l *logRecorder) warnings(msg string) []map[string]string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []map[string]string
-	for i := range l.records {
-		r := &l.records[i]
-		if r.Level != slog.LevelWarn || r.Message != msg {
-			continue
-		}
-		attrs := map[string]string{}
-		r.Attrs(func(a slog.Attr) bool {
-			attrs[a.Key] = a.Value.String()
-			return true
-		})
-		out = append(out, attrs)
-	}
-	return out
-}
-
 // unknownSender is the warning of an action whose app owner couldn't be resolved.
 const unknownSender = "app message sender unknown, not checked"
 
@@ -257,17 +237,17 @@ func TestUserInstalledApps(t *testing.T) {
 			if free, want := honeypotFree(q.m, userID), !slices.Contains(tt.wantCalls, "AddBan"); free != want {
 				t.Errorf("honeypot claim free = %v, want %v", free, want)
 			}
-			if n := q.logs.count(slog.LevelWarn); n != tt.wantWarns {
+			if n := len(q.logs.At(slog.LevelWarn, "")); n != tt.wantWarns {
 				t.Errorf("warnings = %d, want %d", n, tt.wantWarns)
 			}
 			if tt.wantWarns > 0 {
-				w := q.logs.warnings(unknownSender)
-				if len(w) != 1 || w[0]["action"] != "honeypot" || w[0]["message"] != fmt.Sprint(uint64(msg.ID)) ||
-					w[0]["user"] != fmt.Sprint(uint64(userID)) || w[0]["err"] == "" {
+				w := q.logs.At(slog.LevelWarn, unknownSender)
+				if len(w) != 1 || w[0].Attrs["action"] != "honeypot" || w[0].Attrs["message"] != fmt.Sprint(uint64(msg.ID)) ||
+					w[0].Attrs["user"] != fmt.Sprint(uint64(userID)) || w[0].Attrs["err"] == "" {
 					t.Errorf("warnings %q = %v, want one for the honeypot action on the message", unknownSender, w)
 				}
 			}
-			if n := q.logs.errors(); n != 0 {
+			if n := len(q.logs.Errors()); n != 0 {
 				t.Errorf("error logs = %d, want none", n)
 			}
 			if len(tt.wantCalls) == 0 || tt.wantCalls[len(tt.wantCalls)-1] != "CreateMessage" {
@@ -315,7 +295,7 @@ func TestUserInstalledAppDeleteFails(t *testing.T) {
 
 	h.send(msg)
 
-	if n := h.logs.errors(); n != 1 {
+	if n := len(h.logs.Errors()); n != 1 {
 		t.Errorf("error logs = %d, want 1", n)
 	}
 	embed := alertOf(h.rest.Created()[0])
@@ -407,11 +387,11 @@ func TestUserInstalledAppDuplicates(t *testing.T) {
 			if held := runHeld(h.svc.m, userID); held != tt.wantHeld {
 				t.Errorf("run claim held = %v, want %v", held, tt.wantHeld)
 			}
-			if n := h.logs.count(slog.LevelWarn); n != tt.wantWarns {
+			if n := len(h.logs.At(slog.LevelWarn, "")); n != tt.wantWarns {
 				t.Errorf("warnings = %d, want %d", n, tt.wantWarns)
 			}
 			if tt.wantWarns > 0 {
-				if w := h.logs.warnings(unknownSender); len(w) != 1 || w[0]["action"] != "duplicates" {
+				if w := h.logs.At(slog.LevelWarn, unknownSender); len(w) != 1 || w[0].Attrs["action"] != "duplicates" {
 					t.Errorf("warnings %q = %v, want one for the duplicates action", unknownSender, w)
 				}
 			}
@@ -460,7 +440,7 @@ func TestUncachedStaffDuplicates(t *testing.T) {
 	if runHeld(q.m, userID) {
 		t.Error("run claim held, want it released")
 	}
-	if n := q.logs.count(slog.LevelWarn); n != 0 {
+	if n := len(q.logs.At(slog.LevelWarn, "")); n != 0 {
 		t.Errorf("warnings = %d, want none", n)
 	}
 }
@@ -529,15 +509,15 @@ func TestUnresolvedDeleteBatch(t *testing.T) {
 			if got := deletedIDs(q.harness); !slices.Equal(got, tt.wantOne) {
 				t.Errorf("deleted singly %v, want %v", got, tt.wantOne)
 			}
-			w := q.logs.warnings(unknownSender)
+			w := q.logs.At(slog.LevelWarn, unknownSender)
 			if !tt.wantWarn {
 				if len(w) != 0 {
 					t.Errorf("warnings %v, want none", w)
 				}
 				return
 			}
-			if len(w) != 1 || w[0]["action"] != "deletes" || w[0]["message"] != fmt.Sprint(uint64(messageID(3))) ||
-				w[0]["skipped"] != "2" || w[0]["user"] != fmt.Sprint(uint64(userID)) {
+			if len(w) != 1 || w[0].Attrs["action"] != "deletes" || w[0].Attrs["message"] != fmt.Sprint(uint64(messageID(3))) ||
+				w[0].Attrs["skipped"] != "2" || w[0].Attrs["user"] != fmt.Sprint(uint64(userID)) {
 				t.Errorf("warnings %v, want one naming the first skipped message and the count", w)
 			}
 		})

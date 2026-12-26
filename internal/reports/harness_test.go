@@ -1,7 +1,6 @@
 package reports
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // IDs of the tests.
@@ -76,24 +76,6 @@ type testLocales struct{ i18ntest.Fixed }
 
 func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
 
-// logBuffer is the log's text.
-type logBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 // env is the module on an inline host over a fake Discord.
 type env struct {
 	t      *testing.T
@@ -102,7 +84,7 @@ type env struct {
 	host   *host.Host
 	clk    *clocktest.Clock
 	set    *liveSettings
-	log    *logBuffer
+	log    *logtest.Buffer
 	m      *Module
 }
 
@@ -164,7 +146,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	r := &discordtest.Rest{}
 	e := &env{
 		t: t, rest: r, client: discordtest.Client(r), clk: clocktest.New(time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)),
-		set: &liveSettings{s: Settings{Channel: staffRoom}}, log: &logBuffer{},
+		set: &liveSettings{s: Settings{Channel: staffRoom}}, log: &logtest.Buffer{},
 	}
 	cacheServer(t, e.client)
 	log := slog.New(slog.NewTextHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug}))

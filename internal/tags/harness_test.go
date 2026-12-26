@@ -1,7 +1,6 @@
 package tags
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
@@ -87,24 +87,6 @@ func (f *fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowfl
 	return out
 }
 
-// logBuf is a log handler's output, safe for concurrent writes.
-type logBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuf) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuf) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 // env is the module over a fresh database and faked Discord, its tags loaded, its settings
 // live (shadow off) unless changed.
 type env struct {
@@ -115,7 +97,7 @@ type env struct {
 	client *bot.Client
 	set    *settable
 	clk    *clocktest.Clock
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 	people *fakePeople
 	// doc is the access document the host's gate reads (newCmdEnv).
@@ -155,7 +137,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		c.Caches.AddMember(discord.Member{User: discord.User{ID: id, Username: "u" + id.String()[15:]}, GuildID: g, RoleIDs: roles})
 	}
 	e := &env{
-		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logBuf{}, people: &fakePeople{},
+		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logtest.Buffer{}, people: &fakePeople{},
 		set: newSettable(Settings{Prefix: "!", Cooldown: 5 * time.Second}),
 	}
 	e.doc = accesstest.NewDoc(accesstest.Roles([]snowflake.ID{staffRole}, nil))

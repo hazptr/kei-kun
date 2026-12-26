@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -213,7 +214,7 @@ func newOAuthEnv(t *testing.T, o oauthOpts) *oauthEnv {
 	if o.baseURL == "" {
 		o.baseURL = "http://" + testHost
 	}
-	h := &harness{t: t, logs: &logs{}, clock: newClock()}
+	h := &harness{t: t, logs: &logtest.Log{}, clock: newClock()}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(o.baseURL, "https://"), "http://")
 	var dbtx db.DBTX = noDB{}
 	if o.db {
@@ -246,10 +247,8 @@ func (e *oauthEnv) checkLogs() {
 	e.mu.Lock()
 	secrets = append(secrets, e.seen...)
 	e.mu.Unlock()
-	e.logs.mu.Lock()
-	defer e.logs.mu.Unlock()
-	for _, r := range e.logs.all {
-		line := r.msg + fmt.Sprint(r.attrs)
+	for _, r := range e.logs.All() {
+		line := r.String()
 		for _, s := range secrets {
 			if len(s) >= 8 && strings.Contains(line, s) {
 				e.t.Errorf("log %q holds a secret, code, state, token, verifier or cookie", line)
@@ -272,7 +271,7 @@ func (e *oauthEnv) restart(dbtx db.DBTX) *dashboard.Dashboard {
 	if e.wrap != nil {
 		access = e.wrap(access)
 	}
-	deps := testDeps(e.t, slog.New(logHandler{l: e.logs}), dbtx, access)
+	deps := testDeps(e.t, slog.New(e.logs), dbtx, access)
 	deps.Now, deps.Caps = e.clock.Now, e.caps
 	d, err := dashboard.New(cfg, deps)
 	if err != nil {
@@ -543,7 +542,7 @@ func TestSignInRefused(t *testing.T) {
 			t.Errorf("no refusal row for %d:\n%s", user, got)
 		}
 	}
-	if rs := e.logs.find("sign-in refused"); len(rs) != 4 || rs[0].level != slog.LevelInfo || rs[0].attrs["user_id"] != memberID.String() {
+	if rs := e.logs.Find("sign-in refused"); len(rs) != 4 || rs[0].Level != slog.LevelInfo || rs[0].Attrs["user_id"] != memberID.String() {
 		t.Errorf("refusal logs %+v", rs)
 	}
 }
@@ -728,13 +727,13 @@ func TestCallbackRefusals(t *testing.T) {
 	if token, _ := e.discord.calls(); token != 0 {
 		t.Errorf("token endpoint called %d times", token)
 	}
-	if rs := e.logs.find("sign-in error from Discord"); len(rs) != 1 || rs[0].attrs["error"] != "server_error" {
+	if rs := e.logs.Find("sign-in error from Discord"); len(rs) != 1 || rs[0].Attrs["error"] != "server_error" {
 		t.Errorf("error logs %+v", rs)
 	}
 	for _, msg := range []string{"sign-in expired", "sign-in cancelled", "sign-in without code"} {
-		for _, r := range e.logs.find(msg) {
-			if r.level != slog.LevelDebug {
-				t.Errorf("%q logged at %v", msg, r.level)
+		for _, r := range e.logs.Find(msg) {
+			if r.Level != slog.LevelDebug {
+				t.Errorf("%q logged at %v", msg, r.Level)
 			}
 		}
 	}
@@ -843,12 +842,12 @@ func TestSignInDiscordFailing(t *testing.T) {
 				t.Errorf("Degraded for Discord: %t, want %t (%s)", got, tt.degraded, healthtest.Text(&h))
 			}
 			if strings.HasPrefix(tt.name, "token invalid_client") || tt.name == "token refuses the client" {
-				if rs := e.logs.find("sign-in client refused"); len(rs) != 1 || rs[0].level != slog.LevelError {
+				if rs := e.logs.Find("sign-in client refused"); len(rs) != 1 || rs[0].Level != slog.LevelError {
 					t.Errorf("client refusal logs %+v", rs)
 				}
 			}
 			if tt.name == "token invalid_request" {
-				if rs := e.logs.find("sign-in code refused"); len(rs) != 1 || rs[0].level != slog.LevelDebug {
+				if rs := e.logs.Find("sign-in code refused"); len(rs) != 1 || rs[0].Level != slog.LevelDebug {
 					t.Errorf("refused request logs %+v", rs)
 				}
 			}

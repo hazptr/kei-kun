@@ -11,6 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // TestHealth: the honeypot notice, the detector's posts and the action queue; the mode is the
@@ -20,8 +21,8 @@ func TestHealth(t *testing.T) {
 	tc := clocktest.New(clock())
 	report := func(change func(m *Module)) core.Health {
 		m := &Module{
-			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.Now, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
-			now: tc.Now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour}),
+			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.Now, actionQueueBytes, nil, nil, slog.New(&logtest.Log{})),
+			now: tc.Now, log: slog.New(&logtest.Log{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour}),
 			notice: newNoticeState(),
 		}
 		change(m)

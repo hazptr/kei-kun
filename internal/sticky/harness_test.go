@@ -1,7 +1,6 @@
 package sticky
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -50,24 +50,6 @@ func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake
 		out[id] = people.Person{ID: id, Name: "user " + id.String()}
 	}
 	return out
-}
-
-// logBuf is a log handler's output, safe for concurrent writes.
-type logBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuf) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuf) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
 }
 
 // errLost is a call whose answer never came.
@@ -159,14 +141,14 @@ type env struct {
 	rest   *lossyREST
 	client *bot.Client
 	clk    *clocktest.Clock
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 	seq    snowflake.ID // the next message's place within its millisecond
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t, pool: testdb.Pool(t), rest: &lossyREST{Rest: &discordtest.Rest{}}, clk: clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)), logs: &logBuf{}}
+	e := &env{t: t, pool: testdb.Pool(t), rest: &lossyREST{Rest: &discordtest.Rest{}}, clk: clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)), logs: &logtest.Buffer{}}
 	e.client = discordtest.Client(e.rest.Rest)
 	seedCaches(t, e.client)
 	e.start(false)

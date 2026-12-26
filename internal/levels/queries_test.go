@@ -235,7 +235,7 @@ func TestRestart(t *testing.T) {
 			if _, ok := storedXP(t, pool, discordtest.GuildID, member2); !ok {
 				t.Error("member 2 not stored by Drain")
 			}
-			if n := h.logs.count(slog.LevelError, ""); n != 0 {
+			if n := len(h.logs.At(slog.LevelError, "")); n != 0 {
 				t.Errorf("%d error logs, want none", n)
 			}
 		})
@@ -281,7 +281,7 @@ func TestSettleAgainstPostgres(t *testing.T) {
 			t.Errorf("%s: written %v, seq %d, kept %v; want %v, %d, none", c.name, ok, seq, h.m.kept, c.written, c.seq)
 		}
 	}
-	if n := h.logs.count(slog.LevelError, "flush sequence mismatch"); n != 1 {
+	if n := len(h.logs.At(slog.LevelError, "flush sequence mismatch")); n != 1 {
 		t.Errorf("%d mismatch errors, want 1", n)
 	}
 }

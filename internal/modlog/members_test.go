@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -114,7 +115,7 @@ func TestJoinAndLeave(t *testing.T) {
 			h := newHarness(t, cfg)
 			h.svc.OnEvent(tt.event(h.client))
 			checkPosts(t, h, tt.want())
-			if n := h.logs.errors(); n != 0 {
+			if n := len(h.logs.Errors()); n != 0 {
 				t.Errorf("%d error logs", n)
 			}
 		})
@@ -227,7 +228,7 @@ func TestMemberPostFails(t *testing.T) {
 	h := newHarness(t, baseConfig())
 	h.rest.Fail(discordtest.MethodCreateMessage, errPost)
 	h.svc.OnEvent(discordtest.MemberJoin(h.client, guildID, discord.Member{User: discord.User{ID: authorID}}))
-	if n := h.logs.errors(); n != 1 {
+	if n := len(h.logs.Errors()); n != 1 {
 		t.Errorf("%d error logs, want the post failure once", n)
 	}
 }
@@ -369,7 +370,7 @@ func TestAudit(t *testing.T) {
 					t.Errorf("REST call %+v, want only log posts", c)
 				}
 			}
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 		})
@@ -471,33 +472,18 @@ func TestPurge(t *testing.T) {
 		m.ID, m.CreatedAt = snowflake.New(now.Add(-age)), now.Add(-age) // the purge reads the age from the ID
 		h.create(m)
 	}
-	logs := make(chan slog.Record, 10)
-	h.logs.mu.Lock()
-	h.logs.notify = logs
-	h.logs.mu.Unlock()
-
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		h.svc.RunPurge(ctx, time.Hour)
 	}()
-	r := waitLog(t, logs)
+	waitLog(t, h.logs, "purged message cache")
 	cancel()
 	<-done
 
-	if r.Message != "purged message cache" || r.Level != slog.LevelInfo {
-		t.Errorf("log = %s %q, want info purged message cache", r.Level, r.Message)
-	}
-	var rows int64
-	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == "rows" {
-			rows = a.Value.Int64()
-		}
-		return true
-	})
-	if rows != 2 {
-		t.Errorf("logged rows = %d, want 2", rows)
+	if r := h.logs.At(slog.LevelInfo, "purged message cache"); len(r) != 1 || r[0].Attrs["rows"] != "2" {
+		t.Errorf("logged %q, want one line of 2 rows", r)
 	}
 	got := h.cached(t)
 	if len(got) != 2 || got[0].MessageID != int64(snowflake.New(now.Add(-ages[1]))) ||
@@ -510,22 +496,17 @@ func TestPurgeFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
 	h.breakCache(t)
-	logs := make(chan slog.Record, 10)
-	h.logs.mu.Lock()
-	h.logs.notify = logs
-	h.logs.mu.Unlock()
-
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		h.svc.RunPurge(ctx, time.Hour)
 	}()
-	r := waitLog(t, logs)
+	waitLog(t, h.logs, "purge message cache")
 	cancel()
 	<-done
-	if r.Level != slog.LevelError {
-		t.Errorf("log = %s %q, want an error", r.Level, r.Message)
+	if n := len(h.logs.At(slog.LevelError, "purge message cache")); n != 1 {
+		t.Errorf("%d errors, want 1", n)
 	}
 }
 
@@ -540,7 +521,7 @@ func TestPurgeAtShutdown(t *testing.T) {
 	cancel()
 	h.svc.RunPurge(ctx, time.Hour) // returns at once
 
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d error logs during shutdown, want none", n)
 	}
 	if got := h.cached(t); len(got) != 1 {
@@ -548,16 +529,12 @@ func TestPurgeAtShutdown(t *testing.T) {
 	}
 }
 
-// waitLog returns the next log record, failing the test if none comes within 30 seconds.
-func waitLog(tb testing.TB, logs <-chan slog.Record) slog.Record {
+// waitLog waits for a record with message msg, failing the test if none comes within 30 seconds.
+func waitLog(tb testing.TB, logs *logtest.Log, msg string) {
 	tb.Helper()
-	ctx, cancel := context.WithTimeout(tb.Context(), 30*time.Second)
-	defer cancel()
 	select {
-	case r := <-logs:
-		return r
-	case <-ctx.Done():
-		tb.Fatal("no log record within 30 s")
-		return slog.Record{}
+	case <-logs.Logged(msg):
+	case <-time.After(30 * time.Second):
+		tb.Fatalf("%q not logged within 30 s: %q", msg, logs.All())
 	}
 }

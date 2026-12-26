@@ -531,7 +531,7 @@ linters:
         # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.
         restlimit-leaf:
           list-mode: strict
-          files: ["**/internal/restlimit/**"]
+          files: ["**/internal/restlimit/**", "!$test"]
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
@@ -574,6 +574,8 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/goldentest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/clocktest$
+              desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/logtest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/healthtest$
               desc: test-only package; import it from _test.go files

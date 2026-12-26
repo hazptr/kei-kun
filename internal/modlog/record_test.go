@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"maps"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -296,19 +297,13 @@ func TestPurgeBatches(t *testing.T) {
 	if pauses != 4 {
 		t.Errorf("paused %d times, want 4 (after each full batch)", pauses)
 	}
-	h.logs.mu.Lock()
-	defer h.logs.mu.Unlock()
-	got := map[string]int64{}
-	for i := range h.logs.records {
-		r := h.logs.records[i]
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "rows" {
-				got[r.Message] = a.Value.Int64()
-			}
-			return true
-		})
+	got := map[string]string{}
+	for _, r := range h.logs.All() {
+		if rows, ok := r.Attrs["rows"]; ok {
+			got[r.Message] = rows
+		}
 	}
-	if got["purged message cache"] != 2*batch+1 || got["purged message log"] != 2*batch || len(got) != 2 {
+	if want := map[string]string{"purged message cache": strconv.Itoa(2*batch + 1), "purged message log": strconv.Itoa(2 * batch)}; !maps.Equal(got, want) {
 		t.Errorf("logged = %v, want both totals", got)
 	}
 }
@@ -332,7 +327,7 @@ func TestPurgeStopsWithContext(t *testing.T) {
 	if got := h.count(t, "message_log"); got != 3 {
 		t.Errorf("message log rows left = %d, want all 3 (the run ended first)", got)
 	}
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d error logs at shutdown, want none", n)
 	}
 }
@@ -350,7 +345,7 @@ func TestPurgeLogFails(t *testing.T) {
 	if got := h.count(t, "message_cache"); got != 0 {
 		t.Errorf("cached messages left = %d, want none", got)
 	}
-	if n := h.logs.errors(); n != 2 {
+	if n := len(h.logs.Errors()); n != 2 {
 		t.Errorf("%d error logs, want the message log's and the copies'", n)
 	}
 }
@@ -480,7 +475,7 @@ func TestRecordFailureKeepsCache(t *testing.T) {
 	if len(got) != 2 || got[0].Content != "old" || got[1].Content != "bulk" {
 		t.Errorf("cache = %+v, want both messages unchanged", got)
 	}
-	if n := h.logs.errors(); n != 3 {
+	if n := len(h.logs.Errors()); n != 3 {
 		t.Errorf("%d error logs, want one per failed event", n)
 	}
 	if n := len(h.rest.Created()); n != 3 {

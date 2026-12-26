@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
@@ -566,35 +567,6 @@ func (p *fakePosts) all() []sentPost {
 	return slices.Clone(p.posts)
 }
 
-// logs records log records' levels and messages.
-type logs struct {
-	mu   sync.Mutex
-	recs []slog.Record
-}
-
-func (l *logs) Enabled(context.Context, slog.Level) bool { return true }
-func (l *logs) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.recs = append(l.recs, r.Clone())
-	return nil
-}
-func (l *logs) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logs) WithGroup(string) slog.Handler      { return l }
-
-// count is the records at level with message msg ("" any).
-func (l *logs) count(level slog.Level, msg string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.recs {
-		if r := &l.recs[i]; r.Level == level && (msg == "" || r.Message == msg) {
-			n++
-		}
-	}
-	return n
-}
-
 // testLocales is i18ntest.Fixed with no command description localisations.
 type testLocales struct{ i18ntest.Fixed }
 
@@ -760,7 +732,7 @@ type harness struct {
 	members *fakeMembers
 	roles   *fakeRoles
 	posts   *fakePosts
-	logs    *logs
+	logs    *logtest.Log
 	would   shadowlogtest.Log
 	client  *bot.Client
 	rest    *discordtest.Rest
@@ -840,7 +812,7 @@ func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) 
 func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int, p *i18n.Printer) *harness {
 	t.Helper()
 	h := &harness{
-		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s},
+		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logtest.Log{}, set: &liveSettings{s: s},
 		global: &fakeGlobal{}, draw: &fakeDrawer{}, cards: newFakeLook(),
 		people: &fakePeople{known: map[snowflake.ID]people.Person{}}, avatars: &fakeAvatars{},
 	}

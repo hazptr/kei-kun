@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // The drop reports of ADR 0014 G5b: the subjects of protected items the queue dropped, in a
@@ -126,7 +127,7 @@ func TestReportFull(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				r := &reports{}
-				q := newReportQueue(1, tt.maxItems, tt.maxBytes, nil, r, slog.New(&logRecorder{}))
+				q := newReportQueue(1, tt.maxItems, tt.maxBytes, nil, r, slog.New(slog.DiscardHandler))
 				for s := range snowflake.ID(3) { // not started: they wait
 					q.Enqueue(t.Context(), subjectItem(s+1, 100))
 				}
@@ -221,7 +222,7 @@ func TestReportSkips(t *testing.T) {
 				if tt.report {
 					rep = r
 				}
-				q := newReportQueue(1, 2, 1<<20, nil, rep, slog.New(&logRecorder{}))
+				q := newReportQueue(1, 2, 1<<20, nil, rep, slog.New(slog.DiscardHandler))
 				q.Enqueue(t.Context(), subjectItem(1, 1))
 				q.Enqueue(t.Context(), subjectItem(2, 1)) // full, and the low share too
 				before := q.Stats().Dropped
@@ -251,7 +252,7 @@ func TestReportForgetsAdmitted(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := newReportQueue(1, 4, 1<<20, nil, r, slog.New(&logRecorder{}))
+		q := newReportQueue(1, 4, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 		for s := range snowflake.ID(4) {
 			q.Enqueue(t.Context(), subjectItem(s+1, 1))
 		}
@@ -298,7 +299,7 @@ func TestReportHeldByGlobal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
 		r := &reports{}
-		q := newReportQueue(1, 2, 1<<20, g, r, slog.New(&logRecorder{}))
+		q := newReportQueue(1, 2, 1<<20, g, r, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		until := g.set(4 * time.Minute)
 		synctest.Wait()
@@ -337,7 +338,7 @@ func TestReportShutdown(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &reports{}
-			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(&logRecorder{}))
+			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 			endJob := startQueue(t, q)
 			q.Enqueue(t.Context(), blockingItem(1, nil)) // runs until the cut cancels it
 			synctest.Wait()
@@ -376,7 +377,7 @@ func TestReportShutdown(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			g := &fakeGlobal{}
 			r := &reports{}
-			q := newReportQueue(1, 100, 1<<20, g, r, slog.New(&logRecorder{}))
+			q := newReportQueue(1, 100, 1<<20, g, r, slog.New(slog.DiscardHandler))
 			endJob := startQueue(t, q)
 			g.set(time.Hour)
 			synctest.Wait()
@@ -395,7 +396,7 @@ func TestReportShutdown(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &reports{}
-			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(&logRecorder{}))
+			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 			q.Enqueue(t.Context(), subjectItem(2, 1))
 			q.Enqueue(t.Context(), subjectItem(3, 1))
 			ended, cancel := context.WithCancel(t.Context())
@@ -417,7 +418,7 @@ func TestReportShutdown(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &reports{}
-			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(&logRecorder{}))
+			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 			endJob := startQueue(t, q)
 			release := make(chan struct{})
 			q.Enqueue(t.Context(), blockingItem(1, release))
@@ -444,7 +445,7 @@ func TestReportShutdown(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &reports{}
-			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(&logRecorder{}))
+			q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 			q.Enqueue(t.Context(), subjectItem(2, 1))
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
@@ -464,7 +465,7 @@ func TestReportDrainRace(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(&logRecorder{}))
+		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		release := make(chan struct{})
 		q.Enqueue(t.Context(), blockingItem(1, release))
@@ -513,7 +514,7 @@ func TestReportTimerDuringDrain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				r := &reports{}
-				q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(&logRecorder{}))
+				q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 				endJob := startQueue(t, q)
 				release := make(chan struct{})
 				q.Enqueue(t.Context(), blockingItem(1, release))
@@ -555,7 +556,7 @@ func TestReportAfterDrain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		logs := &logRecorder{}
+		logs := &logtest.Log{}
 		q := newReportQueue(1, 100, 1<<20, nil, r, slog.New(logs))
 		if err := q.Drain(t.Context()); err != nil {
 			t.Fatal(err)
@@ -571,15 +572,8 @@ func TestReportAfterDrain(t *testing.T) {
 		if st := q.Stats(); st.Protected != 1 || st.ProtectedReason != "shutdown" {
 			t.Errorf("stats = %+v, want the drop counted", st)
 		}
-		logs.mu.Lock()
-		defer logs.mu.Unlock()
-		var found map[string]string
-		for i := range logs.records {
-			if rec := logs.records[i]; rec.Message == "action dropped after drop report" && rec.Level == slog.LevelWarn {
-				found = attrs(rec)
-			}
-		}
-		if found["key"] != "7" || found["subject"] != "10" || found["reason"] != "shutdown" {
+		found := logs.At(slog.LevelWarn, "action dropped after drop report")
+		if len(found) != 1 || found[0].Attrs["key"] != "7" || found[0].Attrs["subject"] != "10" || found[0].Attrs["reason"] != "shutdown" {
 			t.Errorf("warning = %v, want key 7, subject 10, reason shutdown", found)
 		}
 	})
@@ -628,7 +622,7 @@ func TestReportJobContext(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(&logRecorder{}))
+		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		release := make(chan struct{})
 		defer close(release)
@@ -651,7 +645,7 @@ func TestReportUnits(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &reports{}
-		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(&logRecorder{}))
+		q := newReportQueue(1, 1, 1<<20, nil, r, slog.New(slog.DiscardHandler))
 		q.Enqueue(t.Context(), subjectItem(1, 1))
 		it := subjectItem(10, 1)
 		it.Drop = func() int { return 3 }
@@ -698,7 +692,7 @@ func TestDrainWaitsForTimerReport(t *testing.T) {
 		q = New(Config{
 			Workers: 1, MaxItems: 1, Timeout: time.Hour, Bookkeeping: 5 * time.Second,
 			BacklogDepth: 500, BacklogAge: backlogAge, MaxBytes: 1 << 20, Report: report,
-		}, time.Now, slog.New(&logRecorder{}))
+		}, time.Now, slog.New(slog.DiscardHandler))
 		q.Enqueue(t.Context(), subjectItem(1, 1))
 		q.Enqueue(t.Context(), subjectItem(10, 1)) // queue full
 		time.Sleep(dropnote.Quiet)

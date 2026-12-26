@@ -167,7 +167,7 @@ func TestHandlersNeverCallDiscord(t *testing.T) {
 	if !slices.Equal(named, wantNamed) || files != 0 {
 		t.Errorf("mod log posts named %v, files %d; want %v, 0 (the bulk transcript is short)", named, files, wantNamed)
 	}
-	if n := h.logs.errors(); n != 0 {
+	if n := len(h.logs.Errors()); n != 0 {
 		t.Errorf("%d error logs", n)
 	}
 }

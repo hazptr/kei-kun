@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // The byte bound of ADR 0014 G9, on one shard of 1250 slots and 3 MiB, the default split.
@@ -51,7 +53,7 @@ func del(id, ch snowflake.ID) *events.GuildMessageDelete {
 // the event it runs first; started is closed once it does.
 type blockedOwner struct {
 	h        *host.Host
-	logs     *logs
+	logs     *logtest.Log
 	clk      *clocktest.Clock
 	started  chan struct{}
 	release  chan struct{}
@@ -353,9 +355,9 @@ func TestProtectedDropWarningAndDetail(t *testing.T) {
 	if got := healthOf(t, o.h, "own"); got.State != core.StateOK || len(got.Health.Problems) != 0 {
 		t.Errorf("a minute after the last drop: %+v, want OK", got)
 	}
-	warns := o.logs.find(slogWarn, "queue full, events dropped")
-	if len(warns) != 2 || warns[0].attrs["dropped"] != "1" || warns[0].attrs["protected"] != "0" ||
-		warns[1].attrs["dropped"] != "1" || warns[1].attrs["protected"] != "1" {
+	warns := o.logs.At(slog.LevelWarn, "queue full, events dropped")
+	if len(warns) != 2 || warns[0].Attrs["dropped"] != "1" || warns[0].Attrs["protected"] != "0" ||
+		warns[1].Attrs["dropped"] != "1" || warns[1].Attrs["protected"] != "1" {
 		t.Errorf("warnings = %+v, want the first drop (none protected), then the pending one (protected) a minute later", warns)
 	}
 	o.finish(t)

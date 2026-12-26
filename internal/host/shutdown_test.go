@@ -3,6 +3,7 @@ package host_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -119,8 +120,8 @@ func TestShutdownDeadline(t *testing.T) {
 	if got := healthOf(t, h, "stuck").Host; got.Discarded != 3 || got.Queued != 0 {
 		t.Errorf("stats = %+v, want 3 discarded, none queued", got)
 	}
-	recs := logs.find(slogWarn, "shutdown discarded queued events")
-	if len(recs) != 1 || recs[0].attrs["module"] != "stuck" || recs[0].attrs["discarded"] != "3" {
+	recs := logs.At(slog.LevelWarn, "shutdown discarded queued events")
+	if len(recs) != 1 || recs[0].Attrs["module"] != "stuck" || recs[0].Attrs["discarded"] != "3" {
 		t.Errorf("discard logs = %+v, want one for stuck counting 3", recs)
 	}
 	close(release)

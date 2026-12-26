@@ -19,6 +19,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 )
 
@@ -572,7 +573,7 @@ func TestResolveBucketFull(t *testing.T) {
 	us := newUsers(discord.User{ID: 1, Username: "ann"}, discord.User{ID: 2, Username: "bob"}, discord.User{ID: 3, Username: "cy"})
 	us.errs[1], us.errs[2] = context.DeadlineExceeded, context.DeadlineExceeded
 	c := newClock()
-	l := &records{}
+	l := &logtest.Log{}
 	r, err := people.New(people.Deps{Log: slog.New(l), Now: c.Now, GuildID: guild, Members: newMembers(), REST: us})
 	if err != nil {
 		t.Fatal(err)
@@ -581,8 +582,8 @@ func TestResolveBucketFull(t *testing.T) {
 	if got[1].Name != "" || got[2].Name != "" || people.CacheLen(r) != 0 {
 		t.Errorf("%+v, cached %d", got, people.CacheLen(r))
 	}
-	if l.count(slog.LevelInfo, "user lookups backing off") != 1 || l.count(slog.LevelWarn, "") != 0 {
-		t.Errorf("logs %v", l.all())
+	if len(l.At(slog.LevelInfo, "user lookups backing off")) != 1 || len(l.At(slog.LevelWarn, "")) != 0 {
+		t.Errorf("logs %v", l.All())
 	}
 	before := len(us.callsSoFar())
 	c.Advance(5*time.Second - time.Nanosecond)
@@ -600,7 +601,7 @@ func TestResolvePanic(t *testing.T) {
 	t.Parallel()
 	us := newUsers(discord.User{ID: 1, Username: "ann"})
 	us.panics[1] = true
-	l := &records{}
+	l := &logtest.Log{}
 	r, err := people.New(people.Deps{Log: slog.New(l), Now: newClock().Now, GuildID: guild, Members: newMembers(), REST: us})
 	if err != nil {
 		t.Fatal(err)
@@ -608,8 +609,8 @@ func TestResolvePanic(t *testing.T) {
 	if got := r.Resolve(t.Context(), []snowflake.ID{1}, nil)[1]; got.Name != "" || people.CacheLen(r) != 0 {
 		t.Errorf("%+v, cached %d", got, people.CacheLen(r))
 	}
-	if l.count(slog.LevelError, "look up user panicked") != 1 {
-		t.Errorf("logs %v", l.all())
+	if len(l.At(slog.LevelError, "look up user panicked")) != 1 {
+		t.Errorf("logs %v", l.All())
 	}
 	us.mu.Lock()
 	us.panics[1] = false
@@ -633,45 +634,6 @@ func TestResolveHintBeforeCache(t *testing.T) {
 	}
 }
 
-// records is a slog handler keeping every record's level and message.
-type records struct {
-	mu   sync.Mutex
-	recs []slog.Record
-}
-
-func (h *records) Enabled(context.Context, slog.Level) bool { return true }
-func (h *records) Handle(_ context.Context, r slog.Record) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.recs = append(h.recs, r)
-	return nil
-}
-func (h *records) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h *records) WithGroup(string) slog.Handler      { return h }
-
-// count is how many records have level and msg ("" any message).
-func (h *records) count(level slog.Level, msg string) int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	n := 0
-	for i := range h.recs {
-		if r := &h.recs[i]; r.Level == level && (msg == "" || r.Message == msg) {
-			n++
-		}
-	}
-	return n
-}
-
-func (h *records) all() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := make([]string, 0, len(h.recs))
-	for i := range h.recs {
-		out = append(out, h.recs[i].Level.String()+" "+h.recs[i].Message)
-	}
-	return out
-}
-
 // TestResolve429RealClient: a 429 without a bucket header, which disgo retries back to back up
 // to its retry limit, starts the backoff: only the first lookup sends, the other users aren't
 // asked about, nothing is cached, and one record says so.
@@ -689,7 +651,7 @@ func TestResolve429RealClient(t *testing.T) {
 	t.Cleanup(srv.Close)
 	client := rest.NewClient("test-token", rest.WithURL(srv.URL+"/api/v10"), rest.WithLogger(slog.New(slog.DiscardHandler)))
 	t.Cleanup(func() { client.Close(t.Context()) })
-	l := &records{}
+	l := &logtest.Log{}
 	c := newClock()
 	r, err := people.New(people.Deps{Log: slog.New(l), Now: c.Now, GuildID: guild, Members: newMembers(), REST: rest.New(client)})
 	if err != nil {
@@ -708,8 +670,8 @@ func TestResolve429RealClient(t *testing.T) {
 	if n, most := requests.Load(), int64(client.RateLimiter().MaxRetries()); n > most {
 		t.Errorf("%d requests, want at most %d (one lookup's retries)", n, most)
 	}
-	if people.CacheLen(r) != 0 || l.count(slog.LevelInfo, "user lookups backing off") != 1 || l.count(slog.LevelWarn, "") != 0 {
-		t.Errorf("cached %d, logs %v", people.CacheLen(r), l.all())
+	if people.CacheLen(r) != 0 || len(l.At(slog.LevelInfo, "user lookups backing off")) != 1 || len(l.At(slog.LevelWarn, "")) != 0 {
+		t.Errorf("cached %d, logs %v", people.CacheLen(r), l.All())
 	}
 	before := requests.Load()
 	r.Resolve(t.Context(), ids, nil)

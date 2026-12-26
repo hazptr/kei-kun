@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -67,39 +66,12 @@ func (s *fakeServer) Fetch(ctx context.Context, rawURL string, v extindex.Valida
 	return extindex.Fetched{Body: body, Hash: sum, Validators: extindex.Validators{ETag: etag}}, nil
 }
 
-// logRecorder keeps every record's level and message.
-type logRecorder struct {
-	mu   sync.Mutex
-	recs []string // "LEVEL message"
-}
-
-func (*logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.recs = append(l.recs, r.Level.String()+" "+r.Message)
-	return nil
-}
-
-func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
-
-// has reports whether rec ("LEVEL message") was logged.
-func (l *logRecorder) has(rec string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Contains(l.recs, rec)
-}
-
 // warnings are the messages logged at warn or above.
-func (l *logRecorder) warnings() []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func warnings(l *logtest.Log) []string {
 	var out []string
-	for _, r := range l.recs {
-		if lvl, msg, ok := strings.Cut(r, " "); ok && (lvl == "WARN" || lvl == "ERROR") {
-			out = append(out, msg)
+	for _, r := range l.All() {
+		if r.Level >= slog.LevelWarn {
+			out = append(out, r.Message)
 		}
 	}
 	return out
@@ -119,7 +91,7 @@ type harness struct {
 	clock  *clocktest.Clock
 	ix     *live[extindex.Settings]
 	set    *live[Settings]
-	logs   *logRecorder
+	logs   *logtest.Log
 	would  shadowlogtest.Log
 	// locales picks the printer of an answer; English by default.
 	locales answerLocales
@@ -137,7 +109,7 @@ func newHarness(t *testing.T) *harness {
 		ix:      &live[extindex.Settings]{},
 		set:     &live[Settings]{},
 		caches:  discordtest.Caches(),
-		logs:    &logRecorder{},
+		logs:    &logtest.Log{},
 		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()},
 		ctx:     t.Context(),
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -163,7 +164,7 @@ type noticeEnv struct {
 	}
 	live  *liveSettings
 	store *memNotices
-	logs  *logRecorder
+	logs  *logtest.Log
 	would *shadowlogtest.Log
 }
 
@@ -212,7 +213,7 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	}
 	live := &liveSettings{v: set}
 	shared := &noticeShared{v: o.shared}
-	logs, would := &logRecorder{}, &shadowlogtest.Log{}
+	logs, would := &logtest.Log{}, &shadowlogtest.Log{}
 	m := New(Deps{
 		GuildID: guildID, Settings: live, Shared: shared, LogChannels: func() []snowflake.ID { return o.logs },
 		Locales: i18n.NewLocales(i18ntest.Catalog(t), shared), Access: testAccess(staffRole), DB: nopDB{}, Cases: nopCases{},
@@ -718,7 +719,7 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 	if got := healthtest.Figure(&h, "Old notice"); (got == "Not deleted <"+noticeLink(chanA, messageID(1))+">") != kept || !kept && got != "" {
 		t.Errorf("Old notice = %q", got)
 	}
-	if n := e.logs.find("honeypot notice: old message not deleted"); (n == 1) != kept {
+	if n := len(e.logs.Find("honeypot notice: old message not deleted")); (n == 1) != kept {
 		t.Errorf("old message not deleted logged %d times", n)
 	}
 	failed := strings.Contains(degr, "Refused") || strings.Contains(degr, "Missing")
@@ -782,8 +783,8 @@ func TestNoticeSettles(t *testing.T) {
 					t.Errorf("change: calls %v, want %v", got, tt.afterSet)
 				}
 				quiet("change")
-				if tt.shadow && e.logs.find("honeypot notice: would post") != 1 {
-					t.Errorf("would post logged %d times, want once", e.logs.find("honeypot notice: would post"))
+				if tt.shadow && len(e.logs.Find("honeypot notice: would post")) != 1 {
+					t.Errorf("would post logged %d times, want once", len(e.logs.Find("honeypot notice: would post")))
 				}
 				if tt.shadow {
 					e.would.Want(t, shadowlog.Entry{Kind: shadowlog.KindNoticePost, Channel: honeypotCh})
@@ -838,8 +839,8 @@ func TestNoticeRetry(t *testing.T) {
 				if got := failedActions(t, e.m); got != 0 {
 					t.Errorf("Failed actions = %d, want 0", got)
 				}
-				if e.logs.errors() != 0 || e.logs.find("honeypot notice failed") != 3 {
-					t.Errorf("%d error logs, %d warnings; want none, one per try", e.logs.errors(), e.logs.find("honeypot notice failed"))
+				if len(e.logs.Errors()) != 0 || len(e.logs.Find("honeypot notice failed")) != 3 {
+					t.Errorf("%d error logs, %d warnings; want none, one per try", len(e.logs.Errors()), len(e.logs.Find("honeypot notice failed")))
 				}
 			})
 		})
@@ -951,7 +952,7 @@ func TestNoticeAdoption(t *testing.T) {
 		if m, _ := r.Message(messageID(2)); !isCard(&m) || m.Content != "" {
 			t.Errorf("message %+v, want the card", m)
 		}
-		if e.logs.find("honeypot notice: other bot messages left") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
+		if len(e.logs.Find("honeypot notice: other bot messages left")) != 1 || len(e.logs.Find("honeypot notice: scan found no notice")) != 0 {
 			t.Error("want the older bot message counted and no scan-found-none line")
 		}
 	})
@@ -980,7 +981,7 @@ func TestNoticeAdoption(t *testing.T) {
 			if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit, mPost}) {
 				t.Errorf("calls %v, want the scan, the failed edit, a post", got)
 			}
-			if e.logs.find("honeypot notice: adopted message gone") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
+			if len(e.logs.Find("honeypot notice: adopted message gone")) != 1 || len(e.logs.Find("honeypot notice: scan found no notice")) != 0 {
 				t.Error("want the adopted message logged gone, not the scan finding none")
 			}
 		})
@@ -989,7 +990,7 @@ func TestNoticeAdoption(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			e := newNoticeEnv(t, noticeOpts{})
-			if e.logs.find("honeypot notice: scan found no notice") != 1 {
+			if len(e.logs.Find("honeypot notice: scan found no notice")) != 1 {
 				t.Error("no scan-found-none line")
 			}
 		})

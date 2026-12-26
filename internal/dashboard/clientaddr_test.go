@@ -1,13 +1,14 @@
 package dashboard
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // TestClientAddr: the header counts only from a trusted peer; X-Forwarded-For is walked from
@@ -83,7 +84,7 @@ func TestClientAddr(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			l := &testLogs{}
+			l := &logtest.Log{}
 			d := &Dashboard{cfg: c, log: slog.New(l), now: time.Now}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/login", http.NoBody)
 			r.RemoteAddr = tt.peer
@@ -94,14 +95,14 @@ func TestClientAddr(t *testing.T) {
 			if got := d.clientOf(r).key; got != tt.want {
 				t.Errorf("key = %q, want %q", got, tt.want)
 			}
-			if got := l.has("client address header unusable", slog.LevelWarn); got != tt.badLog {
+			if got := len(l.At(slog.LevelWarn, "client address header unusable")) != 0; got != tt.badLog {
 				t.Errorf("unusable-header warning %t, want %t", got, tt.badLog)
 			}
 			if got := !d.headerFailedAt.IsZero(); got != tt.badLog {
 				t.Errorf("health problem noted %t, want %t", got, tt.badLog)
 			}
-			for _, line := range l.lines() {
-				if strings.Contains(line, "198.51.100.7") {
+			for _, line := range l.All() {
+				if strings.Contains(line.String(), "198.51.100.7") {
 					t.Errorf("log %q holds the header's address", line)
 				}
 			}
@@ -161,47 +162,6 @@ func TestParseProxyConfig(t *testing.T) {
 	}
 }
 
-// testLogs captures records for the internal tests.
-type testLogs struct {
-	recs []slog.Record
-}
-
-func (l *testLogs) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *testLogs) Handle(_ context.Context, r slog.Record) error {
-	l.recs = append(l.recs, r)
-	return nil
-}
-
-func (l *testLogs) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *testLogs) WithGroup(string) slog.Handler      { return l }
-
-func (l *testLogs) has(msg string, level slog.Level) bool {
-	for i := range l.recs {
-		r := &l.recs[i]
-		if r.Message == msg && r.Level == level {
-			return true
-		}
-	}
-	return false
-}
-
-// lines are the records as text, attributes included.
-func (l *testLogs) lines() []string {
-	out := make([]string, 0, len(l.recs))
-	for i := range l.recs {
-		r := &l.recs[i]
-		var b strings.Builder
-		b.WriteString(r.Message)
-		r.Attrs(func(a slog.Attr) bool {
-			b.WriteString(" " + a.String())
-			return true
-		})
-		out = append(out, b.String())
-	}
-	return out
-}
-
 // TestClientCounts: a failure counts only with the backoff on (not https without trusted
 // proxies), a usable header from a trusted peer or a public peer of its own, and a page load.
 func TestClientCounts(t *testing.T) {
@@ -248,7 +208,7 @@ func TestClientCounts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			d := &Dashboard{cfg: c, log: slog.New(&testLogs{}), now: time.Now}
+			d := &Dashboard{cfg: c, log: slog.New(slog.DiscardHandler), now: time.Now}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/callback", http.NoBody)
 			r.RemoteAddr = tt.peer
 			if tt.hdr != nil {
@@ -278,7 +238,7 @@ func TestHeaderWarningRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	l := &testLogs{}
+	l := &logtest.Log{}
 	d := &Dashboard{cfg: c, log: slog.New(l), now: func() time.Time { return now }}
 	send := func() {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/login", http.NoBody)
@@ -291,17 +251,7 @@ func TestHeaderWarningRateLimited(t *testing.T) {
 	}
 	now = now.Add(problemWindow)
 	send()
-	var warns, debugs int
-	for i := range l.recs {
-		switch l.recs[i].Level {
-		case slog.LevelWarn:
-			warns++
-		case slog.LevelDebug:
-			debugs++
-		default:
-		}
-	}
-	if warns != 2 || debugs != 2 {
+	if warns, debugs := len(l.At(slog.LevelWarn, "")), len(l.At(slog.LevelDebug, "")); warns != 2 || debugs != 2 {
 		t.Errorf("%d warnings and %d debug lines, want 2 and 2", warns, debugs)
 	}
 }

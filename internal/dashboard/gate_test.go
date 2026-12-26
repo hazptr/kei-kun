@@ -170,10 +170,10 @@ func TestLookupCancelled(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("answered %d %s", rec.Code, rec.Body)
 	}
-	if r := h.logs.find("dashboard request failed"); len(r) != 0 {
+	if r := h.logs.Find("dashboard request failed"); len(r) != 0 {
 		t.Errorf("error log %+v", r)
 	}
-	if r := h.logs.find("api request cancelled"); len(r) != 1 || r[0].level != slog.LevelDebug {
+	if r := h.logs.Find("api request cancelled"); len(r) != 1 || r[0].Level != slog.LevelDebug {
 		t.Errorf("debug log %+v", r)
 	}
 }

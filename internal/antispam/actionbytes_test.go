@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -39,17 +40,7 @@ import (
 // database, so a raid of a thousand bans fits a synctest bubble.
 
 // releasedTwice counts the action queue's released-twice errors.
-func (l *logRecorder) releasedTwice() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Message == "action queue bytes released twice" {
-			n++
-		}
-	}
-	return n
-}
+func releasedTwice(l *logtest.Log) int { return len(l.Find("action queue bytes released twice")) }
 
 // queueBytes is the action queue's byte counter.
 func queueBytes(q *actionq.Queue) int64 { return q.Stats().Bytes }
@@ -238,18 +229,18 @@ func (f *fakeREST) callLog() []string {
 // fakeModule is the module on fakes, its honeypot banning, on now: time.Now inside a synctest
 // bubble (the bubble's clock), clock outside, where the real clock would leave the test messages'
 // IDs behind. size replaces the estimate unless nil.
-func fakeModule(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logRecorder) {
+func fakeModule(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logtest.Log) {
 	m, logs, _ := fakeModuleClient(r, size, now)
 	return m, logs
 }
 
 // fakeModuleClient is fakeModule, also returning the client whose caches the module reads.
-func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logRecorder, *bot.Client) {
+func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logtest.Log, *bot.Client) {
 	c := discordtest.Client(&discordtest.Rest{})
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID, OwnerID: ownerID}})
 	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: guildID})
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: guildID, Permissions: discord.PermissionSendMessages})
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	settings := core.Fixed(Settings{
 		HoneypotChannel: honeypotCh, HoneypotAction: ActionBan, HoneypotDeleteSpan: time.Hour,
 		Dup: DupConfig{Channels: 3, Copies: 5, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
@@ -332,8 +323,8 @@ func TestDeleteBatchCharges(t *testing.T) {
 	}
 	close(openBulk)
 	waitFor(t, m.queue.Settled(), "idle queue")
-	if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-		t.Errorf("bytes after the batch = %d (released twice %d), want 0", got, logs.releasedTwice())
+	if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
+		t.Errorf("bytes after the batch = %d (released twice %d), want 0", got, releasedTwice(logs))
 	}
 	if got, want := r.deletedIDs(), []snowflake.ID{messageID(2), messageID(3)}; !slices.Equal(got, want) {
 		t.Errorf("deleted = %v, want %v: the refused delete stays", got, want)
@@ -351,7 +342,7 @@ func (panickingSettings) Current() Settings {
 // when the batch is dropped.
 func TestDeleteBatchReleases(t *testing.T) {
 	t.Parallel()
-	queueBatch := func(t *testing.T) (*Module, *logRecorder) {
+	queueBatch := func(t *testing.T) (*Module, *logtest.Log) {
 		t.Helper()
 		m, logs := fakeModule(&fakeREST{}, func(any) int64 { return stub }, clock)
 		for n := 1; n <= 3; n++ { // the queue isn't started: the batch waits
@@ -369,11 +360,11 @@ func TestDeleteBatchReleases(t *testing.T) {
 		if err := m.queue.Drain(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-			t.Errorf("bytes = %d (released twice %d), want 0", got, logs.releasedTwice())
+		if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
+			t.Errorf("bytes = %d (released twice %d), want 0", got, releasedTwice(logs))
 		}
-		if logs.errors() != 1 {
-			t.Errorf("errors = %d, want the panic's", logs.errors())
+		if len(logs.Errors()) != 1 {
+			t.Errorf("errors = %d, want the panic's", len(logs.Errors()))
 		}
 	})
 	t.Run("dropped", func(t *testing.T) {
@@ -387,8 +378,8 @@ func TestDeleteBatchReleases(t *testing.T) {
 		if d := drops(m.queue); d.dropped != 3 || d.protected != 0 || d.why != "shutdown" {
 			t.Errorf("drops = %+v, want the batch's 3 deletes at shutdown, low", d)
 		}
-		if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-			t.Errorf("bytes = %d (released twice %d), want 0", got, logs.releasedTwice())
+		if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
+			t.Errorf("bytes = %d (released twice %d), want 0", got, releasedTwice(logs))
 		}
 	})
 }
@@ -416,8 +407,8 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	if err := m.queue.Drain(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-		t.Errorf("bytes after drain = %d (released twice %d), want 0", got, logs.releasedTwice())
+	if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
+		t.Errorf("bytes after drain = %d (released twice %d), want 0", got, releasedTwice(logs))
 	}
 	d := drops(m.queue)
 	t.Logf("deleted %d, dropped %d", len(r.deletedIDs()), d.dropped)
@@ -524,7 +515,7 @@ func TestRaidBytes(t *testing.T) {
 			<-m.queue.Settled()
 			took := time.Since(start)
 			t.Logf("peak %d MiB, empty after %v", st.peak>>20, took)
-			if took < 990*time.Second || took > 1010*time.Second || queueBytes(m.queue) != 0 || logs.releasedTwice() != 0 {
+			if took < 990*time.Second || took > 1010*time.Second || queueBytes(m.queue) != 0 || releasedTwice(logs) != 0 {
 				t.Errorf("empty after %v with %d bytes; want ~1000 s and 0", took, queueBytes(m.queue))
 			}
 		})
@@ -576,11 +567,11 @@ func TestRaidBytes(t *testing.T) {
 			if got := firsts[0].post.Embeds[0].Title; got != want || int64(len(st.left)) >= units {
 				t.Errorf("title %q, want %q (fewer than the %d units)", got, want, units)
 			}
-			w := logs.warnings("members with dropped actions")
-			if len(w) != 1 || w[0]["members"] != strconv.Itoa(len(st.left)) || w[0]["reason"] != "queue bytes full" {
+			w := logs.At(slog.LevelWarn, "members with dropped actions")
+			if len(w) != 1 || w[0].Attrs["members"] != strconv.Itoa(len(st.left)) || w[0].Attrs["reason"] != "queue bytes full" {
 				t.Errorf("warnings = %v, want one for %d members at queue bytes full", w, len(st.left))
 			}
-			for id := range strings.FieldsSeq(w[0]["ids"]) {
+			for id := range strings.FieldsSeq(w[0].Attrs["ids"]) {
 				if n, _ := snowflake.Parse(id); !st.left[n] {
 					t.Errorf("listed %s, not a raider left", id)
 				}
@@ -631,7 +622,7 @@ func TestOutageBytes(t *testing.T) {
 			if err := m.queue.Drain(ctx); err == nil || !strings.HasPrefix(err.Error(), "routes paused (ban); ") {
 				t.Errorf("drain = %v, want the held bans dropped for the paused route", err)
 			}
-			if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
+			if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
 				t.Errorf("bytes after drain = %d, want 0", got)
 			}
 		})
@@ -654,7 +645,7 @@ func TestOutageBytes(t *testing.T) {
 			if err := m.queue.Drain(ctx); err == nil {
 				t.Error("drain = nil, want the backlog abandoned")
 			}
-			if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
+			if got := queueBytes(m.queue); got != 0 || releasedTwice(logs) != 0 {
 				t.Errorf("bytes after drain = %d, want 0", got)
 			}
 		})

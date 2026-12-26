@@ -78,7 +78,7 @@ func TestQueuePause(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := newPausedQueue(1, g, slog.New(&logRecorder{}))
+		q := newPausedQueue(1, g, slog.New(slog.DiscardHandler))
 		startQueue(t, q)
 		if state, text, _ := healthtest.Queue(t, q); state != core.StateOK {
 			t.Errorf("health before = %v %q, want OK, not paused", state, text)
@@ -154,7 +154,7 @@ func TestQueueDrainPaused(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := newPausedQueue(actionWorkers, g, slog.New(&logRecorder{}))
+		q := newPausedQueue(actionWorkers, g, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		hold := make(chan struct{})
 		var finished atomic.Int32
@@ -205,7 +205,7 @@ func TestQueueDrainPausedLater(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := newPausedQueue(1, g, slog.New(&logRecorder{}))
+		q := newPausedQueue(1, g, slog.New(slog.DiscardHandler))
 		endJob := startQueue(t, q)
 		hold := make(chan struct{})
 		q.Enqueue(t.Context(), Item{Key: 100, Run: func(context.Context) error { <-hold; return nil }})
@@ -235,7 +235,7 @@ func TestQueueHealthOrder(t *testing.T) {
 		q := New(Config{
 			Workers: 1, MaxItems: 0, Timeout: time.Minute, BacklogDepth: 500, BacklogAge: backlogAge,
 			MaxBytes: actionQueueBytes, Global: g,
-		}, time.Now, slog.New(&logRecorder{}))
+		}, time.Now, slog.New(slog.DiscardHandler))
 		q.Enqueue(t.Context(), Item{Key: 1}) // dropped: queue full, protected
 		if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 			t.Fatalf("detail = %q, want the protected drop", detail)
@@ -254,7 +254,7 @@ func TestQueueDrainResetPassed(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		q := newPausedQueue(actionWorkers, g, slog.New(&logRecorder{})) // not started: Drain runs it
+		q := newPausedQueue(actionWorkers, g, slog.New(slog.DiscardHandler)) // not started: Drain runs it
 		g.set(5 * time.Second)
 		r := &recorder{}
 		for i := range 5 {

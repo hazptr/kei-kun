@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -21,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // hungDB is a database that never answers: every statement, read or write, waits for its
@@ -163,7 +165,7 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 				fast := &hungDB{answer: true}
 				r := &discordtest.Rest{}
 				c := discordtest.Client(r)
-				log := slog.New(&logRecorder{})
+				log := slog.New(&logtest.Log{})
 				posts := logpost.New(r, clock, log)
 				addChannels(t, c)
 				cfg := baseConfig()
@@ -192,7 +194,7 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 				hung := &hungDB{}
 				r := &discordtest.Rest{}
 				c := discordtest.Client(r)
-				logs := &logRecorder{}
+				logs := &logtest.Log{}
 				log := slog.New(logs)
 				posts := logpost.New(r, clock, log)
 				addChannels(t, c)
@@ -228,7 +230,7 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 				if st.Handled != 1 || st.Errors != 1 {
 					t.Errorf("host counted %d handled, %d errors; want 1, 1", st.Handled, st.Errors)
 				}
-				if n := logs.errors(); n != 1 || !failedOnDeadline(logs) {
+				if n := len(logs.Errors()); n != 1 || !failedOnDeadline(logs) {
 					t.Errorf("%d error logs, want 1: handler failed with a deadline error", n)
 				}
 				if n := len(r.Created()); n != tc.posts {
@@ -240,24 +242,8 @@ func TestHandlersBoundedOnHungDatabase(t *testing.T) {
 }
 
 // failedOnDeadline reports whether logs hold a "handler failed" record whose err is a deadline.
-func failedOnDeadline(logs *logRecorder) bool {
-	logs.mu.Lock()
-	defer logs.mu.Unlock()
-	for i := range logs.records {
-		rec := logs.records[i]
-		if rec.Message != "handler failed" {
-			continue
-		}
-		found := false
-		rec.Attrs(func(a slog.Attr) bool {
-			if err, ok := a.Value.Any().(error); ok && a.Key == "err" && errors.Is(err, context.DeadlineExceeded) {
-				found = true
-			}
-			return !found
-		})
-		if found {
-			return true
-		}
-	}
-	return false
+func failedOnDeadline(logs *logtest.Log) bool {
+	return slices.ContainsFunc(logs.Find("handler failed"), func(r logtest.Record) bool {
+		return errors.Is(r.Err, context.DeadlineExceeded)
+	})
 }

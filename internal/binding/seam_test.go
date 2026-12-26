@@ -99,8 +99,8 @@ func TestListenerNeverCallsDiscord(t *testing.T) {
 			if e.chunk.count() != 1 || e.check.count() != 0 {
 				t.Errorf("member requests %d, checks %d; want 1, 0", e.chunk.count(), e.check.count())
 			}
-			if e.logs.count("WARN binding: removed from bound server guild_id=1") != 1 {
-				t.Errorf("logs = %q", e.logs.all)
+			if logged(e.logs, "WARN binding: removed from bound server guild_id=1") != 1 {
+				t.Errorf("logs = %q", e.logs.All())
 			}
 			_ = j.stop()
 		})
@@ -147,8 +147,8 @@ func TestListenerNeverCallsDiscord(t *testing.T) {
 			if got := leftGuilds(r); !slices.Equal(got, []snowflake.ID{early, availLate}) {
 				t.Errorf("left = %v", got)
 			}
-			if e.logs.count("reason=joined_before_check") != 2 {
-				t.Errorf("logs = %q", e.logs.all)
+			if logged(e.logs, "reason=joined_before_check") != 2 {
+				t.Errorf("logs = %q", e.logs.All())
 			}
 			_ = j.stop()
 		})

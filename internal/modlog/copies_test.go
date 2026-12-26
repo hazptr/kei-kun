@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -106,7 +107,7 @@ func newCopyHarness(tb testing.TB) *copyHarness {
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)

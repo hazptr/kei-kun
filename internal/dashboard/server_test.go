@@ -298,10 +298,10 @@ func TestInternalErrors(t *testing.T) {
 		if strings.Contains(rec.Body.String(), "database") || strings.Contains(rec.Body.String(), "bug") {
 			t.Errorf("%s: cause in the response: %s", tt.path, rec.Body)
 		}
-		recs := logs.find(tt.logged)
-		if len(recs) != 1 || recs[0].level != slog.LevelError || recs[0].attrs["request_id"] != env.Error.RequestID ||
-			!strings.Contains(recs[0].attrs["err"]+recs[0].attrs["panic"], tt.cause) ||
-			recs[0].attrs["route"] != "/api/m/things"+strings.TrimPrefix(tt.path, "/api/m/things") {
+		recs := logs.Find(tt.logged)
+		if len(recs) != 1 || recs[0].Level != slog.LevelError || recs[0].Attrs["request_id"] != env.Error.RequestID ||
+			!strings.Contains(recs[0].Attrs["err"]+recs[0].Attrs["panic"], tt.cause) ||
+			recs[0].Attrs["route"] != "/api/m/things"+strings.TrimPrefix(tt.path, "/api/m/things") {
 			t.Errorf("%s: logged %+v", tt.path, recs)
 		}
 	}
@@ -405,16 +405,16 @@ func TestRequestLog(t *testing.T) {
 	d, logs := newDashboard(t, options{}, things())
 	do(t, d, "GET", "/api/m/things/things/12345?secret=1", nil)
 	do(t, d, "GET", "/m/settings?code=abc", nil)
-	recs := logs.find("request")
+	recs := logs.Find("request")
 	if len(recs) != 2 {
 		t.Fatalf("records %+v", recs)
 	}
 	for i, want := range []string{"/api/m/things/things/{id}", "/"} {
 		r := recs[i]
-		if r.level != slog.LevelDebug || r.attrs["route"] != want || r.attrs["request_id"] == "" || r.attrs["status"] == "" {
+		if r.Level != slog.LevelDebug || r.Attrs["route"] != want || r.Attrs["request_id"] == "" || r.Attrs["status"] == "" {
 			t.Errorf("record %d: %+v, want route %s", i, r, want)
 		}
-		for _, v := range r.attrs {
+		for _, v := range r.Attrs {
 			if strings.Contains(v, "secret") || strings.Contains(v, "abc") || strings.Contains(v, "12345") {
 				t.Errorf("record %d leaks %q", i, v)
 			}

@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // status is a gateway whose status the test sets.
@@ -38,33 +39,13 @@ func (r *restarts) Restart() error  { r.n.Add(1); return nil }
 
 func reachable(context.Context) error { return nil }
 
-// records keeps the log's error lines.
-type records struct {
-	slog.Handler
-	mu   sync.Mutex
-	errs []string
-}
-
-func newRecords() *records { return &records{Handler: slog.DiscardHandler} }
-
-func (*records) Enabled(context.Context, slog.Level) bool { return true }
-
-func (r *records) Handle(_ context.Context, rec slog.Record) error {
-	if rec.Level < slog.LevelError {
-		return nil
+// errorLines are the records at error level, one a line.
+func errorLines(l *logtest.Log) string {
+	var b strings.Builder
+	for _, r := range l.Errors() {
+		b.WriteString(r.String() + "\n")
 	}
-	line := rec.Message
-	rec.Attrs(func(a slog.Attr) bool { line += " " + a.String(); return true })
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.errs = append(r.errs, line)
-	return nil
-}
-
-func (r *records) lines() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return strings.Join(r.errs, "\n")
+	return b.String()
 }
 
 // TestRunRestarts: five minutes off Ready without a break restart the process, once, whichever
@@ -78,7 +59,7 @@ func TestRunRestarts(t *testing.T) {
 		t.Run(st.String(), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				logs, gw, r := newRecords(), &status{}, &restarts{policy: true}
+				logs, gw, r := &logtest.Log{}, &status{}, &restarts{policy: true}
 				w := New(slog.New(logs))
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -100,8 +81,8 @@ func TestRunRestarts(t *testing.T) {
 					t.Errorf("%d restarts, want 1", n)
 				}
 				for _, want := range []string{"gateway not ready, restarting", "status=" + st.String(), "err=boom"} {
-					if !strings.Contains(logs.lines(), want) {
-						t.Errorf("log lacks %q:\n%s", want, logs.lines())
+					if !strings.Contains(errorLines(logs), want) {
+						t.Errorf("log lacks %q:\n%s", want, errorLines(logs))
 					}
 				}
 			})
@@ -114,12 +95,12 @@ func TestRunRestarts(t *testing.T) {
 func TestRunStaysUp(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		logs, gw, r := newRecords(), &status{}, &restarts{}
+		logs, gw, r := &logtest.Log{}, &status{}, &restarts{}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go New(slog.New(logs)).Run(ctx, gw, reachable, r)
 		time.Sleep(24 * time.Hour)
-		if n := strings.Count(logs.lines(), "no restart, the restart policy"); r.n.Load() != 0 || n != 1 {
+		if n := strings.Count(errorLines(logs), "no restart, the restart policy"); r.n.Load() != 0 || n != 1 {
 			t.Errorf("no policy: %d restarts, said %d times", r.n.Load(), n)
 		}
 	})
@@ -226,14 +207,14 @@ func TestLoginsUnspaced(t *testing.T) {
 }
 
 // gatewayTest is a real client on the fake gateway, opened with a watch of a second's grace.
-func gatewayTest(t *testing.T, fake *discordtest.Gateway) (*bot.Client, *restarts, *records, error) {
+func gatewayTest(t *testing.T, fake *discordtest.Gateway) (*bot.Client, *restarts, *logtest.Log, error) {
 	t.Helper()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"url":"` + fake.URL + `"}`)) // test server
 	}))
 	t.Cleanup(api.Close)
-	logs, r := newRecords(), &restarts{policy: true}
+	logs, r := &logtest.Log{}, &restarts{policy: true}
 	w := New(slog.New(logs))
 	w.grace, w.start = time.Second, time.Now().Add(-time.Hour)
 	// The token's first part is the application's ID.
@@ -289,11 +270,11 @@ func TestResumePayload(t *testing.T) {
 	if st := client.Gateway.Status(); st != gateway.StatusDisconnected || fake.Connections() != 2 {
 		t.Errorf("status %s after %d connections", st, fake.Connections())
 	}
-	if !strings.Contains(logs.lines(), discord.ErrGatewayPayload.Error()) {
-		t.Errorf("log without the reason:\n%s", logs.lines())
+	if !strings.Contains(errorLines(logs), discord.ErrGatewayPayload.Error()) {
+		t.Errorf("log without the reason:\n%s", errorLines(logs))
 	}
-	if !strings.Contains(logs.lines(), "logins=1") {
-		t.Errorf("the login wasn't counted:\n%s", logs.lines())
+	if !strings.Contains(errorLines(logs), "logins=1") {
+		t.Errorf("the login wasn't counted:\n%s", errorLines(logs))
 	}
 }
 
@@ -323,8 +304,8 @@ func TestFirstOpenRefused(t *testing.T) {
 		t.Errorf("open = %v, want the start to go on", err)
 	}
 	r.wait(t)
-	if fake.Connections() != 1 || !strings.Contains(logs.lines(), "4014") {
-		t.Errorf("%d connections, log:\n%s", fake.Connections(), logs.lines())
+	if fake.Connections() != 1 || !strings.Contains(errorLines(logs), "4014") {
+		t.Errorf("%d connections, log:\n%s", fake.Connections(), errorLines(logs))
 	}
 }
 
@@ -332,10 +313,10 @@ func TestFirstOpenRefused(t *testing.T) {
 // Ready, so nothing is logged and nothing restarts.
 func TestAlreadyConnected(t *testing.T) {
 	t.Parallel()
-	logs := newRecords()
+	logs := &logtest.Log{}
 	w := New(slog.New(logs))
 	w.closed(discord.ErrGatewayAlreadyConnected)
-	if logs.lines() != "" || w.last != nil {
-		t.Errorf("logged %q", logs.lines())
+	if len(logs.Errors()) != 0 || w.last != nil {
+		t.Errorf("logged %q", errorLines(logs))
 	}
 }

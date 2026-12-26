@@ -173,8 +173,8 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 					t.Errorf("%s = %v, want none", method, got[method])
 				}
 			}
-			if n := h.logs.count(slog.LevelWarn); n != 1 || h.logs.errors() != 0 {
-				t.Errorf("warnings %d, error logs %d; want 1 (the uncached role), 0", n, h.logs.errors())
+			if n := len(h.logs.At(slog.LevelWarn, "")); n != 1 || len(h.logs.Errors()) != 0 {
+				t.Errorf("warnings %d, error logs %d; want 1 (the uncached role), 0", n, len(h.logs.Errors()))
 			}
 		})
 	}

@@ -55,7 +55,7 @@ func TestRolesAndAnnouncements(t *testing.T) {
 					t.Error("sync left for later")
 				}
 				for _, line := range []string{"would sync roles", "would announce"} {
-					if got := h.logs.count(slog.LevelInfo, line) == 1; got != tt.shadow {
+					if got := len(h.logs.At(slog.LevelInfo, line)) == 1; got != tt.shadow {
 						t.Errorf("%q logged %v, want %v", line, got, tt.shadow)
 					}
 				}

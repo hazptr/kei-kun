@@ -34,6 +34,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/secrets"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -551,31 +552,13 @@ func (noPeople) Resolve(context.Context, []snowflake.ID, map[snowflake.ID]people
 	return map[snowflake.ID]people.Person{}
 }
 
-// lockedBuffer is a log safe for concurrent writers.
-type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *lockedBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *lockedBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 type env struct {
 	t     *testing.T
 	s     *Service
 	pool  *pgxpool.Pool
 	gh    *ghFake
 	clk   *clocktest.Clock
-	logs  *lockedBuffer
+	logs  *logtest.Buffer
 	posts *posts
 	set   Settings
 	due   schedule
@@ -589,7 +572,7 @@ type env struct {
 	// every channel.
 	public, admin bool
 	// seen is every answer and audit summary of serve, for the canary.
-	seen *lockedBuffer
+	seen *logtest.Buffer
 }
 
 // newEnv is a service over a fresh database and a fake GitHub, at 2026-12-22.
@@ -598,7 +581,7 @@ func newEnv(t *testing.T) *env {
 	clk := clocktest.New(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
 	e := &env{
 		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.Now), clk: clk,
-		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
+		logs: &logtest.Buffer{}, posts: &posts{}, seen: &logtest.Buffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
 		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
 	e.rest.SetMember(member(alice))

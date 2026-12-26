@@ -101,7 +101,7 @@ func TestCacheOnCreate(t *testing.T) {
 			if calls := h.rest.Methods(); len(calls) != 0 {
 				t.Errorf("REST calls = %v, want none", calls)
 			}
-			if n := h.logs.errors(); n != 0 {
+			if n := len(h.logs.Errors()); n != 0 {
 				t.Errorf("%d error logs", n)
 			}
 		})
@@ -137,7 +137,7 @@ func TestCacheWriteFails(t *testing.T) {
 	h := newHarness(t, baseConfig())
 	h.breakCache(t)
 	h.create(message(1, chanA, "hello"))
-	if n := h.logs.errors(); n != 1 {
+	if n := len(h.logs.Errors()); n != 1 {
 		t.Errorf("%d error logs, want the cache write failure once", n)
 	}
 	if calls := h.rest.Methods(); len(calls) != 0 {
@@ -224,7 +224,7 @@ func TestEdit(t *testing.T) {
 					WithFooterText(fmt.Sprintf("Message %d", cur.ID))}}}
 			}
 			checkPosts(t, h, want)
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			var rows []logRow
@@ -357,7 +357,7 @@ func TestDelete(t *testing.T) {
 				want = []post{{channel: messagesLog, embeds: []discord.Embed{e}}}
 			}
 			checkPosts(t, h, want)
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			var rows []logRow
@@ -470,7 +470,7 @@ func TestBulkDelete(t *testing.T) {
 			h.svc.OnEvent(discordtest.BulkDelete(h.client, guildID, channel, ids...))
 
 			checkPosts(t, h, tt.want)
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			checkRecorded(t, h, tt.wantRows)

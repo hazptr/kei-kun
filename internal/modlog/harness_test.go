@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -134,7 +134,7 @@ type harness struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	db     dbtx
-	logs   *logRecorder
+	logs   *logtest.Log
 }
 
 // dbtx is what the tests need from the database to inspect and break it.
@@ -156,7 +156,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	logs := &logRecorder{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	addChannels(tb, c)
@@ -449,42 +449,6 @@ func fields(e discord.Embed) map[string]any {
 		m["field "+f.Name] = fmt.Sprintf("%q inline=%v", f.Value, f.Inline != nil && *f.Inline)
 	}
 	return m
-}
-
-// logRecorder is a slog handler that keeps every record and, if set, sends each on notify.
-type logRecorder struct {
-	mu      sync.Mutex
-	records []slog.Record
-	notify  chan slog.Record
-}
-
-func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
-	l.mu.Lock()
-	l.records = append(l.records, r)
-	notify := l.notify
-	l.mu.Unlock()
-	if notify != nil {
-		notify <- r
-	}
-	return nil
-}
-
-func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
-
-// errors counts the error-level records.
-func (l *logRecorder) errors() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := 0
-	for i := range l.records {
-		if l.records[i].Level >= slog.LevelError {
-			n++
-		}
-	}
-	return n
 }
 
 func strPtr(s string) *string { return &s }

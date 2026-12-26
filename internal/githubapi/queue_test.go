@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 // ask sends a query, the closing one.
@@ -320,7 +322,7 @@ func TestLimitWithoutTimeRepeats(t *testing.T) {
 				_, _ = io.WriteString(w, `{"number": 1}`)
 			}
 		})
-		var logged lockedBuffer
+		var logged logtest.Buffer
 		f.c.log = slog.New(slog.NewTextHandler(&logged, nil))
 		first := func() error { _, err := f.c.Issue(t.Context(), Sync, 42, 1); return err }
 		other := func() error { return ask(t.Context(), f.c) }
@@ -344,7 +346,7 @@ func TestLimitWithoutTimeRepeats(t *testing.T) {
 		for _, minutes := range waits {
 			refused(minutes * time.Minute)
 		}
-		if n := logged.count("github rate limit without a time"); n != len(waits) {
+		if n := strings.Count(logged.String(), `msg="github rate limit without a time"`); n != len(waits) {
 			t.Errorf("query %v: %d warnings for %d waits", query, n, len(waits))
 		}
 		refusing.Store(false)

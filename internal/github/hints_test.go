@@ -32,6 +32,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -63,7 +64,7 @@ type hintsHarness struct {
 	*syncHarness
 	rest   *discordtest.Rest
 	client *bot.Client
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 	// unread makes the member list one that hasn't been read.
 	unread bool
@@ -96,7 +97,7 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 	sh.cat.set(ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
 		ext(fourthPkg, "Fourth Source"))
 	sh.gh.put(appID, hintItems()...)
-	h := &hintsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logBuf{}}
+	h := &hintsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logtest.Buffer{}}
 	h.client = discordtest.Client(h.rest)
 	h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
 	for _, r := range []snowflake.ID{staffRole, exemptRole, plainRole} {

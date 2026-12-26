@@ -3,6 +3,7 @@ package host_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"runtime"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -100,7 +102,7 @@ func (s *steps) list() []string {
 // every protected event is dropped.
 type dropFixture struct {
 	h       *host.Host
-	logs    *logs
+	logs    *logtest.Log
 	notices *notices
 	release chan struct{}
 	handled func() int
@@ -305,8 +307,8 @@ func TestDropNoticeCapability(t *testing.T) {
 		&observer{listener: &listener{name: "unsubscribed", listen: func(*core.Subscriptions) {}}, dropped: none})
 	start(t, h)
 	caps := map[string]string{}
-	for _, r := range l.find(slogInfo, "module registered") {
-		caps[r.attrs["module"]] = r.attrs["capabilities"]
+	for _, r := range l.At(slog.LevelInfo, "module registered") {
+		caps[r.Attrs["module"]] = r.Attrs["capabilities"]
 	}
 	if caps["subscribed"] != "[listener drop notices]" || caps["unsubscribed"] != "[listener]" {
 		t.Errorf("capabilities %v, want drop notices for the subscribed observer only", caps)
@@ -467,9 +469,9 @@ func TestDropNoticePanics(t *testing.T) {
 		h.OnEvent(joined(4)) // dropped: the next period, open at Shutdown
 		close(release)
 		shutdown(t, h)
-		recs := l.find(slogError, "drop notice panicked")
-		if len(recs) != 2 || recs[0].attrs["module"] != "boom" || recs[0].attrs["panic"] != "observer bug" ||
-			!strings.Contains(recs[0].attrs["stack"], "EventsDropped") {
+		recs := l.At(slog.LevelError, "drop notice panicked")
+		if len(recs) != 2 || recs[0].Attrs["module"] != "boom" || recs[0].Attrs["panic"] != "observer bug" ||
+			!strings.Contains(recs[0].Attrs["stack"], "EventsDropped") {
 			t.Errorf("records %+v, want two panics of boom's observer with its stack", recs)
 		}
 		if got := healthOf(t, h, "boom").Host; got.Panics != 2 || got.Handled != 2 {
@@ -505,7 +507,7 @@ func TestDropNoticeRaid(t *testing.T) {
 		if len(got) != 1 || !sameDrops(got[0].d, want) {
 			t.Fatalf("notices %+v, want one with %+v", got, want)
 		}
-		if n := len(f.logs.find(slogWarn, "queue full, events dropped")); n != 1 {
+		if n := len(f.logs.At(slog.LevelWarn, "queue full, events dropped")); n != 1 {
 			t.Errorf("%d drop warnings for a burst of 20 s, want 1", n)
 		}
 		time.Sleep(time.Hour)

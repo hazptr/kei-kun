@@ -149,7 +149,7 @@ func TestHoneypot(t *testing.T) {
 			}
 
 			checkHoneypotCalls(t, h, tt.wantCalls, tt.action)
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 
@@ -294,7 +294,7 @@ func TestAnswerLost(t *testing.T) {
 			if reason, _ := h.rest.Banned(userID); reason != tt.banned {
 				t.Errorf("banned for %q, want %q", reason, tt.banned)
 			}
-			if n := h.logs.errors(); n != 0 {
+			if n := len(h.logs.Errors()); n != 0 {
 				t.Errorf("%d errors logged", n)
 			}
 			if tt.action != ActionTimeout {
@@ -414,7 +414,7 @@ func TestHoneypotBanTypedNil(t *testing.T) {
 	if got := failedActions(t, h.svc.m); got != 1 {
 		t.Errorf("failed actions = %d, want 1", got)
 	}
-	if n := h.logs.find("action panicked"); n != 0 {
+	if n := len(h.logs.Find("action panicked")); n != 0 {
 		t.Errorf("action panicked logged %d times, want none", n)
 	}
 	if !honeypotFree(h.svc.m, userID) {
@@ -430,7 +430,7 @@ func TestHoneypotBanBareTypedNil(t *testing.T) {
 	h.rest.Fail(discordtest.MethodAddBan, typedNilErr())
 	h.send(message(1, honeypotCh, spamText))
 
-	if n := h.logs.find("action panicked"); n != 1 {
+	if n := len(h.logs.Find("action panicked")); n != 1 {
 		t.Errorf("action panicked logged %d times, want 1", n)
 	}
 	if hits := h.hits(t); len(hits) != 0 {
@@ -660,7 +660,7 @@ func TestHoneypotRepeats(t *testing.T) {
 			if got := deletedIDs(h); len(got) > 0 && !slices.Equal(got, []snowflake.ID{messageID(2)}) {
 				t.Errorf("deleted %v, want the repeat", got)
 			}
-			if n := h.logs.errors(); n != tt.wantErrs {
+			if n := len(h.logs.Errors()); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
 			if hits := h.hits(t); len(hits) != 1 {
@@ -855,7 +855,7 @@ func TestExemptAuthors(t *testing.T) {
 			if hits := h.hits(t); len(hits) != 0 {
 				t.Errorf("hits = %+v, want none", hits)
 			}
-			if n := h.logs.errors(); n != 0 {
+			if n := len(h.logs.Errors()); n != 0 {
 				t.Errorf("%d error logs", n)
 			}
 		})
@@ -916,7 +916,7 @@ func TestCacheMissNotChecked(t *testing.T) {
 			if hits := h.hits(t); len(hits) != 0 {
 				t.Errorf("hits = %+v, want none", hits)
 			}
-			if n := h.logs.count(slog.LevelWarn); n != 1 {
+			if n := len(h.logs.At(slog.LevelWarn, "")); n != 1 {
 				t.Errorf("warnings = %d, want 1", n)
 			}
 		})

@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/quotes"
@@ -106,55 +105,12 @@ func testFeatureBuild(tb testing.TB, set botSettings, client *bot.Client, posts 
 		testText(tb), slog.New(slog.DiscardHandler))
 }
 
-// record is one log record: level, message and attributes as text.
-type record struct {
-	level slog.Level
-	msg   string
-	attrs map[string]string
-}
-
-// recorder is a slog handler keeping every record.
-type recorder struct {
-	mu   sync.Mutex
-	recs []record
-}
-
-func (l *recorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *recorder) Handle(_ context.Context, r slog.Record) error {
-	rec := record{level: r.Level, msg: r.Message, attrs: map[string]string{}}
-	r.Attrs(func(a slog.Attr) bool {
-		rec.attrs[a.Key] = a.Value.String()
-		return true
-	})
-	l.mu.Lock()
-	l.recs = append(l.recs, rec)
-	l.mu.Unlock()
-	return nil
-}
-
-func (l *recorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *recorder) WithGroup(string) slog.Handler      { return l }
-
-// at returns the records at level.
-func (l *recorder) at(level slog.Level) []record {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []record
-	for _, r := range l.recs {
-		if r.level == level {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 const testGuild snowflake.ID = 349436576037732353
 
 // load runs loadSettings on pool, failing on an error.
-func load(t *testing.T, pool *pgxpool.Pool) (botSettings, *recorder) {
+func load(t *testing.T, pool *pgxpool.Pool) (botSettings, *logtest.Log) {
 	t.Helper()
-	logs := &recorder{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), log), i18ntest.ShippedLocales[settings.LiteralChoice](t), log)
 	if err != nil {
@@ -186,7 +142,7 @@ func TestSettingsRestart(t *testing.T) {
 	if got := loadedGroups(logs); !reflect.DeepEqual(got, wantLoaded(true)) {
 		t.Errorf("first start: settings loaded records = %v", got)
 	}
-	if w := logs.at(slog.LevelWarn); len(w) != 0 {
+	if w := logs.At(slog.LevelWarn, ""); len(w) != 0 {
 		t.Errorf("warnings on the first start: %+v", w)
 	}
 
@@ -212,12 +168,10 @@ func settingsGroups() []string {
 }
 
 // loadedGroups are the attributes of the "settings loaded" records by group.
-func loadedGroups(logs *recorder) map[string]map[string]string {
+func loadedGroups(logs *logtest.Log) map[string]map[string]string {
 	out := map[string]map[string]string{}
-	for _, r := range logs.at(slog.LevelInfo) {
-		if r.msg == "settings loaded" {
-			out[r.attrs["group"]] = r.attrs
-		}
+	for _, r := range logs.At(slog.LevelInfo, "settings loaded") {
+		out[r.Attrs["group"]] = r.Attrs
 	}
 	return out
 }
@@ -286,7 +240,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	logs := &errorCounter{}
+	logs := &logtest.Log{}
 	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +257,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 		names = append(names, rows[i].Module)
 	}
 	stopHost(t, h, posts)
-	if errs := logs.errors(); len(errs) != 0 {
+	if errs := errorTexts(logs); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
 	return out, names
@@ -334,8 +288,8 @@ func TestInvalidStoredGroup(t *testing.T) {
 	if set.antispam.src != nil || set.shared.src == nil || set.modlog.src == nil {
 		t.Fatalf("antispam %+v, shared %v, modlog %v", set.antispam, set.shared.src, set.modlog.src)
 	}
-	if e := logs.at(slog.LevelError); len(e) != 1 || e[0].attrs["group"] != "antispam" ||
-		e[0].attrs["problems"] != "antispam.duplicate_channels: must be at least 2" {
+	if e := logs.At(slog.LevelError, ""); len(e) != 1 || e[0].Attrs["group"] != "antispam" ||
+		e[0].Attrs["problems"] != "antispam.duplicate_channels: must be at least 2" {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
@@ -387,7 +341,7 @@ func TestStoredLocaleNotShipped(t *testing.T) {
 	if sh, _, _ := current(t, set); sh.Locale != "en" {
 		t.Errorf("locale = %q, want en", sh.Locale)
 	}
-	if w := logs.at(slog.LevelWarn); len(w) != 1 || w[0].attrs["key"] != "locale" || w[0].attrs["value"] != `"de"` {
+	if w := logs.At(slog.LevelWarn, ""); len(w) != 1 || w[0].Attrs["key"] != "locale" || w[0].Attrs["value"] != `"de"` {
 		t.Errorf("warnings = %+v, want one about locale", w)
 	}
 	rows, _ := health(t, set, pool)

@@ -262,7 +262,7 @@ func TestOneActionPerSpammer(t *testing.T) {
 			if n := deletedMessages(h.rest); n != tt.wantDeletes {
 				t.Errorf("%d messages deleted, want %d", n, tt.wantDeletes)
 			}
-			if n := h.logs.errors(); n != 0 {
+			if n := len(h.logs.Errors()); n != 0 {
 				t.Errorf("%d errors logged", n)
 			}
 		})

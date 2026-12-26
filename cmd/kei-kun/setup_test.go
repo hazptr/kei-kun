@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/gwwatch"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -467,7 +468,7 @@ func TestSetupSequence(t *testing.T) {
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	logs := &records{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	var puts atomic.Int32
 	date := time.Now().Truncate(time.Second)
@@ -489,7 +490,7 @@ func TestSetupSequence(t *testing.T) {
 	}
 	wantURL := "https://discord.com/oauth2/authorize?client_id=123456789012345678" +
 		"&scope=bot+applications.commands&permissions=573242037365910"
-	if w := logs.find(slog.LevelWarn, "binding: not bound"); len(w) != 1 || w[0]["invite_url"] != wantURL {
+	if w := logs.At(slog.LevelWarn, "binding: not bound"); len(w) != 1 || w[0].Attrs["invite_url"] != wantURL {
 		t.Errorf("setup warnings = %v", w)
 	}
 
@@ -527,11 +528,11 @@ func TestSetupSequence(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no binding")
 	}
-	waitFor(t, "running", func() bool { return len(logs.find(slog.LevelInfo, "running")) == 1 })
+	waitFor(t, "running", func() bool { return len(logs.At(slog.LevelInfo, "running")) == 1 })
 	if got := listenerTypes(t, client.EventManager); !slices.Equal(got, []string{"*binding.Guard", "*botprofile.Presence", "*host.Host"}) {
 		t.Errorf("listeners = %q, want the guard, the presence, then the host", got)
 	}
-	if s := logs.find(slog.LevelInfo, "binding: server"); len(s) != 1 || s[0]["guild_id"] != guild.String() {
+	if s := logs.At(slog.LevelInfo, "binding: server"); len(s) != 1 || s[0].Attrs["guild_id"] != guild.String() {
 		t.Errorf("binding: server records = %v", s)
 	}
 	if n := puts.Load(); n != 1 {
@@ -551,7 +552,7 @@ func TestSetupSequence(t *testing.T) {
 		t.Errorf("gateway opened %d times, want once", gw.opens)
 	}
 	for _, msg := range []string{"shut down setup host", "shut down host"} {
-		if e := logs.find(slog.LevelError, msg); len(e) != 0 {
+		if e := logs.At(slog.LevelError, msg); len(e) != 0 {
 			t.Errorf("%s: %v", msg, e)
 		}
 	}
@@ -576,7 +577,7 @@ func TestBotGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &records{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	client, _, _, err := newBot(cfg, discordtest.GuildID, binding.NewStore(testdb.Pool(t)), privateCheck{}, newRateLimiter(log), gwwatch.New(log), log,
 		bot.WithGatewayConfigOpts(gateway.WithCompression(gateway.CompressionNone)),
@@ -596,7 +597,7 @@ func TestBotGateway(t *testing.T) {
 	}
 	defer client.Gateway.Close(context.WithoutCancel(t.Context()))
 	fake.Drop(4000)
-	waitFor(t, "the gateway's end", func() bool { return len(logs.find(slog.LevelError, "gateway closed for good")) == 1 })
+	waitFor(t, "the gateway's end", func() bool { return len(logs.At(slog.LevelError, "gateway closed for good")) == 1 })
 }
 
 // TestSetupHostDashboard: with the dashboard on, the setup host carries its setup variant after
@@ -613,7 +614,7 @@ func TestSetupHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	logs := &records{}
+	logs := &logtest.Log{}
 	log := slog.New(logs)
 	client := discordtest.Client(&discordtest.Rest{})
 	guard, err := binding.NewGuard(binding.GuardDeps{
@@ -637,7 +638,7 @@ func TestSetupHostDashboard(t *testing.T) {
 	if want := []string{"binding", "healthcheck", "dashboard", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	if w := logs.find(slog.LevelWarn, "binding: not bound"); len(w) != 0 {
+	if w := logs.At(slog.LevelWarn, "binding: not bound"); len(w) != 0 {
 		t.Errorf("setup link logged with the dashboard on: %v", w)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/gwext"
+	"github.com/hazptr/kei-kun/internal/logtest"
 )
 
 var errNoDiscord = errors.New("no discord in this test")
@@ -243,8 +244,8 @@ func TestFetchSelfFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &logs{}
-	deps := testDeps(t, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+	l := &logtest.Log{}
+	deps := testDeps(t, slog.New(l), noDB{}, &fakeAccess{})
 	r := &fakeSelfREST{err: errNoDiscord}
 	deps.SelfREST = r
 	d, err := dashboard.New(cfg, deps)
@@ -254,7 +255,7 @@ func TestFetchSelfFailure(t *testing.T) {
 	if err := dashboard.FetchSelf(t.Context(), d); err != nil {
 		t.Errorf("FetchSelf: %v", err)
 	}
-	if got := l.find("fetch bot user"); len(got) != 1 || got[0].level != slog.LevelWarn {
+	if got := l.Find("fetch bot user"); len(got) != 1 || got[0].Level != slog.LevelWarn {
 		t.Errorf("logs %+v", got)
 	}
 	if n := r.callCount(); n != 1 {
@@ -282,8 +283,8 @@ func TestFetchSelfEnds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			l := &logs{}
-			deps := testDeps(t, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+			l := &logtest.Log{}
+			deps := testDeps(t, slog.New(l), noDB{}, &fakeAccess{})
 			deps.SelfREST = tt.rest.SelfREST
 			d, err := dashboard.New(cfg, deps)
 			if err != nil {
@@ -299,8 +300,8 @@ func TestFetchSelfEnds(t *testing.T) {
 			if err := dashboard.FetchSelf(ctx, d); err != nil {
 				t.Errorf("FetchSelf: %v", err)
 			}
-			got := l.find("fetch bot user")
-			if len(got) != tt.warns || (tt.warns > 0 && got[0].level != slog.LevelWarn) {
+			got := l.Find("fetch bot user")
+			if len(got) != tt.warns || (tt.warns > 0 && got[0].Level != slog.LevelWarn) {
 				t.Errorf("logs %+v", got)
 			}
 			if rec := getAs(t, d, dashboard.PathBrand, "192.0.2.1:1"); rec.Body.String() != brandUnknown {

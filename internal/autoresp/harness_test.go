@@ -1,13 +1,11 @@
 package autoresp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/imagetext"
+	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/tagtext"
@@ -69,24 +68,6 @@ func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake
 		out[id] = people.Person{ID: id, Name: "user " + id.String()}
 	}
 	return out
-}
-
-// logBuf is a log handler's output, safe for concurrent writes.
-type logBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *logBuf) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *logBuf) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
 }
 
 // fakeReader is the image reader: each image reads as lines. Its step hands a wanted image's text over
@@ -155,7 +136,7 @@ type env struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	clk    *clocktest.Clock
-	logs   *logBuf
+	logs   *logtest.Buffer
 	would  shadowlogtest.Log
 	images *fakeReader // running
 	issues *extissues.Service
@@ -174,7 +155,7 @@ func newEnv(t *testing.T) *env {
 func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	t.Helper()
 	e := &env{
-		t: t, pool: testdb.Pool(t), rest: &discordtest.Rest{}, clk: newClock(), logs: &logBuf{},
+		t: t, pool: testdb.Pool(t), rest: &discordtest.Rest{}, clk: newClock(), logs: &logtest.Buffer{},
 		images: &fakeReader{state: imagetext.StateRunning}, issues: extissues.New(),
 		tags: &fakeTags{state: tagtext.StateReady},
 	}
