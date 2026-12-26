@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { type Notice, PathNotice } from "@/api/gen/antispam";
 import type { Field, Group, History, Index, Patch } from "@/api/gen/settingsapi";
-import { fakeApi, me, renderApp, settled } from "@/test/app";
+import { answering, me, refetched, renderApp, sectionOf, settled } from "@/test/app";
 import { channels, roles } from "@/test/settings";
 import golden from "../../../../cmd/kei-kun/testdata/groups.golden?raw";
 import { descriptionPath } from "./bot-description";
@@ -55,40 +55,31 @@ async function open(g: Group, path = `/m/settings/${g.name}`, history?: History)
           [`/api/m/antispam${PathNotice}`]: notice,
           [descriptionPath]: { description: "" },
         }[path];
-  const view = renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(
-          me(
-            { sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] },
-            { admin: true },
+  const { api } = answering(
+    me({ sections: [sectionOf("settings", "Settings")] }, { admin: true }),
+    answers,
+    ({ body }) => {
+      const p = body as Patch;
+      sent.push(p);
+      now = {
+        ...now,
+        version: now.version + 1,
+        sections: now.sections.map((s) => ({
+          ...s,
+          fields: s.fields.map((f) =>
+            Object.hasOwn(p.values, f.key) ? { ...f, value: p.values[f.key], stored: true } : f,
           ),
-        ),
-      get: <T,>(path: string) => Promise.resolve(answers(path) as T),
-      send: <T,>(_method: string, _path: string, body?: unknown) => {
-        const p = body as Patch;
-        sent.push(p);
-        now = {
-          ...now,
-          version: now.version + 1,
-          sections: now.sections.map((s) => ({
-            ...s,
-            fields: s.fields.map((f) =>
-              Object.hasOwn(p.values, f.key) ? { ...f, value: p.values[f.key], stored: true } : f,
-            ),
-          })),
-        };
-        return Promise.resolve(now as T);
-      },
-    }),
-    { path, sections: [section] },
+        })),
+      };
+      return now;
+    },
   );
+  const view = renderApp(api, { path, sections: [section] });
   await screen.findByRole("heading", { level: 1 });
   await settled();
   const elsewhere = async (next: Group) => {
     now = next;
-    await act(() => view.queryClient.refetchQueries({ queryKey: ["settings", "groups"] }));
-    await settled();
+    await refetched(view.queryClient, ["settings", "groups"]);
   };
   return { ...view, sent, elsewhere };
 }
@@ -284,7 +275,6 @@ describe("a setting that depends on another", () => {
     expect(control.getBoundingClientRect().top).toBe(100);
     expect(form.style.minHeight).toBe("510px");
     expect(form.style.getPropertyValue("overflow-anchor")).toBe("");
-    vi.restoreAllMocks();
   });
 
   it("takes its heading along when nothing else is under it", async () => {

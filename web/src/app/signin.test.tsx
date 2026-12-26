@@ -1,7 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { apiError, fakeApi, renderApp } from "@/test/app";
-import { outcomeFromSearch, withoutSignin } from "./signin";
 
 const signedOut = fakeApi({ me: () => Promise.reject(apiError(401, "unauthenticated")) });
 
@@ -17,16 +16,17 @@ describe("sign-in screen", () => {
   });
 
   it.each([
-    ["denied", "No dashboard access"],
+    ["denied", "No dashboard access", "Required: owner, Administrator or a staff role."],
     ["cancelled", "Sign-in canceled"],
     ["expired", "Sign-in expired"],
     ["busy", "Too many sign-ins"],
     ["unavailable", "Discord unavailable"],
-    ["blocked", "Sign-in blocked"],
-  ])("words ?signin=%s and drops it from the URL", async (outcome, title) => {
+    ["blocked", "Sign-in blocked", "Try again later."],
+  ])("words ?signin=%s and drops it from the URL", async (outcome, title, advice = "") => {
     const { router } = renderApp(signedOut, { path: `/?signin=${outcome}` });
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(title);
+    expect(alert.textContent).toContain(advice);
     await waitFor(() => expect(router.state.location.search).toBe(""));
     expect(screen.getByRole("alert").textContent).toContain(title);
     const link = screen.getByRole("link", { name: "Sign in with Discord" });
@@ -40,21 +40,9 @@ describe("sign-in screen", () => {
     expect(router.state.location.hash).toBe("#top");
   });
 
-  it("shows the refusal requirements for a non-staff sign-in", async () => {
-    renderApp(signedOut, { path: "/?signin=denied" });
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Required: owner, Administrator or a staff role.");
-  });
-
-  it("tells a blocked sign-in to try again later", async () => {
-    renderApp(signedOut, { path: "/?signin=blocked" });
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Sign-in blocked");
-    expect(alert.textContent).toContain("Try again later.");
-  });
-
-  it("ignores an unknown ?signin= value", async () => {
-    renderApp(signedOut, { path: "/?signin=other" });
+  // The callback names no revoked session.
+  it.each(["other", "revoked"])("ignores ?signin=%s", async (outcome) => {
+    renderApp(signedOut, { path: `/?signin=${outcome}` });
     await screen.findByRole("link", { name: "Sign in with Discord" });
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -62,22 +50,5 @@ describe("sign-in screen", () => {
   it("words a revoked session", async () => {
     renderApp(fakeApi({ me: () => Promise.reject(apiError(401, "revoked")) }));
     expect((await screen.findByRole("alert")).textContent).toContain("Access revoked");
-  });
-});
-
-describe("outcomeFromSearch", () => {
-  it("reads the callback's outcomes only", () => {
-    expect(outcomeFromSearch("?signin=denied")).toBe("denied");
-    expect(outcomeFromSearch("?signin=unavailable")).toBe("unavailable");
-    expect(outcomeFromSearch("?signin=blocked")).toBe("blocked");
-    expect(outcomeFromSearch("?signin=revoked")).toBeUndefined();
-    expect(outcomeFromSearch("")).toBeUndefined();
-  });
-});
-
-describe("withoutSignin", () => {
-  it("drops signin and keeps the rest", () => {
-    expect(withoutSignin("/", "?signin=denied", "")).toBe("/");
-    expect(withoutSignin("/m/cases", "?page=2&signin=expired", "#x")).toBe("/m/cases?page=2#x");
   });
 });

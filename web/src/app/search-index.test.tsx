@@ -7,6 +7,7 @@ import * as github from "@/sections/github/fixtures";
 import * as levels from "@/sections/levels/fixtures";
 import { open, server, viewer } from "@/test/features";
 import { realAccess, realFeatures, realSettings } from "@/test/real";
+import { landingId } from "./access-grants";
 import { type Entry, entriesOf, find } from "./search-index";
 import { sections } from "./sections";
 
@@ -291,10 +292,10 @@ describe.each([
   ["Off", allOff],
 ])("a link of the search with every feature %s", (_, viewing) => {
   const all = entries(viewing);
-  const rows = all.filter((e) => e.kind !== "pages");
+  const rows = all.filter((e) => e.kind !== "pages" && e.kind !== "access");
   const pages = [...new Set(rows.map((e) => e.to.split("#")[0] ?? ""))];
 
-  it.each(pages)("lands on its row on %s", { timeout: 60_000 }, async (page) => {
+  it.each(pages)("lands on its row on %s", async (page) => {
     const { router } = open(page, answered(viewing));
     for (const e of rows.filter((x) => x.to.startsWith(`${page}#`))) {
       await router.navigate(e.to);
@@ -321,4 +322,19 @@ describe.each([
       }
     },
   );
+});
+
+// The same whatever the features' modes, and slow to draw for each of its rows.
+it("a link of the search to /access lands on its row", async () => {
+  const rows = all.filter((e) => e.kind === "access");
+  const { router } = open("/access", answered(admin));
+  await screen.findByRole("heading", { name: "Groups" });
+  const hashOf = (e: Entry) => e.to.split("#")[1] ?? "";
+  for (const e of rows) {
+    expect(document.getElementById(landingId(hashOf(e)))?.textContent, path(e)).toBe(e.label);
+  }
+  for (const e of [rows.at(-1), rows[0]] as Entry[]) {
+    await router.navigate(e.to);
+    await waitFor(() => expect(document.activeElement?.id).toBe(landingId(hashOf(e))));
+  }
 });

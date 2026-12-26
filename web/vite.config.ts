@@ -6,6 +6,8 @@ import { defineConfig } from "vitest/config";
 // The bot's dashboard listener in development (DASHBOARD_LISTEN's default).
 const bot = "http://127.0.0.1:8080";
 
+const pseudoTests = "src/**/*.pseudo.test.tsx";
+
 // The CSP's script-src 'self' has no nonce or hash: a built page with an inline script would not run
 // in the dashboard, so the build fails instead. Dev is exempt (the React refresh preamble is inline).
 function noInlineScript(): Plugin {
@@ -74,8 +76,32 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // The files of a worker share its window and modules, which take longer to load than most
+    // files to run. What a test changes there is undone after it, here and in src/test/setup.ts.
+    isolate: false,
+    // More than these and they only wait for each other: slower, and each test up to three times.
+    maxWorkers: Math.max(1, Math.min(8, navigator.hardwareConcurrency - 1)),
     restoreMocks: true,
-    setupFiles: ["src/test/setup.ts"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "app",
+          include: ["src/**/*.test.{ts,tsx}"],
+          exclude: [pseudoTests],
+          setupFiles: ["src/test/setup.ts"],
+        },
+      },
+      // With every message in en-XA: what is left in English didn't come from strings.ts.
+      {
+        extends: true,
+        test: {
+          name: "pseudo",
+          include: [pseudoTests],
+          setupFiles: ["src/test/setup.ts", "src/test/pseudo-setup.ts"],
+        },
+      },
+    ],
     // A test is done in under a second; on a busy machine the default 5 s run out.
     testTimeout: 30_000,
   },

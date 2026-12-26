@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type ActionResult,
   type ActiveBan,
@@ -9,29 +9,36 @@ import {
   CodeDiscordNoAnswer,
 } from "@/api/gen/mod";
 import type { Section } from "@/app/sections";
-import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  ana,
+  answering,
+  apiError,
+  inTurn,
+  me,
+  person,
+  refetched,
+  renderApp,
+  rowan,
+  sectionOf,
+} from "@/test/app";
 import { lockdownStatus } from "./channels-fixtures";
 import { channelsPath } from "./channels-model";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
-const ana = "1188000000000000472";
 const ben = "1188000000000000473";
-const mod = "1100000000000000001";
 const now = Date.parse("2026-12-12T12:00:00Z");
-const people = Object.fromEntries(
-  [
-    [ana, "ana"],
-    [ben, "ben"],
-    [mod, "Rowan"],
-  ].map(([id = "", name = ""]) => [id, { id, name, avatar: "", left: false }]),
-);
+const people = {
+  [ana]: person(ana, "ana"),
+  [ben]: person(ben, "ben"),
+  [rowan]: person(rowan, "Rowan"),
+};
 
 const timeout = (over: Partial<ActiveTimeout> = {}): ActiveTimeout => ({
   userId: ana,
   endsAt: "2026-12-12T14:00:00Z",
   case: 42,
-  moderatorId: mod,
+  moderatorId: rowan,
   reason: "spam",
   canLift: true,
   ...over,
@@ -41,7 +48,7 @@ const ban = (over: Partial<ActiveBan> = {}): ActiveBan => ({
   userId: ben,
   endsAt: "2026-12-15T12:00:00Z",
   case: 41,
-  moderatorId: mod,
+  moderatorId: rowan,
   reason: "raid",
   cause: "",
   canUnban: true,
@@ -66,58 +73,46 @@ const before: Section = {
 function setup(over: Partial<State> = {}, path = "/m/mod/active") {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
   const state: State = { timeouts: [], bans: [], answers: [], ...over };
-  const sent: unknown[] = [];
-  const got: string[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "mod.cases.view"],
-          sections: [
-            { name: "mod", title: "Moderation", cap: "mod.cases.view" },
-            { name: "before", title: "Before", cap: "mod.cases.view" },
-          ],
-        }),
-      ),
-    get: <T,>(p: string) => {
-      got.push(p);
+  const answers = inTurn(...state.answers);
+  const { api, calls, sent } = answering(
+    me({
+      caps: ["dashboard.use", "mod.cases.view"],
+      sections: [
+        sectionOf("mod", "Moderation", "mod.cases.view"),
+        sectionOf("before", "Before", "mod.cases.view"),
+      ],
+    }),
+    (p) => {
       if (p.startsWith(`${base}/active/timeouts`)) {
         const { timeouts: items, total = items.length } = state;
-        return Promise.resolve({ items, total, people } satisfies ActiveTimeouts as T);
+        return { items, total, people } satisfies ActiveTimeouts;
       }
       if (p.startsWith(`${base}/active/bans`)) {
-        return Promise.resolve({ items: state.bans, next: "", people } satisfies ActiveBans as T);
-      }
-      if (p === `${base}/lockdown`) {
-        return Promise.resolve(lockdownStatus() as T);
+        return { items: state.bans, next: "", people } satisfies ActiveBans;
       }
       if (p.startsWith("/api/members?q=")) {
-        return Promise.resolve({ items: [people[ana]] } as T);
+        return { items: [people[ana]] };
       }
-      if (p === channelsPath) {
-        return Promise.resolve({ channels: [{ id: "201", name: "rules", type: 0 }] } as T);
-      }
-      return Promise.resolve({ items: [], next: "", people: {} } as T);
+      return (
+        {
+          [`${base}/lockdown`]: lockdownStatus(),
+          [channelsPath]: { channels: [{ id: "201", name: "rules", type: 0 }] },
+        }[p] ?? { items: [], next: "", people: {} }
+      );
     },
-    send: <T,>(method: string, p: string, body?: unknown) => {
-      sent.push([method, p, body]);
-      const next = state.answers.shift();
-      if (next instanceof Error) {
-        return Promise.reject(next);
+    () => {
+      const answer = answers();
+      if (!(answer instanceof Error)) {
+        state.timeouts = [];
+        state.bans = [];
       }
-      state.timeouts = [];
-      state.bans = [];
-      return Promise.resolve(next as T);
+      return answer;
     },
-  });
-  return { ...renderApp(api, { path, sections: [section, before] }), state, sent, got };
+  );
+  return { ...renderApp(api, { path, sections: [section, before] }), state, sent, calls };
 }
 
 const done: ActionResult = { case: 43, dm: "", problem: "", change: "" };
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 const rowsOf = async (region: string) =>
   within(await screen.findByRole("region", { name: region })).findAllByRole("listitem");
@@ -174,7 +169,11 @@ describe("the Active page's people", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Case 43");
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H2"));
     expect(view.sent).toEqual([
-      ["POST", path, { reason: "appeal", once: expect.stringMatching(/^[0-9a-f]{32}$/) }],
+      {
+        method: "POST",
+        path: path,
+        body: { reason: "appeal", once: expect.stringMatching(/^[0-9a-f]{32}$/) },
+      },
     ]);
   });
 
@@ -206,7 +205,7 @@ describe("the Active page's people", () => {
     });
     await view.user.click(await screen.findByRole("button", { name: "Untimeout ana" }));
     const dialog = within(await screen.findByRole("alertdialog"));
-    const asked = () => view.got.filter((p) => p === `${base}/active/timeouts`).length;
+    const asked = () => view.calls.filter((p) => p === `${base}/active/timeouts`).length;
     const before = asked();
     await view.user.click(dialog.getByRole("button", { name: "Untimeout" }));
     expect(await dialog.findByText("No answer from Discord.")).toBeDefined();
@@ -219,7 +218,7 @@ describe("the member page's Active", () => {
   it("shows the person's own and ends it", async () => {
     const view = setup({ timeouts: [timeout()], answers: [done] }, `/members/${ana}`);
     await view.user.click(await screen.findByRole("button", { name: "Untimeout ana" }));
-    expect(view.got).toEqual(
+    expect(view.calls).toEqual(
       expect.arrayContaining([
         `${base}/active/timeouts?member=${ana}`,
         `${base}/active/bans?member=${ana}`,
@@ -236,7 +235,6 @@ describe("the member page's Active", () => {
   });
 
   it("keeps the dialog and its text when the phone is turned, and back", async () => {
-    const width = window.innerWidth;
     const turn = (to: number) =>
       act(() => {
         window.innerWidth = to;
@@ -250,27 +248,22 @@ describe("the member page's Active", () => {
       addEventListener: (_: string, l: () => void) => listeners.add(l),
       removeEventListener: (_: string, l: () => void) => listeners.delete(l),
     }));
-    try {
-      const view = setup({ timeouts: [timeout()], answers: [done] }, `/members/${ana}`);
-      await view.user.click(await screen.findByRole("button", { name: "Untimeout ana" }));
-      const text = await screen.findByRole("textbox", { name: "Reason" });
-      await view.user.type(text, "appeal");
-      for (const [to, tabs] of [
-        [390, 1],
-        [844, 0],
-        [390, 1],
-      ] as const) {
-        turn(to);
-        expect(screen.queryAllByRole("tablist", { hidden: true })).toHaveLength(tabs);
-        expect(screen.getByRole("textbox", { name: "Reason" })).toBe(text);
-        expect(text).toHaveProperty("value", "appeal");
-      }
-      expect(
-        screen.getByRole("tab", { name: "Active", hidden: true }).getAttribute("aria-selected"),
-      ).toBe("true");
-    } finally {
-      window.innerWidth = width;
-      vi.unstubAllGlobals();
+    const view = setup({ timeouts: [timeout()], answers: [done] }, `/members/${ana}`);
+    await view.user.click(await screen.findByRole("button", { name: "Untimeout ana" }));
+    const text = await screen.findByRole("textbox", { name: "Reason" });
+    await view.user.type(text, "appeal");
+    for (const [to, tabs] of [
+      [390, 1],
+      [844, 0],
+      [390, 1],
+    ] as const) {
+      turn(to);
+      expect(screen.queryAllByRole("tablist", { hidden: true })).toHaveLength(tabs);
+      expect(screen.getByRole("textbox", { name: "Reason" })).toBe(text);
+      expect(text).toHaveProperty("value", "appeal");
     }
+    expect(
+      screen.getByRole("tab", { name: "Active", hidden: true }).getAttribute("aria-selected"),
+    ).toBe("true");
   });
 });

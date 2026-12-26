@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { beforeEach, describe, it, vi } from "vitest";
 import type { ModuleStatus } from "@/api/gen/dashboard";
 import {
   apiError,
@@ -10,6 +10,8 @@ import {
   problem,
   refetched,
   renderApp,
+  sectionOf,
+  staff,
   status,
 } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
@@ -17,10 +19,6 @@ import { modulesFixture } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
 import { formatStarted } from "./format";
 import { statusKey } from "./query";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const now = "2026-12-23T16:45:00Z";
 
@@ -107,17 +105,10 @@ describe("overview in en-XA", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse(now) });
   });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   const app = (over: Parameters<typeof fakeApi>[0]) =>
     renderApp(
       fakeApi({
-        me: () =>
-          Promise.resolve(
-            me({ sections: [{ name: "settings", title: "Tags", cap: "dashboard.use" }] }),
-          ),
+        me: () => Promise.resolve(staff([sectionOf("settings", "Tags")])),
         ...over,
       }),
     );

@@ -1,8 +1,18 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { CodeRefused, type LockdownStatus, MaxReason } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
-import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  answering,
+  apiError,
+  disabled,
+  inTurn,
+  me,
+  pass,
+  refetched,
+  renderApp,
+  sectionOf,
+} from "@/test/app";
 import {
   action,
   channels,
@@ -27,37 +37,25 @@ function setup({
   answers?: unknown[];
   caps?: string[];
 } = {}) {
-  const state = { down, previews: 0, preview: lockdownPreview() as unknown };
-  const sent: unknown[] = [];
-  let reads = 0;
-  const settle = <T,>(v: unknown) =>
-    v instanceof Error ? Promise.reject<T>(v) : Promise.resolve(v as T);
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "mod.cases.view", ...caps],
-          sections: [{ name: "mod", title: "Moderation", cap: "mod.cases.view" }],
-        }),
-      ),
-    get: <T,>(p: string) => {
-      if (p === `${base}/lockdown`) {
-        reads++;
-        return settle<T>(state.down);
-      }
-      return settle<T>(p === `${base}/channels` ? { channels: channels() } : history());
-    },
-    send: <T,>(_: string, p: string, body?: unknown) => {
-      if (p === `${base}/lockdown/preview`) {
-        state.previews++;
-        return settle<T>(state.preview);
-      }
-      sent.push([p, body]);
-      return settle<T>(answers.shift());
-    },
-  });
+  const state = { down, preview: lockdownPreview() as unknown };
+  const answer = inTurn(...answers);
+  const { api, calls, sent } = answering(
+    me({
+      caps: ["dashboard.use", "mod.cases.view", ...caps],
+      sections: [sectionOf("mod", "Moderation", "mod.cases.view")],
+    }),
+    (p) =>
+      p === `${base}/lockdown`
+        ? state.down
+        : p === `${base}/channels`
+          ? { channels: channels() }
+          : history(),
+    ({ path }) => (path === `${base}/lockdown/preview` ? state.preview : answer()),
+  );
   const view = renderApp(api, { path: "/m/mod/channels", sections: [section] });
-  return { ...view, state, sent, reads: () => reads };
+  const changes = () => sent.filter((s) => s.path !== `${base}/lockdown/preview`);
+  const reads = () => calls.filter((p) => p === `${base}/lockdown`).length;
+  return { ...view, state, changes, reads };
 }
 
 const started = action({
@@ -68,15 +66,12 @@ const started = action({
   state: "running",
   lockdown: { channels: 80, done: null, failed: 0 },
 });
-const disabled = (e: HTMLElement) => (e as HTMLButtonElement).disabled;
 const startButton = () => screen.findByRole("button", { name: "Lockdown" });
 
 async function opened(view: ReturnType<typeof setup>) {
   await view.user.click(await startButton());
   return within(await screen.findByRole("alertdialog"));
 }
-
-afterEach(() => vi.useRealTimers());
 
 describe("Lockdown", () => {
   it("starts in two presses, saying first what it would lock", async () => {
@@ -93,7 +88,9 @@ describe("Lockdown", () => {
     expect(card.getByText("Locked: 0 of 80")).toBeDefined();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Lockdown" })).toBeNull();
-    expect(view.sent).toEqual([[`${base}/lockdown`, { version: "v1" }]]);
+    expect(view.changes()).toEqual([
+      { method: "POST", path: `${base}/lockdown`, body: { version: "v1" } },
+    ]);
   });
 
   it("doesn't start with a reason over the limit", async () => {
@@ -115,7 +112,13 @@ describe("Lockdown", () => {
     await refetched(view.queryClient);
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(view.sent).toEqual([[`${base}/lockdown`, { for: "2h", reason: "raid", version: "v1" }]]);
+    expect(view.changes()).toEqual([
+      {
+        method: "POST",
+        path: `${base}/lockdown`,
+        body: { for: "2h", reason: "raid", version: "v1" },
+      },
+    ]);
   });
 
   it("shows the channels again when they changed, and locks those", async () => {
@@ -128,8 +131,12 @@ describe("Lockdown", () => {
     expect(dialog.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Channels changed"]);
     await waitFor(() => expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(false));
     await view.user.click(dialog.getByRole("button", { name: "Lock" }));
-    await waitFor(() => expect(view.sent).toHaveLength(2));
-    expect(view.sent[1]).toEqual([`${base}/lockdown`, { version: "v2" }]);
+    await waitFor(() => expect(view.changes()).toHaveLength(2));
+    expect(view.changes()[1]).toEqual({
+      method: "POST",
+      path: `${base}/lockdown`,
+      body: { version: "v2" },
+    });
   });
 
   it("can't start without a preview, and says why there is none", async () => {
@@ -139,7 +146,7 @@ describe("Lockdown", () => {
     expect(await dialog.findByText("Nothing to lock.")).toBeDefined();
     expect(disabled(dialog.getByRole("button", { name: "Lock" }))).toBe(true);
     await view.user.type(dialog.getByRole("textbox", { name: "Duration" }), "1h{Enter}");
-    expect(view.sent).toEqual([]);
+    expect(view.changes()).toEqual([]);
   });
 
   it("stays open with the refusal", async () => {
@@ -170,18 +177,20 @@ describe("Lockdown", () => {
     expect(card.getByText("Failed: still open")).toBeDefined();
     expect(card.getByText("Hidden: 3")).toBeDefined();
     view.state.down = lockdownStatus({ ...down, locked: 76, locking: 0 });
-    await act(() => vi.advanceTimersByTimeAsync(lockdownPollMs + 100));
+    await pass(lockdownPollMs + 100);
     expect(card.getByText("Locked: 76 of 80")).toBeDefined();
     view.state.down = lockdownStatus(null, 76);
     await view.user.click(card.getByRole("button", { name: "End lockdown" }));
     expect(await screen.findByText("Unlocking: 76")).toBeDefined();
     expect(screen.queryByRole("region", { name: "Lockdown" })).toBeNull();
-    expect(view.sent).toEqual([[`${base}/lockdown/end`, { id: "7" }]]);
+    expect(view.changes()).toEqual([
+      { method: "POST", path: `${base}/lockdown/end`, body: { id: "7" } },
+    ]);
     view.state.down = lockdownStatus();
-    await act(() => vi.advanceTimersByTimeAsync(lockdownPollMs + 100));
+    await pass(lockdownPollMs + 100);
     expect(screen.queryByText(/^Unlocking/)).toBeNull();
     const before = view.reads();
-    await act(() => vi.advanceTimersByTimeAsync(lockdownPollMs + 100));
+    await pass(lockdownPollMs + 100);
     expect(view.reads()).toBe(before);
   });
 
@@ -206,17 +215,19 @@ describe("Lockdown", () => {
     expect(await screen.findByText("Another lockdown by now")).toBeDefined();
     expect(await screen.findByText("again")).toBeDefined();
     await view.user.click(screen.getByRole("button", { name: "End lockdown" }));
-    await waitFor(() => expect(view.sent).toHaveLength(2));
-    expect(view.sent).toEqual([
-      [`${base}/lockdown/end`, { id: "7" }],
-      [`${base}/lockdown/end`, { id: "9" }],
+    await waitFor(() => expect(view.changes()).toHaveLength(2));
+    expect(view.changes()).toEqual([
+      { method: "POST", path: `${base}/lockdown/end`, body: { id: "7" } },
+      { method: "POST", path: `${base}/lockdown/end`, body: { id: "9" } },
     ]);
   });
 
   it("tries what is still being unlocked again now, for who may while no other runs", async () => {
     const view = setup({ down: lockdownStatus(null, 84), answers: [null] });
     await view.user.click(await screen.findByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(view.sent).toEqual([[`${base}/lockdown/end`, {}]]));
+    await waitFor(() =>
+      expect(view.changes()).toEqual([{ method: "POST", path: `${base}/lockdown/end`, body: {} }]),
+    );
     view.state.down = lockdownStatus({}, 84);
     await refetched(view.queryClient);
     await screen.findByRole("region", { name: "Lockdown" });

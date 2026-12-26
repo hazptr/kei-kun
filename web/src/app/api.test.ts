@@ -311,6 +311,5 @@ describe("createApi", () => {
     expect((await createApi(fakeFetch(json(built)).fn).me()).app).toBe("build-1");
     vi.stubEnv("MODE", "development");
     expect((await createApi(fakeFetch(json(built)).fn).me()).app).toBe("");
-    vi.unstubAllEnvs();
   });
 });

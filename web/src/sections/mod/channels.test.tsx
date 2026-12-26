@@ -1,13 +1,24 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { type Channel, type ChannelAction, CodeRefused, MaxReason } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { pollMs } from "@/app/query";
-import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  ana,
+  answering,
+  apiError,
+  disabled,
+  inTurn,
+  me,
+  pass,
+  person,
+  refetched,
+  renderApp,
+  sectionOf,
+} from "@/test/app";
 import { armMs } from "./channel-dialogs";
 import {
   action,
-  ana,
   channels,
   general,
   history,
@@ -41,9 +52,6 @@ function setup({
     rows,
     one: undefined as ChannelAction | undefined,
   };
-  const sent: unknown[] = [];
-  const got: string[] = [];
-  const left = [...answers];
   const answer = (p: string): unknown => {
     if (p === `${base}/channels`) {
       return { channels: state.channels };
@@ -57,32 +65,17 @@ function setup({
     if (p.startsWith(`${base}/channel-actions`)) {
       return history(...state.rows);
     }
-    return p.startsWith("/api/members?q=")
-      ? { items: [{ id: ana, name: "ana", avatar: "", left: false }] }
-      : undefined;
+    return p.startsWith("/api/members?q=") ? { items: [person(ana, "ana")] } : undefined;
   };
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "mod.cases.view", ...caps],
-          sections: [{ name: "mod", title: "Moderation", cap: "mod.cases.view" }],
-        }),
-      ),
-    get: <T,>(p: string) => {
-      got.push(p);
-      const v = answer(p);
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${p}`))
-        : Promise.resolve(v as T);
-    },
-    send: <T,>(method: string, p: string, body?: unknown) => {
-      sent.push([method, p, body]);
-      const next = left.shift();
-      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next as T);
-    },
-  });
-  return { ...renderApp(api, { path, sections: [section] }), state, sent, got };
+  const { api, calls, sent } = answering(
+    me({
+      caps: ["dashboard.use", "mod.cases.view", ...caps],
+      sections: [sectionOf("mod", "Moderation", "mod.cases.view")],
+    }),
+    answer,
+    inTurn(...answers),
+  );
+  return { ...renderApp(api, { path, sections: [section] }), state, sent, calls };
 }
 
 type View = ReturnType<typeof setup>;
@@ -107,10 +100,6 @@ async function pressDelete({ user }: View, dialog: ReturnType<typeof within>) {
   await waitFor(() => expect(disabled(button)).toBe(false));
   await user.click(button);
 }
-
-const disabled = (e: HTMLElement) => (e as HTMLButtonElement).disabled;
-
-afterEach(() => vi.useRealTimers());
 
 describe("the channels", () => {
   it("are by category with what may be done in each, threads behind their count", async () => {
@@ -182,12 +171,14 @@ describe("Slowmode", () => {
     await view.user.type(delay, "30s{Enter}");
     expect(await screen.findByText("Slowmode: 30s")).toBeDefined();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/slowmode`, { delay: "30s" }]]);
+    expect(view.sent).toEqual([
+      { method: "POST", path: `${base}/channels/${general}/slowmode`, body: { delay: "30s" } },
+    ]);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Slowmode general" })),
     );
     await waitFor(() =>
-      expect(view.got.filter((p) => p === `${base}/channel-actions`)).toHaveLength(2),
+      expect(view.calls.filter((p) => p === `${base}/channel-actions`)).toHaveLength(2),
     );
   });
 
@@ -237,7 +228,11 @@ describe("Lock", () => {
     expect(await screen.findByText(`Locked: Until ${fullTime(endsAt)}`)).toBeDefined();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(view.sent).toEqual([
-      ["POST", `${base}/channels/${general}/lock`, { for: "2h", reason: "raid" }],
+      {
+        method: "POST",
+        path: `${base}/channels/${general}/lock`,
+        body: { for: "2h", reason: "raid" },
+      },
     ]);
   });
 
@@ -263,7 +258,9 @@ describe("Lock", () => {
     expect((await dialog.findByText("Failed: already locked")).className).not.toContain(
       "text-destructive",
     );
-    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, {}]]);
+    expect(view.sent).toEqual([
+      { method: "POST", path: `${base}/channels/${general}/lock`, body: {} },
+    ]);
   });
 
   it("changes the end of a lock, keeping what is typed through a refetch", async () => {
@@ -274,7 +271,9 @@ describe("Lock", () => {
     expect(dialog.getByRole("textbox", { name: "Duration" })).toHaveProperty("value", "1d");
     await view.user.click(dialog.getByRole("button", { name: "Lock again" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/lock`, { for: "1d" }]]);
+    expect(view.sent).toEqual([
+      { method: "POST", path: `${base}/channels/${general}/lock`, body: { for: "1d" } },
+    ]);
   });
 
   it("follows an unlock until it ends, and says what others had changed", async () => {
@@ -293,11 +292,13 @@ describe("Lock", () => {
     expect(await dialog.findByText("Running: no answer from Discord")).toBeDefined();
     view.state.one = done({ action: "unlock", kept: 2 });
     view.state.channels = open;
-    await vi.advanceTimersByTimeAsync(4100);
+    await pass(4100);
     expect(await dialog.findByText("Changed since: 2, kept")).toBeDefined();
     expect(dialog.getByText("Done")).toBeDefined();
     await waitFor(() => expect(screen.queryByText("Locked")).toBeNull());
-    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/unlock`, {}]]);
+    expect(view.sent).toEqual([
+      { method: "POST", path: `${base}/channels/${general}/unlock`, body: {} },
+    ]);
   });
 
   it("stays open with the refusal", async () => {
@@ -314,7 +315,7 @@ describe("Lock", () => {
     });
     expect(await screen.findByText("Unlocking")).toBeDefined();
     view.state.channels = channels();
-    await act(() => vi.advanceTimersByTimeAsync(pollMs + 100));
+    await pass(pollMs + 100);
     expect(screen.queryByText("Unlocking")).toBeNull();
   });
 });
@@ -369,15 +370,19 @@ describe("Purge", () => {
       expect(dialog.getByText(text)).toBeDefined();
     }
     expect(view.sent).toEqual([
-      [
-        "POST",
-        `${base}/channels/${media}/purge/preview`,
-        { count: 340, member: ana, only: "links", contains: "spam" },
-      ],
+      {
+        method: "POST",
+        path: `${base}/channels/${media}/purge/preview`,
+        body: { count: 340, member: ana, only: "links", contains: "spam" },
+      },
     ]);
     await pressDelete(view, dialog);
     expect(await dialog.findByText("Deleted: 340")).toBeDefined();
-    expect(view.sent[1]).toEqual(["POST", `${base}/channels/${media}/purge`, { token: "tok-1" }]);
+    expect(view.sent[1]).toEqual({
+      method: "POST",
+      path: `${base}/channels/${media}/purge`,
+      body: { token: "tok-1" },
+    });
     await view.user.click(dialog.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -405,7 +410,7 @@ describe("Purge", () => {
     await dialog.findByText("Messages: 340");
     expect(dialog.queryByText("spam")).toBeNull();
     expect(view.sent).toEqual([
-      ["POST", `${base}/channels/${general}/purge/preview`, { count: 340 }],
+      { method: "POST", path: `${base}/channels/${general}/purge/preview`, body: { count: 340 } },
     ]);
   });
 
@@ -421,18 +426,18 @@ describe("Purge", () => {
   it("isn't deleted by a second click or Enter on Preview", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const view = setup({ answers: [preview()] });
-    await vi.advanceTimersByTimeAsync(100);
+    await pass(100);
     fireEvent.click(screen.getByRole("button", { name: "Purge general" }));
     const dialog = within(screen.getByRole("alertdialog"));
     fireEvent.change(dialog.getByRole("textbox", { name: "Count" }), { target: { value: "340" } });
     fireEvent.click(dialog.getByRole("button", { name: "Preview" }));
-    await act(() => vi.advanceTimersByTimeAsync(100));
+    await pass(100);
     const button = dialog.getByRole("button", { name: "Delete" });
     expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Back" }));
     expect(disabled(button)).toBe(true);
     fireEvent.click(button);
     expect(view.sent).toHaveLength(1);
-    await act(() => vi.advanceTimersByTimeAsync(armMs));
+    await pass(armMs);
     expect(disabled(button)).toBe(false);
   });
 
@@ -474,7 +479,7 @@ describe("Purge", () => {
     });
     view.state.one = ended;
     view.state.rows = [ended];
-    await vi.advanceTimersByTimeAsync(4100);
+    await pass(4100);
     expect(await dialog.findByText("Deleted: 200 of 340")).toBeDefined();
     expect(dialog.getByText("Partial: missing permissions")).toBeDefined();
   });
@@ -591,16 +596,16 @@ describe("History", () => {
   });
 
   it("filters by channel, moderator and action, from the URL", async () => {
-    const { got, user, router } = setup({
+    const { calls, user, router } = setup({
       path: `${page}?channel=${general}&moderator=${ana}&action=purge&action=ban&channel=x`,
     });
     const chip = await screen.findByRole("button", { name: "Remove Channel: general" });
-    expect(got).toContain(
+    expect(calls).toContain(
       `${base}/channel-actions?channel=${general}&moderator=${ana}&action=purge`,
     );
     await user.click(chip);
     await waitFor(() =>
-      expect(got).toContain(`${base}/channel-actions?moderator=${ana}&action=purge`),
+      expect(calls).toContain(`${base}/channel-actions?moderator=${ana}&action=purge`),
     );
     await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(router.state.location.search).toBe("");
@@ -614,11 +619,11 @@ describe("History", () => {
     const view = setup({ rows: [...running, action()] });
     expect(await screen.findAllByText("Running")).toHaveLength(2);
     view.state.rows = [action({ id: "9" }), ...running.slice(1), action()];
-    await act(() => vi.advanceTimersByTimeAsync(pollMs + 100));
+    await pass(pollMs + 100);
     expect(screen.getAllByText("Running")).toHaveLength(1);
     expect(screen.getAllByText("Done")).toHaveLength(2);
     view.state.rows = [action({ id: "9" }), action({ id: "8", state: "failed", cause: "busy" })];
-    await act(() => vi.advanceTimersByTimeAsync(pollMs));
+    await pass(pollMs);
     expect(screen.getByText("Failed: busy")).toBeDefined();
   });
 });

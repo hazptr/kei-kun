@@ -2,8 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ActiveChannel, ActiveChannels } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
-import { fakeApi, me, refetched, renderApp } from "@/test/app";
-import { action, general, history, lockdownStatus, media, rowan } from "./channels-fixtures";
+import { answering, me, refetched, renderApp, rowan, sectionOf } from "@/test/app";
+import { action, general, history, lockdownStatus, media } from "./channels-fixtures";
 import { section } from "./routes";
 
 const base = "/api/m/mod";
@@ -24,30 +24,24 @@ const item = (over: Partial<ActiveChannel> = {}): ActiveChannel => ({
 
 function setup(items: ActiveChannel[]) {
   const state = { items };
-  const sent: unknown[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "mod.cases.view"],
-          sections: [{ name: "mod", title: "Moderation", cap: "mod.cases.view" }],
-        }),
-      ),
-    get: <T,>(p: string) => {
-      const answer: ActiveChannels = { items: state.items, people: history().people };
-      const empty = { items: [], next: "", total: 0, people: {} };
-      return p === `${base}/active/channels`
-        ? Promise.resolve(answer as T)
-        : p === `${base}/lockdown`
-          ? Promise.resolve(lockdownStatus({ reason: "raid night" }) as T)
-          : Promise.resolve(empty as T);
+  const { api, sent } = answering(
+    me({
+      caps: ["dashboard.use", "mod.cases.view"],
+      sections: [sectionOf("mod", "Moderation", "mod.cases.view")],
+    }),
+    (p) => {
+      if (p === `${base}/active/channels`) {
+        return { items: state.items, people: history().people } satisfies ActiveChannels;
+      }
+      return p === `${base}/lockdown`
+        ? lockdownStatus({ reason: "raid night" })
+        : { items: [], next: "", total: 0, people: {} };
     },
-    send: <T,>(method: string, p: string, body?: unknown) => {
-      sent.push([method, p, body]);
+    () => {
       state.items = state.items.slice(1);
-      return Promise.resolve(action({ action: "unlock", purge: null }) as T);
+      return action({ action: "unlock", purge: null });
     },
-  });
+  );
   return { ...renderApp(api, { path: "/m/mod/active", sections: [section] }), state, sent };
 }
 
@@ -98,6 +92,8 @@ describe("the Active page", () => {
     await view.user.click(dialog.getByRole("button", { name: "Unlock" }));
     expect(await screen.findByText("No locked channels")).toBeDefined();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(view.sent).toEqual([["POST", `${base}/channels/${general}/unlock`, {}]]);
+    expect(view.sent).toEqual([
+      { method: "POST", path: `${base}/channels/${general}/unlock`, body: {} },
+    ]);
   });
 });

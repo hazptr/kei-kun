@@ -1,8 +1,9 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { type ImportReport, type ImportState, MaxImportFile } from "@/api/gen/levels";
+import type { Api } from "@/app/api";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, type Sent, staff } from "@/test/app";
 import { quiet } from "@/test/settings";
 import {
   importGuild,
@@ -16,14 +17,7 @@ import {
 import { importDryRunPath, importPath } from "./model";
 import { section } from "./routes";
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-/** A fake API for the page: every send answered by `answer`, recorded. `caps` are the viewer's
- * besides staff's. */
+/** The API of the page: every change answered by `answer`. `caps` are the viewer's besides staff's. */
 function importApi(
   answer: (s: Sent) => unknown,
   {
@@ -31,25 +25,14 @@ function importApi(
     state = () => importState(),
   }: { caps?: string[]; state?: () => ImportState } = {},
 ) {
-  const sent: Sent[] = [];
-  const api = fakeApi({
-    me: () => {
-      const m = me({ sections: [levelsSection, settingsSection] });
-      return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
-    },
-    get: <T,>(path: string) =>
-      Promise.resolve((quiet[path] ?? (path === importPath ? state() : rewards())) as T),
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      const v = answer(s);
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
-  return { api, sent };
+  return answering(
+    staff([levelsSection, settingsSection], [...caps, "settings.view"]),
+    (path) => quiet[path] ?? (path === importPath ? state() : rewards()),
+    answer,
+  );
 }
 
-function render(api: ReturnType<typeof importApi>["api"], path = "/m/levels/import") {
+function render(api: Api, path = "/m/levels/import") {
   return renderApp(api, { path, sections: [section] });
 }
 

@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import type { State } from "@/api/gen/sticky";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
@@ -7,10 +7,6 @@ import { renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { list, posted, row, rules, stickies, sticky, stickyApi, updated } from "./fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const now = Date.parse("2026-12-13T18:00:00Z");
 const created = sticky().createdAt;
@@ -73,10 +69,6 @@ function render(path: string, canManage = true) {
   return renderApp(api, { path, sections: [section] });
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("sticky messages in en-XA", () => {
   it.each([true, false])("leaves no English in the list (manage: %s)", async (canManage) => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now });
@@ -100,6 +92,12 @@ describe("sticky messages in en-XA", () => {
     await screen.findByRole("heading", { name: pseudo("New sticky"), level: 1 });
     expectNoEnglish(renderedTexts(), values);
     await user.click(screen.getByRole("radio", { name: pseudo("Text") }));
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in Not found", async () => {
+    render("/m/sticky/x");
+    await screen.findByRole("heading", { name: pseudo("Not found"), level: 1 });
     expectNoEnglish(renderedTexts(), values);
   });
 });

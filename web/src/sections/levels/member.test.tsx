@@ -1,20 +1,12 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MemberLevels } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
 import type { Section } from "@/app/sections";
-import { fakeApi, feature, me, refetched, renderApp } from "@/test/app";
+import { ana, answering, feature, refetched, renderApp, staff } from "@/test/app";
 import { levelsSection, memberLevels, xpChange } from "./fixtures";
 import { memberLevelsPath, memberXPPath, resyncPath } from "./model";
 import { section } from "./routes";
-
-const ana = "1188000000000000472";
-
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
 
 /** A fake API for the member page with the levels section; `caps` are the viewer's besides staff's. */
 function memberApi({
@@ -30,47 +22,30 @@ function memberApi({
   mode?: string;
   sections?: string[];
 } = {}) {
-  const gets: string[] = [];
-  const sent: Sent[] = [];
-  const api = fakeApi({
-    me: () => {
-      const m = me({
-        sections: sections.map((name) => ({ ...levelsSection, name })),
-        features: [feature({ name: "levels", mode })],
-      });
-      return Promise.resolve({ ...m, caps: [...m.caps, ...caps] });
+  return answering(
+    {
+      ...staff(
+        sections.map((name) => ({ ...levelsSection, name })),
+        caps,
+      ),
+      features: [feature({ name: "levels", mode })],
     },
-    get: <T,>(path: string) => {
-      gets.push(path);
-      if (path === memberLevelsPath(ana)) {
-        const l = levels();
-        return l instanceof Error ? Promise.reject(l) : Promise.resolve(l as T);
-      }
-      return path === `${resyncPath}?member=${ana}`
-        ? Promise.resolve({ members: 1, syncs: "on" } as T)
-        : Promise.reject(new Error(`unexpected ${path}`));
+    {
+      [memberLevelsPath(ana)]: levels,
+      [`${resyncPath}?member=${ana}`]: { members: 1, syncs: "on" },
     },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      sent.push({ method, path, body });
-      const v = answer();
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
-  return { api, gets, sent };
+    answer,
+  );
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("member page's Levels panel", () => {
   it("resyncs the member after confirming the count of 1", async () => {
-    const { api, gets, sent } = memberApi();
+    const { api, calls, sent } = memberApi();
     const { user } = renderApp(api, { path: `/members/${ana}`, sections: [section] });
     await user.click(await screen.findByRole("button", { name: "Sync roles" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Sync reward roles?" });
     expect(await within(dialog).findByText("Members: 1")).toBeDefined();
-    expect(gets).toContain(`${resyncPath}?member=${ana}`);
+    expect(calls).toContain(`${resyncPath}?member=${ana}`);
     await user.click(within(dialog).getByRole("button", { name: "Sync" }));
     expect((await screen.findByRole("status")).textContent).toBe("Queued: 1");
     expect(sent).toEqual([{ method: "POST", path: resyncPath, body: { member: ana } }]);
@@ -85,9 +60,9 @@ describe("member page's Levels panel", () => {
         { id: "other", title: "levels.board", place: "main", component: () => <p>Other panel</p> },
       ],
     };
-    const { api, gets } = memberApi({ mode, sections: ["levels", "other"] });
+    const { api, calls } = memberApi({ mode, sections: ["levels", "other"] });
     renderApp(api, { path: `/members/${ana}`, sections: [section, other] });
-    return gets;
+    return calls;
   }
 
   it.each(["shadow", "on"])("is there while Levels is %s", async (mode) => {
@@ -99,10 +74,10 @@ describe("member page's Levels panel", () => {
   });
 
   it("isn't there while Levels is Off", async () => {
-    const gets = await shown("off", 1280);
+    const calls = await shown("off", 1280);
     await screen.findByText("Other panel");
     expect(screen.queryByRole("region", { name: "Levels" })).toBeNull();
-    expect(gets).not.toContain(memberLevelsPath(ana));
+    expect(calls).not.toContain(memberLevelsPath(ana));
     cleanup();
     await shown("off", 390);
     await screen.findByText("Other panel");
@@ -176,13 +151,13 @@ describe("Adjust XP", () => {
   }
 
   it("gives XP with a reason, says what it did and reads the member again", async () => {
-    const { user, field, button, sent, gets } = await open();
+    const { user, field, button, sent, calls } = await open();
     expect(document.activeElement).toBe(field("XP"));
     expect(button("Add").disabled).toBe(true);
     await user.type(field("XP"), "100");
     expect(button("Add").disabled).toBe(true);
     await user.type(field("Reason"), " Event ");
-    const before = gets.length;
+    const before = calls.length;
     await user.click(button("Add"));
     expect((await screen.findByRole("status")).textContent).toBe("XP: 1,500 → 1,600");
     expect(sent).toEqual([
@@ -192,7 +167,7 @@ describe("Adjust XP", () => {
         body: { op: "add", amount: 100, reason: "Event", once: expect.stringMatching(/^\w{32}$/) },
       },
     ]);
-    await waitFor(() => expect(gets.slice(before)).toContain(memberLevelsPath(ana)));
+    await waitFor(() => expect(calls.slice(before)).toContain(memberLevelsPath(ana)));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Adjust XP" }));
   });

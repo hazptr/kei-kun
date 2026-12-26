@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Field, Group, Patch } from "@/api/gen/settingsapi";
 import type { ErrorBody, FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
-import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import { answering, deferred, me, refetched, renderApp, sectionOf, settled } from "@/test/app";
 import {
   channels,
   field,
@@ -29,34 +29,19 @@ function settingsApi(
 ): Api & { sent: Patch[] } {
   const list = typeof groups === "function" ? groups : () => groups;
   const sent: Patch[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me(
-          { sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] },
-          { admin },
-        ),
-      ),
-    get: <T,>(path: string) => {
-      if (path === groupsPath) {
-        return Promise.resolve({ groups: list() } as T);
-      }
-      const data: Record<string, unknown> = {
-        [channelsPath]: { channels },
-        [rolesPath]: { roles },
-      };
-      return path in data
-        ? Promise.resolve(data[path] as T)
-        : Promise.reject(new Error(`unexpected get ${path}`));
-    },
-    send: <T,>(method: string, path: string, body?: unknown) => {
+  const { api } = answering(
+    me({ sections: [sectionOf("settings", "Settings")] }, { admin }),
+    (path) =>
+      path === groupsPath
+        ? { groups: list() }
+        : { [channelsPath]: { channels }, [rolesPath]: { roles } }[path],
+    ({ method, path, body }) => {
       expect(method).toBe("PATCH");
-      const p = body as Patch;
       expect(list().some((g) => groupPath(g.name) === path)).toBe(true);
-      sent.push(p);
-      return send(p) as Promise<T>;
+      sent.push(body as Patch);
+      return send(body as Patch);
     },
-  });
+  );
   return Object.assign(api, { sent });
 }
 

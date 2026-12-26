@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { PathAccess } from "@/api/gen/accessapi";
 import { PathMembers } from "@/api/gen/dashboard";
 import { apiError, feature, renderApp } from "@/test/app";
@@ -8,10 +8,6 @@ import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { field, group } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
 import { sections } from "./sections";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 // Data shown as it comes: the server's names of features and settings, the member, the bot and the
 // viewer.

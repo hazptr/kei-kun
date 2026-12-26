@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { renderApp } from "@/test/app";
@@ -18,10 +18,6 @@ import {
   updated,
 } from "./fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const now = Date.parse("2026-12-13T18:00:00Z");
 const created = rule().createdAt;
@@ -67,10 +63,6 @@ function render(path: string, canManage = true) {
   );
   return renderApp(api, { path, sections: [section] });
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("auto responses in en-XA", () => {
   it.each([true, false])("leaves no English in the list (manage: %s)", async (canManage) => {

@@ -1,43 +1,17 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import type { MessageEntry, Messages } from "@/api/gen/modlog";
 import { fileSize } from "@/app/message-model";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, me, person, renderApp, sectionOf } from "@/test/app";
 import { expectNoEnglish, renderedTexts } from "@/test/pseudo";
+import { entry as fixture, general } from "./fixtures";
 import { section } from "./routes";
 
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
-
 const sora = "1188000000000000101";
-const general = "1200000000000000010";
 const at = new Date(2026, 11, 13, 16, 27).toISOString();
 
-function entry(over: Partial<MessageEntry>): MessageEntry {
-  return {
-    id: 1,
-    kind: "deleted",
-    messageId: "1300000000000000001",
-    channelId: general,
-    parentId: null,
-    authorId: sora,
-    cached: true,
-    bulk: true,
-    content: "free nitro here",
-    after: null,
-    attachments: [],
-    afterAttachments: null,
-    sentAt: at,
-    at,
-    jump: `https://discord.com/channels/1/${general}`,
-    ...over,
-  };
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-});
+const entry = (over: Partial<MessageEntry>) =>
+  fixture({ authorId: sora, bulk: true, content: "free nitro here", sentAt: at, at, ...over });
 
 describe("messages page in en-XA", () => {
   it("leaves no English", async () => {
@@ -89,30 +63,17 @@ describe("messages page in en-XA", () => {
       next: "",
       from: new Date(2026, 11, 6, 18, 0).toISOString(),
       threads: {},
-      people: { [sora]: { id: sora, name: "sora", avatar: "", left: true } },
+      people: { [sora]: person(sora, "sora", { left: true }) },
     };
-    const { user } = renderApp(
-      fakeApi({
-        me: () =>
-          Promise.resolve(
-            me({
-              sections: [{ name: "modlog", title: "Logging", cap: "dashboard.use" }],
-              caps: ["dashboard.use", "modlog.files.remove"],
-            }),
-          ),
-        get: <T,>(path: string) =>
-          Promise.resolve(
-            (path.endsWith("/channels")
-              ? {
-                  channels: [
-                    { id: general, name: "general", type: 0, position: 0, parentId: null },
-                  ],
-                }
-              : page) as T,
-          ),
+    const channel = { id: general, name: "general", type: 0, position: 0, parentId: null };
+    const { api } = answering(
+      me({
+        sections: [sectionOf("modlog", "Logging")],
+        caps: ["dashboard.use", "modlog.files.remove"],
       }),
-      { path: "/m/modlog/messages", sections: [section] },
+      (path) => (path.endsWith("/channels") ? { channels: [channel] } : page),
     );
+    const { user } = renderApp(api, { path: "/m/modlog/messages", sections: [section] });
     await screen.findByRole("heading", { name: "Logging", level: 1 });
     await screen.findByText("build.log");
     const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

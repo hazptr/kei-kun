@@ -10,13 +10,22 @@ import type {
 } from "@/api/gen/settingsapi";
 import { ApiError } from "@/app/api";
 import { dayStart } from "@/app/list";
-import { apiError, fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  ana,
+  answering,
+  apiError,
+  me,
+  person,
+  refetched,
+  renderApp,
+  sectionOf,
+  staff,
+} from "@/test/app";
 import { channels, field, group, item, modulesGroupFixture, roles } from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, historyPath, revisionPath, rolesPath } from "./model";
 import { section } from "./routes";
 
-const ana = "1188000000000000472";
-const people = { [ana]: { id: ana, name: "ana", avatar: "", left: false } };
+const people = { [ana]: person(ana, "ana") };
 
 const value = (text: string[], isDefault = false): SettingValue => ({ text, default: isDefault });
 
@@ -107,33 +116,24 @@ function open(path: string, over: Partial<Server> = {}, caps = ["settings.antisp
     save: () => Promise.reject(new Error("unexpected send")),
     ...over,
   };
-  const calls: string[] = [];
   const sent: Patch[] = [];
-  const signedIn = me({
-    sections: [{ name: "settings", title: "Settings", cap: "settings.view" }],
-  });
-  const api = fakeApi({
-    me: () => Promise.resolve({ ...signedIn, caps: [...signedIn.caps, "settings.view", ...caps] }),
-    get: <T,>(p: string) => {
-      calls.push(p);
-      const v =
-        server.history[p] ??
-        server.revisions[p] ??
-        {
-          [groupsPath]: { groups: server.groups },
-          [channelsPath]: { channels },
-          [rolesPath]: { roles },
-        }[p];
-      return v === undefined
-        ? Promise.reject(apiError(404, "not_found"))
-        : Promise.resolve(structuredClone(v) as T);
-    },
-    send: <T,>(_method: string, p: string, body?: unknown) => {
-      expect(p).toBe(groupPath("antispam"));
+  const { api, calls } = answering(
+    staff([sectionOf("settings", "Settings", "settings.view")], ["settings.view", ...caps]),
+    (p) =>
+      server.history[p] ??
+      server.revisions[p] ??
+      {
+        [groupsPath]: { groups: server.groups },
+        [channelsPath]: { channels },
+        [rolesPath]: { roles },
+      }[p] ??
+      apiError(404, "not_found"),
+    ({ path, body }) => {
+      expect(path).toBe(groupPath("antispam"));
       sent.push(body as Patch);
-      return server.save(body as Patch) as Promise<T>;
+      return server.save(body as Patch);
     },
-  });
+  );
   return { ...renderApp(api, { path, sections: [section] }), calls, sent, server };
 }
 
@@ -284,21 +284,14 @@ describe("settings history", () => {
   });
 
   it("is the audit page's tab for a viewer without the audit trail", async () => {
-    const { calls, router } = (() => {
-      const signedIn = me({
+    const { api, calls } = answering(
+      me({
         caps: ["dashboard.use", "settings.view"],
-        sections: [{ name: "settings", title: "Settings", cap: "settings.view" }],
-      });
-      const asked: string[] = [];
-      const api = fakeApi({
-        me: () => Promise.resolve(signedIn),
-        get: <T,>(p: string) => {
-          asked.push(p);
-          return Promise.resolve((p === groupsPath ? { groups: [] } : page(entry())) as T);
-        },
-      });
-      return { ...renderApp(api, { path: "/audit", sections: [section] }), calls: asked };
-    })();
+        sections: [sectionOf("settings", "Settings", "settings.view")],
+      }),
+      (p) => (p === groupsPath ? { groups: [] } : page(entry())),
+    );
+    const { router } = renderApp(api, { path: "/audit", sections: [section] });
     await screen.findByText("Revision 5");
     expect(router.state.location.pathname).toBe("/audit/settings");
     expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();

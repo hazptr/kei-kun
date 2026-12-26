@@ -1,38 +1,24 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Embed } from "@/api/gen/reply";
 import type { Offers } from "@/components/post-text/post-text";
-import { fakeApi, me, renderApp, settled } from "@/test/app";
+import { ana, answering, person, renderApp, sectionOf, settled, staff } from "@/test/app";
 import type { MentionNames } from "./discord-markdown";
 import { EmbedEditor, EmbedPreview } from "./embed";
 import { tagFills } from "./fill-ins";
 
-afterEach(cleanup);
-
-const ana = "1188000000000000472";
-
 /** `element` as a page of the app. */
 function page(Page: ComponentType) {
-  const asked: string[] = [];
-  const api = fakeApi({
-    me: () => Promise.resolve(me({ sections: [{ name: "x", title: "X", cap: "dashboard.use" }] })),
-    get: <T,>(path: string) => {
-      asked.push(path);
-      if (path === "/api/emoji") {
-        return Promise.resolve({ emoji: [{ id: "1", name: "smug_cat", animated: false }] } as T);
-      }
-      if (path === "/roles") {
-        return Promise.resolve({ roles: [{ id: "7", name: "Helper", color: 0 }] } as T);
-      }
-      if (path === "/channels") {
-        return Promise.resolve({ channels: [{ id: "8", name: "help", type: 0 }] } as T);
-      }
-      return Promise.resolve({
-        items: [{ id: ana, name: "ana", avatar: "", left: false }],
-      } as T);
-    },
-  });
+  const { api, calls: asked } = answering(
+    staff([sectionOf("x", "X")]),
+    (path) =>
+      ({
+        "/api/emoji": { emoji: [{ id: "1", name: "smug_cat", animated: false }] },
+        "/roles": { roles: [{ id: "7", name: "Helper", color: 0 }] },
+        "/channels": { channels: [{ id: "8", name: "help", type: 0 }] },
+      })[path] ?? { items: [person(ana, "ana")] },
+  );
   const sections = [{ name: "x", routes: [{ index: true, element: <Page /> }] }];
   return { ...renderApp(api, { path: "/m/x", sections }), asked };
 }

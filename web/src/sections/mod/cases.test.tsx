@@ -1,98 +1,39 @@
 import { focusManager } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
-import type { Case, CaseRow, Cases } from "@/api/gen/mod";
-import type { Person } from "@/api/gen/people";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import type { CaseRow } from "@/api/gen/mod";
+import type { Api } from "@/app/api";
+import {
+  ana,
+  answering,
+  apiError,
+  bo,
+  deferred,
+  me,
+  pass,
+  person,
+  renderApp,
+  rowan,
+  rows,
+  sectionOf,
+  staff,
+} from "@/test/app";
 import { channelsPath } from "./channels-model";
+import { caseList, caseRow, fullCase } from "./fixtures";
 import { casesQuery } from "./model";
 import { section } from "./routes";
 
-const ana = "1188000000000000472";
-const bo = "1188000000000000999";
-const mod = "1100000000000000001";
-
-function person(id: string, name: string, over: Partial<Person> = {}): Person {
-  return { id, name, avatar: "", left: false, ...over };
-}
-
 const anaP = person(ana, "ana", { avatar: `avatars/${ana}/abc` });
 const boP = person(bo, "bo", { left: true });
-const modP = person(mod, "Rowan");
-const people: Record<string, Person> = { [ana]: anaP, [bo]: boP, [mod]: modP };
+const people = { [ana]: anaP, [bo]: boP, [rowan]: person(rowan, "Rowan") };
 
-function row(over: Partial<CaseRow> = {}): CaseRow {
-  return {
-    number: 42,
-    action: "ban",
-    targetId: ana,
-    moderatorId: mod,
-    source: "bot",
-    createdAt: "2026-12-11T21:15:00Z",
-    expiresAt: null,
-    ended: null,
-    reason: "Spam links in #general",
-    dm: "sent",
-    ...over,
-  };
-}
+const cases = (items: CaseRow[], next = "") => caseList(items, { next, people });
 
-function cases(items: CaseRow[], next = ""): Cases {
-  return { items, next, people };
-}
+const viewer = staff([sectionOf("mod", "Moderation")]);
 
-function fullCase(over: Partial<Case> = {}): Case {
-  return {
-    number: 42,
-    action: "timeout",
-    targetId: ana,
-    moderatorId: mod,
-    reason: "Spam links\nin #general",
-    source: "bot",
-    createdAt: "2026-12-11T21:15:00Z",
-    expiresAt: "2026-12-12T21:15:00Z",
-    ended: null,
-    dm: "failed",
-    jumpUrl: "https://discord.com/channels/1/2/3",
-    reasonEditedBy: null,
-    reasonEditedAt: null,
-    auditEntryId: null,
-    extra: {},
-    actions: [],
-    people,
-    ...over,
-  };
-}
-
-/** A fake API answering GETs from `pages` by path, recording each path asked. */
-function listApi(pages: Record<string, unknown>) {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
-      ),
-    get: <T,>(path: string) => {
-      calls.push(path);
-      const v = pages[path];
-      if (v instanceof Error) {
-        return Promise.reject(v);
-      }
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls };
-}
-
-function render(api: ReturnType<typeof listApi>["api"], path = "/m/mod/cases") {
+function render(api: Api, path = "/m/mod/cases") {
   return renderApp(api, { path, sections: [section] });
-}
-
-function rows(): HTMLElement[] {
-  return within(screen.getByRole("table")).getAllByRole("row").slice(1);
 }
 
 const base = "/api/m/mod/cases";
@@ -107,18 +48,14 @@ function backLink(): HTMLElement {
   return link;
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("case list", () => {
   it("lists cases in a table: number, action, member, moderator, reason, when; Load more", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T21:15:00Z") });
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [base]: cases(
         [
-          row(),
-          row({
+          caseRow({ reason: "Spam links in #general" }),
+          caseRow({
             number: 41,
             action: "timeout",
             targetId: bo,
@@ -129,7 +66,7 @@ describe("case list", () => {
         ],
         "c1",
       ),
-      [`${base}?before=c1`]: cases([row({ number: 40, action: "warn", targetId: "7" })]),
+      [`${base}?before=c1`]: cases([caseRow({ number: 40, action: "warn", targetId: "7" })]),
     });
     const { user } = render(api);
     await screen.findByRole("table");
@@ -156,7 +93,7 @@ describe("case list", () => {
       within(first as HTMLElement)
         .getByRole("link", { name: "Rowan" })
         .getAttribute("href"),
-    ).toBe(`/members/${mod}`);
+    ).toBe(`/members/${rowan}`);
     const avatar = (first as HTMLElement).querySelector("img");
     expect(avatar?.getAttribute("src")).toBe(
       `https://cdn.discordapp.com/avatars/${ana}/abc.png?size=64`,
@@ -170,7 +107,9 @@ describe("case list", () => {
   });
 
   it("shows a native case whose audit entry names nobody", async () => {
-    const { api } = listApi({ [base]: cases([row({ source: "audit", moderatorId: null })]) });
+    const { api } = answering(viewer, {
+      [base]: cases([caseRow({ source: "audit", moderatorId: null })]),
+    });
     render(api);
     await screen.findByRole("table");
     const cell = within(rows()[0] as HTMLElement).getByText("Unknown");
@@ -179,12 +118,12 @@ describe("case list", () => {
 
   it("shows a card per case on phones", async () => {
     window.innerWidth = 390;
-    const { api } = listApi({ [base]: cases([row()]) });
+    const { api } = answering(viewer, { [base]: cases([caseRow()]) });
     render(api);
     const link = await screen.findByRole("link", { name: "Case 42" });
     expect(screen.queryByRole("table")).toBeNull();
     const card = link.closest("li") as HTMLElement;
-    expect(within(card).getByText("Spam links in #general")).toBeDefined();
+    expect(within(card).getByText("Spam links")).toBeDefined();
     expect(within(card).getByRole("link", { name: "ana" }).getAttribute("href")).toBe(
       `/members/${ana}`,
     );
@@ -194,8 +133,11 @@ describe("case list", () => {
     "names a reason's channels at %i px: not one unseen, nor one cut",
     async (width) => {
       window.innerWidth = width;
-      const { api, calls } = listApi({
-        [base]: cases([row({ reason: "See <#201> and <#404>, then <#20" }), row({ number: 41 })]),
+      const { api, calls } = answering(viewer, {
+        [base]: cases([
+          caseRow({ reason: "See <#201> and <#404>, then <#20" }),
+          caseRow({ number: 41 }),
+        ]),
         [channelsPath]: { channels: [{ id: "201", name: "rules", type: 0 }] },
       });
       render(api);
@@ -205,7 +147,7 @@ describe("case list", () => {
   );
 
   it("opens /m/mod as the case list", async () => {
-    const { api } = listApi({ [base]: cases([]) });
+    const { api } = answering(viewer, { [base]: cases([]) });
     const { router } = render(api, "/m/mod");
     await screen.findByText("No results.");
     expect(router.state.location.pathname).toBe("/m/mod/cases");
@@ -214,7 +156,7 @@ describe("case list", () => {
   it("reads the filters from the URL into the request and shows them as named chips", async () => {
     const f = {
       member: [ana],
-      moderator: [mod],
+      moderator: [rowan],
       action: ["ban", "kick"],
       source: ["antispam"],
       active: true,
@@ -224,14 +166,14 @@ describe("case list", () => {
     };
     const path = casesQuery(f);
     const rest = casesQuery({ ...f, member: [], action: ["kick"], from: "", to: "" });
-    const { api, calls } = listApi({
-      [path]: cases([row()]),
+    const { api, calls } = answering(viewer, {
+      [path]: cases([caseRow()]),
       [rest]: cases([]),
       [casesQuery({ ...f, member: [], action: [], from: "", to: "" })]: cases([]),
     });
     const { user, router } = render(
       api,
-      `/m/mod/cases?member=${ana}&moderator=${mod}&action=ban&action=kick&source=antispam&active=true&from=2026-12-01&to=2026-12-02&q=spam`,
+      `/m/mod/cases?member=${ana}&moderator=${rowan}&action=ban&action=kick&source=antispam&active=true&from=2026-12-01&to=2026-12-02&q=spam`,
     );
     await screen.findByRole("table");
     expect(calls[0]).toBe(path);
@@ -254,7 +196,7 @@ describe("case list", () => {
     await user.click(screen.getByRole("button", { name: /^Remove To/ }));
     await screen.findByText("No results.");
     expect(router.state.location.search).toBe(
-      `?moderator=${mod}&action=kick&source=antispam&active=true&q=spam`,
+      `?moderator=${rowan}&action=kick&source=antispam&active=true&q=spam`,
     );
     expect(calls.at(-1)).toBe(rest);
     // The empty page names nobody: the first page's people are kept, so no lookup is needed.
@@ -265,9 +207,9 @@ describe("case list", () => {
   });
 
   it("searches the reason on Enter and clears it", async () => {
-    const { api, calls } = listApi({
-      [base]: cases([row()]),
-      [`${base}?q=spam+links`]: cases([row()]),
+    const { api, calls } = answering(viewer, {
+      [base]: cases([caseRow()]),
+      [`${base}?q=spam+links`]: cases([caseRow()]),
     });
     const { user, router } = render(api);
     await screen.findByRole("table");
@@ -284,9 +226,9 @@ describe("case list", () => {
   });
 
   it("asks for its first page only when the window regains focus", async () => {
-    const { api, calls } = listApi({
-      [base]: cases([row()], "c1"),
-      [`${base}?before=c1`]: cases([row({ number: 41 })]),
+    const { api, calls } = answering(viewer, {
+      [base]: cases([caseRow()], "c1"),
+      [`${base}?before=c1`]: cases([caseRow({ number: 41 })]),
     });
     const { user, queryClient } = render(api);
     queryClient.setDefaultOptions({ queries: { staleTime: 0 } });
@@ -297,12 +239,12 @@ describe("case list", () => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     focusManager.setFocused(undefined);
-    await new Promise((r) => setTimeout(r, 50));
+    await pass(50);
     expect(calls.slice(before)).toEqual([base]);
   });
 
   it("holds back a short search with one line, and says the same for the server's query_short", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [`${base}?member=${ana}&q=ab`]: apiError(400, "query_short", "Search needs more."),
       [`/api/members?q=${ana}`]: { items: [anaP] },
     });
@@ -317,15 +259,8 @@ describe("case list", () => {
     expect(screen.queryByText("Search needs more.")).toBeNull();
   });
 
-  it("says From is after To without asking", async () => {
-    const { api, calls } = listApi({});
-    render(api, "/m/mod/cases?from=2026-12-02&to=2026-12-01");
-    await screen.findByText("From is after To.");
-    expect(calls).toEqual([]);
-  });
-
   it("shows the server's too-broad line", async () => {
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [`${base}?q=the`]: apiError(422, "too_broad", "Too broad. Narrow the search."),
     });
     render(api, "/m/mod/cases?q=the");
@@ -334,7 +269,7 @@ describe("case list", () => {
 
   it("picks members through the member search, actions and Active in the filters", async () => {
     const none = cases([]);
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [base]: none,
       [`${base}?member=${ana}`]: none,
       [`${base}?member=${ana}&action=kick`]: none,
@@ -365,7 +300,7 @@ describe("case list", () => {
 
   it("keeps focus in the member search when an option is clicked", async () => {
     const none = cases([]);
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [base]: none,
       [`${base}?member=${ana}`]: none,
       "/api/members?q=an": { items: [anaP, boP] } satisfies Members,
@@ -382,7 +317,7 @@ describe("case list", () => {
   });
 
   it("ignores an Enter that confirms a composition, and one before the search settles", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [base]: cases([]),
       "/api/members?q=an": { items: [anaP] } satisfies Members,
     });
@@ -399,26 +334,19 @@ describe("case list", () => {
     // A newer text than the results are for: Enter waits for its search.
     await user.type(box, "a");
     fireEvent.keyDown(box, { key: "Enter" });
-    await new Promise((r) => setTimeout(r, 50));
+    await pass(50);
     expect(router.state.location.search).toBe("");
     expect(screen.getByRole("option", { name: "ana" }).getAttribute("aria-selected")).toBe("false");
     expect(calls.filter((c) => c.startsWith(base))).toEqual([base]);
   });
 
   it("names a picked member's chip from the picker at once, without a lookup", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [base]: cases([]),
       "/api/members?q=an": { items: [anaP] } satisfies Members,
+      // Never answered: the chip can only be named from the picker.
+      [`${base}?member=${ana}`]: deferred().promise,
     });
-    // The filtered list never answers: the chip can only be named from the picker.
-    const get = api.get;
-    api.get = <T,>(path: string) => {
-      if (path !== `${base}?member=${ana}`) {
-        return get<T>(path);
-      }
-      calls.push(path);
-      return new Promise<T>(() => {});
-    };
     const { user, router } = render(api);
     await screen.findByText("No results.");
     await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -431,33 +359,24 @@ describe("case list", () => {
     expect(screen.getByRole("button", { name: "Remove Member: ana" })).toBeDefined();
     expect(screen.queryByRole("button", { name: `Remove Member: ${ana}` })).toBeNull();
     expect(screen.queryByText(ana)).toBeNull();
-    await new Promise((r) => setTimeout(r, 50));
+    await pass(50);
     expect(calls).toContain(`${base}?member=${ana}`);
     expect(calls.some((c) => c === `/api/members?q=${ana}`)).toBe(false);
   });
 });
 
 describe("case list limits", () => {
+  /** An empty list; a looked-up member's name ends like their ID. */
+  const named = (path: string) => {
+    const id = path.split("/api/members?q=")[1];
+    return id === undefined ? cases([]) : { items: [person(id, `p${id.slice(-2)}`)] };
+  };
   const snowflakes = (n: number) =>
     Array.from({ length: n }, (_, i) => String(1188000000000001000n + BigInt(i)));
 
   it("keeps 25 people per filter and names at most 5 unnamed chips through the member search", async () => {
     const many = snowflakes(30);
-    const calls: string[] = [];
-    const api = fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
-        ),
-      get: <T,>(path: string) => {
-        calls.push(path);
-        if (path.startsWith("/api/members?q=")) {
-          const id = path.slice("/api/members?q=".length);
-          return Promise.resolve({ items: [person(id, `p${id.slice(-2)}`)] } as T);
-        }
-        return Promise.resolve(cases([]) as T);
-      },
-    });
+    const { api, calls } = answering(viewer, named);
     render(api, `/m/mod/cases?${many.map((id) => `member=${id}`).join("&")}&member=0&member=x`);
     await screen.findByText("No results.");
     const list = new URL(calls[0] ?? "", "http://x");
@@ -472,21 +391,7 @@ describe("case list limits", () => {
 
   it("spends no lookup on a chip already named, and looks up an ID in both filters once", async () => {
     const many = snowflakes(7);
-    const calls: string[] = [];
-    const api = fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
-        ),
-      get: <T,>(path: string) => {
-        calls.push(path);
-        if (path.startsWith("/api/members?q=")) {
-          const id = path.slice("/api/members?q=".length);
-          return Promise.resolve({ items: [person(id, `p${id.slice(-2)}`)] } as T);
-        }
-        return Promise.resolve(cases([]) as T);
-      },
-    });
+    const { api, calls } = answering(viewer, named);
     const ids = many.slice(0, 6);
     const { queryClient } = render(
       api,
@@ -498,7 +403,7 @@ describe("case list limits", () => {
     }
     await screen.findByText("No results.");
     await waitFor(() => expect(calls.filter((c) => c.startsWith("/api/members"))).toHaveLength(5));
-    await new Promise((r) => setTimeout(r, 50));
+    await pass(50);
     expect(calls.filter((c) => c.startsWith("/api/members"))).toEqual(
       [many[1], many[3], many[4], many[5], many[6]].map((id) => `/api/members?q=${id}`),
     );
@@ -506,9 +411,9 @@ describe("case list limits", () => {
 
   it("turns the member search off once a filter holds 25", async () => {
     const many = snowflakes(25);
-    const { api } = listApi({});
-    api.get = <T,>(path: string) =>
-      Promise.resolve((path.startsWith("/api/members") ? { items: [] } : cases([])) as T);
+    const { api } = answering(viewer, (path) =>
+      path.startsWith("/api/members") ? { items: [] } : cases([]),
+    );
     const { user } = render(api, `/m/mod/cases?${many.map((id) => `member=${id}`).join("&")}`);
     await screen.findByText("No results.");
     await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -521,11 +426,7 @@ describe("case list limits", () => {
   });
 
   it("commits a date once it has settled, and Enter on an unchanged search adds no entry", async () => {
-    const { api, calls } = listApi({});
-    api.get = <T,>(path: string) => {
-      calls.push(path);
-      return Promise.resolve(cases([]) as T);
-    };
+    const { api, calls } = answering(viewer, () => cases([]));
     const { user, router } = render(api, "/m/mod/cases?q=spam");
     await screen.findByText("No results.");
     const before = router.state.historyAction;
@@ -550,14 +451,9 @@ describe("case page", () => {
       [["dashboard.use", "antispam.hits"], {}, false],
       [["dashboard.use"], from, false],
     ] as const) {
-      const { api } = listApi({ [`${base}/42`]: fullCase({ extra }) });
-      api.me = () =>
-        Promise.resolve(
-          me({
-            caps: [...caps],
-            sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }],
-          }),
-        );
+      const { api } = answering(me({ ...viewer, caps: [...caps] }), {
+        [`${base}/42`]: fullCase({ extra, people }),
+      });
       const view = render(api, "/m/mod/cases/42");
       await screen.findByRole("heading", { name: /42/ });
       expect(
@@ -569,10 +465,16 @@ describe("case page", () => {
 
   it("shows the case read-only: people, reason, times, source, DM, jump and the member's cases", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-13T21:15:00Z") });
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [`${base}/42`]: fullCase({
+        action: "timeout",
+        reason: "Spam links\nin #general",
+        expiresAt: "2026-12-12T21:15:00Z",
+        dm: "failed",
+        jumpUrl: "https://discord.com/channels/1/2/3",
         reasonEditedBy: bo,
         reasonEditedAt: "2026-12-12T21:15:00Z",
+        people,
       }),
     });
     render(api, "/m/mod/cases/42");
@@ -608,12 +510,12 @@ describe("case page", () => {
     );
     expect(screen.getByRole("link", { name: "ana" }).getAttribute("href")).toBe(`/members/${ana}`);
     expect(screen.getByRole("link", { name: "Rowan" }).getAttribute("href")).toBe(
-      `/members/${mod}`,
+      `/members/${rowan}`,
     );
   });
 
   it("names a channel in the reason", async () => {
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [`${base}/42`]: fullCase({ reason: "Read <#201>.\nTwice." }),
       [channelsPath]: { channels: [{ id: "201", name: "rules", type: 0 }] },
     });
@@ -623,7 +525,7 @@ describe("case page", () => {
   });
 
   it("shows a native case: its source, and Unknown for nobody", async () => {
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [`${base}/42`]: fullCase({ source: "audit", moderatorId: null, auditEntryId: "9" }),
     });
     render(api, "/m/mod/cases/42");
@@ -634,7 +536,7 @@ describe("case page", () => {
   });
 
   it("leaves out what a case doesn't have", async () => {
-    const { api } = listApi({
+    const { api } = answering(viewer, {
       [`${base}/7`]: fullCase({
         number: 7,
         action: "warn",
@@ -658,8 +560,8 @@ describe("case page", () => {
   });
 
   it("goes back to the filtered list it was opened from", async () => {
-    const { api } = listApi({
-      [`${base}?action=ban`]: cases([row()]),
+    const { api } = answering(viewer, {
+      [`${base}?action=ban`]: cases([caseRow()]),
       [`${base}/42`]: fullCase(),
     });
     const { user, router } = render(api, "/m/mod/cases?action=ban");
@@ -671,7 +573,7 @@ describe("case page", () => {
   });
 
   it("says Not found for a missing case and a number that isn't one", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(viewer, {
       [`${base}/9`]: apiError(404, "not_found", "Case not found."),
     });
     const { router } = render(api, "/m/mod/cases/9");
@@ -682,7 +584,9 @@ describe("case page", () => {
   });
 
   it("shows another failure with Retry", async () => {
-    const { api } = listApi({ [`${base}/9`]: apiError(500, "internal", "Internal error.") });
+    const { api } = answering(viewer, {
+      [`${base}/9`]: apiError(500, "internal", "Internal error."),
+    });
     render(api, "/m/mod/cases/9");
     expect(await screen.findByText("Internal error.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();

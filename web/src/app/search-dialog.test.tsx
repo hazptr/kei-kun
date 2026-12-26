@@ -3,22 +3,18 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 import { PathAccess } from "@/api/gen/accessapi";
 import { type Me, type Members, PathMembers } from "@/api/gen/dashboard";
-import { apiError, deferred, renderApp } from "@/test/app";
+import { ana, apiError, deferred, pass, person, renderApp } from "@/test/app";
 import { server, viewer } from "@/test/features";
 import { realAccess, realFeatures, realSettings } from "@/test/real";
 import { sections } from "./sections";
 
 // The search's dialog (ADR 0032 §10): how it opens, what it shows meanwhile, keys and focus.
 
-const ana = "1188000000000000472";
 const ben = "1188000000000000473";
 const groupsPath = "/api/m/settings/groups";
 
 const members: Members = {
-  items: [
-    { id: ana, name: "level ana", avatar: "", left: false },
-    { id: ben, name: "", avatar: "", left: true },
-  ],
+  items: [person(ana, "level ana"), person(ben, "", { left: true })],
 };
 
 interface Opts {
@@ -181,7 +177,7 @@ describe("the search shows", () => {
     onlineManager.setOnline(false);
     try {
       await user.type(await field(), "z");
-      await act(() => new Promise((done) => setTimeout(done, 400)));
+      await pass(400);
       expect(screen.queryByText("Nothing found")).toBeNull();
     } finally {
       act(() => onlineManager.setOnline(true));
@@ -314,5 +310,4 @@ it("keeps to what the on-screen keyboard leaves", async () => {
     view.dispatchEvent(new Event("resize"));
   });
   expect(await room()).toBe("380px");
-  vi.unstubAllGlobals();
 });

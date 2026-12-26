@@ -1,7 +1,6 @@
 import type { Channels } from "@/api/gen/pickers";
 import type { Post, Row, Stickies, Sticky } from "@/api/gen/sticky";
-import type { Api } from "@/app/api";
-import { fakeApi, me } from "@/test/app";
+import { answering, person, rowan, type Sent, sectionOf, staff } from "@/test/app";
 import { capManage } from "./model";
 
 // The sticky messages tests' data and fake API.
@@ -9,7 +8,6 @@ import { capManage } from "./model";
 export const base = "/api/m/sticky";
 export const list = `${base}/stickies`;
 
-export const rowan = "1100000000000000001";
 export const sora = "1188000000000000101";
 export const rules = "1188000000000000201";
 export const news = "1188000000000000202";
@@ -61,8 +59,8 @@ export function sticky(over: Partial<Sticky> = {}, at: Partial<Post> = {}): Stic
     createdBy: sora,
     updatedBy: rowan,
     people: {
-      [sora]: { id: sora, name: "sora", avatar: "", left: false },
-      [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+      [sora]: person(sora, "sora"),
+      [rowan]: person(rowan, "Rowan"),
     },
     ...over,
   };
@@ -78,44 +76,15 @@ export const channels: Channels = {
   ],
 };
 
-export interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-/** A fake API for a viewer who may change stickies (or not): GETs answered from `gets` by path, the
- * channels unless it says otherwise, any other call by `answer`; both recorded. */
+/** The API of a viewer who may change stickies (or not), the channels among its reads. */
 export function stickyApi(
   gets: Record<string, unknown>,
-  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
+  answer?: (s: Sent) => unknown,
   canManage = true,
-): { api: Api; calls: string[]; sent: Sent[] } {
-  const calls: string[] = [];
-  const sent: Sent[] = [];
-  const settle = <T>(v: unknown, what: string) => {
-    if (v instanceof Error) {
-      return Promise.reject(v);
-    }
-    return v === undefined
-      ? Promise.reject(new Error(`unexpected ${what}`))
-      : Promise.resolve(v as T);
-  };
-  const viewer = me({
-    sections: [{ name: "sticky", title: "Sticky messages", cap: "dashboard.use" }],
-  });
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(canManage ? { ...viewer, caps: [...viewer.caps, capManage] } : viewer),
-    get: <T>(path: string) => {
-      calls.push(path);
-      return settle<T>({ [`${base}/channels`]: channels, ...gets }[path], path);
-    },
-    send: <T>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      return settle<T>(answer(s), `${method} ${path}`);
-    },
-  });
-  return { api, calls, sent };
+) {
+  return answering(
+    staff([sectionOf("sticky", "Sticky messages")], canManage ? [capManage] : []),
+    (path) => ({ [`${base}/channels`]: channels, ...gets })[path],
+    answer,
+  );
 }

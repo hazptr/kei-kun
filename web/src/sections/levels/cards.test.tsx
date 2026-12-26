@@ -2,36 +2,17 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 import { type Cards, MaxCardImage } from "@/api/gen/levels";
 import { ApiError } from "@/app/api";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { answering, apiError, renderApp, type Sent, staff } from "@/test/app";
 import { cards, levelsSection } from "./fixtures";
 import { accentOf, cardImagePath, cardsPath } from "./model";
 import { section } from "./routes";
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-/** The page over a fake API: GET answers `start`, every send `answer`, recorded. */
+/** The page: every read answers `start`, every change `answer`. */
 function render(
   answer: (s: Sent) => unknown = () => cards(),
   { start = cards(), caps = ["levels.cards"], path = "/m/levels/cards" } = {},
 ) {
-  const sent: Sent[] = [];
-  const api = fakeApi({
-    me: () => {
-      const m = me({ sections: [levelsSection] });
-      return Promise.resolve({ ...m, caps: [...m.caps, ...caps] });
-    },
-    get: <T,>() => Promise.resolve(start as T),
-    send: <T,>(method: string, p: string, body?: unknown) => {
-      const s = { method, path: p, body };
-      sent.push(s);
-      const v = answer(s);
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
+  const { api, sent } = answering(staff([levelsSection], caps), () => start, answer);
   return { sent, ...renderApp(api, { path, sections: [section] }) };
 }
 

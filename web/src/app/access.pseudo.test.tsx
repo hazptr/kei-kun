@@ -1,12 +1,8 @@
 import { screen } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
-import { fakeApi, renderApp } from "@/test/app";
+import { describe, it } from "vitest";
+import { answering, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { accessDoc, accessGet, history } from "./access-fixtures";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
+import { accessDoc, accessGets, history } from "./access-fixtures";
 
 // Data shown as it comes: the server's labels, help, titles, group, role and permission names,
 // IDs, the history's lines and people, the member checked, the bot and the viewer; longest
@@ -45,9 +41,15 @@ describe("access page in en-XA", () => {
       skipped: [{ kind: "grant", id: "gone.cap", stale: true, reason: "Nothing declares it" }],
     });
     doc.groups = doc.groups.map((g) => (g.id === "moderators" ? { ...g, roles: [] } : g));
-    renderApp(fakeApi({ get: accessGet(() => doc) }), {
-      path: "/access?check=1188000000000000472",
-    });
+    renderApp(
+      answering(
+        me(),
+        accessGets(() => doc),
+      ).api,
+      {
+        path: "/access?check=1188000000000000472",
+      },
+    );
     await screen.findByText(pseudo("Missing: {permission}", { permission: "Ban Members" }));
     await screen.findByText(history.items[0]?.changes[0] ?? "");
     expectNoEnglish(renderedTexts(), values);

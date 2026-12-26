@@ -1,17 +1,14 @@
 import type { Hit, HitFile, Hits } from "@/api/gen/antispam";
 import type { Person } from "@/api/gen/people";
-import type { Api } from "@/app/api";
-import { fakeApi, me } from "@/test/app";
+import { ana, answering, bo, me, person, sectionOf } from "@/test/app";
 
 // The hits' test data.
 
-export const ana = "1188000000000000472";
-export const bo = "1188000000000000999";
 export const hitsUrl = "/api/m/antispam/hits";
 
 export const people: Record<string, Person> = {
-  [ana]: { id: ana, name: "ana", avatar: "", left: true },
-  [bo]: { id: bo, name: "bo", avatar: "", left: false },
+  [ana]: person(ana, "ana", { left: true }),
+  [bo]: person(bo, "bo"),
 };
 
 export function hit(over: Partial<Hit> = {}): Hit {
@@ -47,30 +44,19 @@ export function hits(items: Hit[], next = ""): Hits {
   return { items, next, people };
 }
 
-/** A fake API: GETs answered from `gets` by path, each path recorded; the viewer's `caps`. */
+/** The API of a viewer of the hits, who holds `caps`. */
 export function hitsApi(
   gets: Record<string, unknown>,
   caps: readonly string[] = ["dashboard.use", "antispam.hits", "mod.cases.view"],
-): { api: Api; calls: string[] } {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: [...caps],
-          sections: [
-            { name: "antispam", title: "Anti-spam", cap: "dashboard.use" },
-            { name: "mod", title: "Moderation", cap: "mod.cases.view" },
-          ],
-        }),
-      ),
-    get: <T>(path: string) => {
-      calls.push(path);
-      const v = gets[path];
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls };
+) {
+  return answering(
+    me({
+      caps: [...caps],
+      sections: [
+        sectionOf("antispam", "Anti-spam"),
+        sectionOf("mod", "Moderation", "mod.cases.view"),
+      ],
+    }),
+    gets,
+  );
 }

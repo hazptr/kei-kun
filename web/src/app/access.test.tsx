@@ -1,13 +1,37 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Access, Grant, Patch } from "@/api/gen/accessapi";
+import type { Me } from "@/api/gen/dashboard";
 import { ApiError } from "@/app/api";
-import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import {
+  answering,
+  deferred,
+  inTurn,
+  me,
+  refetched,
+  renderApp,
+  type Sent,
+  sectionOf,
+  settled,
+} from "@/test/app";
 import { realAccess } from "@/test/real";
-import { accessDoc, accessGet } from "./access-fixtures";
+import { accessDoc, accessGets } from "./access-fixtures";
 
-function renderAccess(doc: Access, over: Parameters<typeof fakeApi>[0] = {}, path = "/access#mod") {
-  return renderApp(fakeApi({ get: accessGet(() => doc), ...over }), { path });
+/** The Access page of `doc`, or of what it answers when asked. */
+function renderAccess(
+  doc: Access | (() => unknown),
+  {
+    answer,
+    who = me(),
+    path = "/access#mod",
+  }: { answer?: (s: Sent) => unknown; who?: Me; path?: string } = {},
+) {
+  const { api, sent } = answering(
+    who,
+    accessGets(typeof doc === "function" ? doc : () => doc),
+    answer,
+  );
+  return { ...renderApp(api, { path }), sent };
 }
 
 /** The row holding the label of a permission or a list of members. */
@@ -25,15 +49,13 @@ const add = "Add role or group";
 
 describe("access nav", () => {
   it("lists Access for dashboard.use and hides it without", async () => {
-    renderApp(fakeApi({ get: accessGet(() => accessDoc()) }));
+    renderAccess(accessDoc(), { path: "/" });
     const nav = await screen.findByRole("navigation", { name: "Navigation" });
     expect(within(nav).getByRole("link", { name: "Access" }).getAttribute("href")).toBe("/access");
   });
 
   it("hides the entry and the page from a viewer without dashboard.use", async () => {
-    renderApp(fakeApi({ me: () => Promise.resolve(me({ caps: ["dashboard.health"] })) }), {
-      path: "/access",
-    });
+    renderAccess(accessDoc(), { who: me({ caps: ["dashboard.health"] }), path: "/access" });
     expect(await screen.findByText("Page unavailable")).toBeDefined();
     const nav = screen.getByRole("navigation", { name: "Navigation" });
     expect(within(nav).queryByRole("link", { name: "Access" })).toBeNull();
@@ -64,12 +86,7 @@ describe("access page", () => {
   });
 
   it("shows a feature's lists of members, which its page changes", async () => {
-    renderAccess(accessDoc(), {
-      me: () =>
-        Promise.resolve(
-          me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
-        ),
-    });
+    renderAccess(accessDoc(), { who: me({ sections: [sectionOf("settings", "Settings")] }) });
     const link = await screen.findByRole("link", { name: "No logs for" });
     const line = within(link.closest("li") as HTMLElement);
     expect(line.getByText("Staff")).toBeDefined();
@@ -94,7 +111,7 @@ describe("access page", () => {
         focus.call(this, options);
       }
     });
-    const { user, router } = renderAccess(doc, {}, "/access#mod.read");
+    const { user, router } = renderAccess(doc, { path: "/access#mod.read" });
     const details = (title: string) =>
       screen.getByRole("heading", { level: 3, name: title }).closest("details");
     await screen.findByRole("heading", { level: 3, name: "Moderation" });
@@ -108,6 +125,8 @@ describe("access page", () => {
     expect(details("Moderation")?.open).toBe(true);
     await act(() => router.navigate("/access#group.helpers"));
     expect(document.activeElement?.textContent).toBe("Helpers");
+    await act(() => router.navigate("/access#mod.exempt"));
+    expect(document.activeElement?.textContent).toBe("No logs for");
     spy.mockRestore();
   });
 
@@ -131,15 +150,13 @@ describe("access page", () => {
   });
 
   it("names what uses a group, and makes a new one's ID from its name", async () => {
-    const send = vi.fn((_m: string, _p: string, _body?: unknown) =>
-      Promise.resolve(accessDoc({ revision: 4 }) as never),
-    );
-    const { user } = renderAccess(accessDoc(), { send });
+    const answer = () => accessDoc({ revision: 4 });
+    const { user, sent } = renderAccess(accessDoc(), { answer });
     expect(await screen.findByText("Used by: Read")).toBeDefined();
     const names = screen.getAllByRole("textbox", { name: "Name" });
     await user.type(names[names.length - 1] as HTMLElement, "Hélpers{Enter}");
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(send.mock.calls[0]?.[2]).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
       baseRevision: 3,
       groups: [{ id: "helpers-2", name: "Hélpers", roles: [] }],
     });
@@ -154,28 +171,23 @@ describe("access page", () => {
     }
     const use = { groups: ["staff"], roles: [], hand: false };
     mod.caps.push({ ...read, id: "dashboard.use", label: "Use the dashboard", grant: use });
-    const send = vi.fn((_m: string, _p: string, _body?: unknown) =>
-      Promise.resolve(accessDoc({ revision: 4 }) as never),
-    );
-    const { user } = renderAccess(doc, { send });
+    const answer = () => accessDoc({ revision: 4 });
+    const { user, sent } = renderAccess(doc, { answer });
     await screen.findByText("Read", { selector: "span" });
     expect(within(row("Read")).getByText("No dashboard: Helpers")).toBeDefined();
     // Mods can open it: Moderators are Staff.
     expect(within(row("Ban")).queryByText(/^No dashboard/)).toBeNull();
     await user.click(within(row("Read")).getByRole("button", { name: "Allow dashboard, Read" }));
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(send.mock.calls[0]?.[2]).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
       baseRevision: 3,
       grants: [{ capability: "dashboard.use", ...use, roles: ["23"] }],
     });
   });
 
   it("asks to confirm widening a dangerous grant, then saves the record against the revision", async () => {
-    const send = vi.fn((_m: string, _p: string, body?: unknown) => {
-      void body;
-      return Promise.resolve(accessDoc({ revision: 4 }) as never);
-    });
-    const { user } = renderAccess(accessDoc(), { send });
+    const answer = () => accessDoc({ revision: 4 });
+    const { user, sent } = renderAccess(accessDoc(), { answer });
     await screen.findByText("Ban", { selector: "span" });
     await user.click(within(row("Ban")).getByRole("button", { name: add }));
     await user.click(await screen.findByRole("option", { name: "Helpers Group" }));
@@ -187,10 +199,10 @@ describe("access page", () => {
     await user.click(save);
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Allow Ban?")).toBeDefined();
-    expect(send).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    const body = send.mock.calls[0]?.[2] as Patch;
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as Patch;
     expect(body).toEqual({
       baseRevision: 3,
       grants: [{ capability: "mod.ban", groups: ["moderators", "helpers"], roles: [], hand: true }],
@@ -222,7 +234,7 @@ describe("access page", () => {
         },
       ],
     });
-    const { user } = renderAccess(accessDoc(), { send: () => Promise.reject(refused) });
+    const { user } = renderAccess(accessDoc(), { answer: () => refused });
     await screen.findByText("Read", { selector: "span" });
     await user.click(within(row("Read")).getAllByRole("button", { name: add })[0] as HTMLElement);
     await user.click(await screen.findByRole("option", { name: "Mods" }));
@@ -234,17 +246,17 @@ describe("access page", () => {
   });
 
   it("removes a skipped record and resets an override", async () => {
-    const send = vi.fn(() => Promise.resolve(accessDoc() as never));
-    const { user } = renderAccess(
+    const answer = () => accessDoc();
+    const { user, sent } = renderAccess(
       accessDoc({
         skipped: [{ kind: "grant", id: "gone.cap", stale: true, reason: "Nothing declares it" }],
       }),
-      { send },
+      { answer },
     );
     await user.click(await screen.findByRole("button", { name: "Remove permission gone.cap" }));
     await user.click(screen.getByRole("button", { name: "Reset Read" }));
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send.mock.calls.map((c) => (c as unknown[])[2])).toEqual([
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => s.body)).toEqual([
       { baseRevision: 3, resetGrants: ["gone.cap"] },
       { baseRevision: 3, resetGrants: ["mod.read"] },
     ]);
@@ -271,8 +283,7 @@ describe("access page", () => {
 
   it("refuses to save a grant another admin changed, and keeps the edit", async () => {
     let doc = accessDoc();
-    const send = vi.fn(() => Promise.reject(new Error("unexpected send")));
-    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc), send });
+    const { user, queryClient, sent } = renderAccess(() => doc);
     await addHelpers(user, "Status");
     doc = later({}, "status.view", { roles: ["22"] });
     await refetched(queryClient, ["access"]);
@@ -289,24 +300,21 @@ describe("access page", () => {
     await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
     expect(within(row("Status")).getByText("Mods")).toBeDefined();
     expect(within(row("Status")).queryByText("Helpers")).toBeNull();
-    expect(send).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
   it("saves against the new revision when another record changed", async () => {
     let doc = accessDoc();
-    const send = vi.fn((_m: string, _p: string, body?: unknown) => {
-      void body;
-      return Promise.resolve(accessDoc({ revision: 5 }) as never);
-    });
-    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc), send });
+    const answer = () => accessDoc({ revision: 5 });
+    const { user, queryClient, sent } = renderAccess(() => doc, { answer });
     await addHelpers(user, "Status");
     doc = later({}, "mod.read", { roles: ["22"] });
     await refetched(queryClient, ["access"]);
     expect(within(row("Read")).getByText("Mods")).toBeDefined();
     expect(within(row("Status")).queryByRole("alert")).toBeNull();
     await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(send.mock.calls[0]?.[2]).toMatchObject({ baseRevision: 4 });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ baseRevision: 4 });
   });
 
   it("shows a refused save's newer document as a conflict of the record it changed", async () => {
@@ -318,11 +326,10 @@ describe("access page", () => {
       data: theirs,
     });
     let doc = accessDoc();
-    const { user } = renderAccess(doc, {
-      get: accessGet(() => doc),
-      send: () => {
+    const { user } = renderAccess(() => doc, {
+      answer: () => {
         doc = theirs;
-        return Promise.reject(conflict);
+        return conflict;
       },
     });
     await addHelpers(user, "Status");
@@ -333,7 +340,7 @@ describe("access page", () => {
 
   it("keeps the edit of a group another admin changed or deleted", async () => {
     let doc = accessDoc();
-    const { user, queryClient } = renderAccess(doc, { get: accessGet(() => doc) });
+    const { user, queryClient } = renderAccess(() => doc);
     const [name] = await screen.findAllByRole<HTMLInputElement>("textbox", { name: "Name" });
     if (name === undefined) {
       throw new Error("no name");
@@ -354,51 +361,40 @@ describe("access page", () => {
   });
 
   it("keeps the page when a refetch fails", async () => {
-    let fail = false;
-    const get = accessGet(() => accessDoc());
-    const { user, queryClient } = renderAccess(accessDoc(), {
-      get: (path) => (fail ? Promise.reject(new Error("offline")) : get(path)),
-    });
+    let doc: unknown = accessDoc();
+    const { user, queryClient } = renderAccess(() => doc);
     await addHelpers(user, "Status");
-    fail = true;
+    doc = new Error("offline");
     await refetched(queryClient, ["access"]);
     expect(within(row("Status")).getByText("Helpers")).toBeDefined();
   });
 
   it("keeps what was edited while the row's save was running", async () => {
-    const answers = [deferred<unknown>(), deferred<unknown>()];
-    const bodies: unknown[] = [];
-    const { user } = renderAccess(accessDoc(), {
-      send: <T,>(_m: string, _p: string, body?: unknown) => {
-        bodies.push(body);
-        return answers[bodies.length - 1]?.promise as Promise<T>;
-      },
+    const first = deferred<unknown>();
+    const { user, sent } = renderAccess(accessDoc(), {
+      answer: inTurn(first.promise, deferred<unknown>().promise),
     });
     await addHelpers(user, "Status");
     await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
     await user.click(within(row("Status")).getByRole("button", { name: add }));
     await user.click(await screen.findByRole("option", { name: "Mods" }));
-    answers[0]?.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }));
+    first.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }));
     const save = await within(row("Status")).findByRole("button", { name: "Save" });
     await waitFor(() => expect(save).toHaveProperty("disabled", false));
     expect(within(row("Status")).getByText("Mods")).toBeDefined();
     expect(within(row("Status")).queryByRole("alert")).toBeNull();
     await user.click(save);
-    expect(bodies[1]).toMatchObject({ baseRevision: 4 });
+    expect(sent[1]?.body).toMatchObject({ baseRevision: 4 });
   });
 
   it("shows what was saved, not a document read before the save and answered after it", async () => {
     const late = deferred<unknown>();
-    let slow = false;
-    const get = accessGet(() => accessDoc());
-    const { user, queryClient } = renderAccess(accessDoc(), {
-      get: <T,>(path: string) =>
-        slow && path === "/api/access" ? (late.promise as Promise<T>) : get<T>(path),
-      send: () =>
-        Promise.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }) as never),
+    let doc: unknown = accessDoc();
+    const { user, queryClient } = renderAccess(() => doc, {
+      answer: () => later({}, "status.view", { groups: ["staff", "helpers"] }),
     });
     await addHelpers(user, "Status");
-    slow = true;
+    doc = late.promise;
     void queryClient.refetchQueries({ queryKey: ["access"], exact: true });
     await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -410,7 +406,7 @@ describe("access page", () => {
   });
 
   it("checks the member ?check= names", async () => {
-    renderAccess(accessDoc(), {}, "/access?check=1188000000000000472");
+    renderAccess(accessDoc(), { path: "/access?check=1188000000000000472" });
     const list = await screen.findByText("Missing: Ban Members");
     expect(list).toBeDefined();
     expect(screen.getByText("Groups: Helpers")).toBeDefined();
@@ -433,13 +429,13 @@ describe("access page", () => {
 
 describe("access elsewhere", () => {
   it("links the member page to the member check", async () => {
-    renderAccess(accessDoc(), {}, "/members/1188000000000000472");
+    renderAccess(accessDoc(), { path: "/members/1188000000000000472" });
     const link = await screen.findByRole("link", { name: "Check access" });
     expect(link.getAttribute("href")).toBe("/access?check=1188000000000000472");
   });
 
   it("shows no notice while Moderators has roles", async () => {
-    renderAccess(accessDoc(), {}, "/");
+    renderAccess(accessDoc(), { path: "/" });
     await screen.findByText("v1.2.3");
     expect(screen.queryByText("Moderators has no roles")).toBeNull();
   });

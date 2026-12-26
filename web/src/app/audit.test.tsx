@@ -1,8 +1,18 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuditEntry, BindingEntry, Me } from "@/api/gen/dashboard";
 import type { Page } from "@/api/gen/webapi";
-import { apiError, fakeApi, me, renderApp, settled } from "@/test/app";
+import {
+  answering,
+  apiError,
+  me,
+  pass,
+  renderApp,
+  rows,
+  sectionOf,
+  settled,
+  staff,
+} from "@/test/app";
 import { auditFilters } from "./audit";
 import { dayLabel } from "./list";
 
@@ -27,37 +37,10 @@ function page<T>(items: T[], next = ""): Page<T> {
 const sectionsMe = (admin: boolean): Me =>
   me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }, { admin });
 
-/** A fake API answering GETs from `pages` by path, recording each path asked. */
-function listApi(pages: Record<string, unknown>, admin = false) {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () => Promise.resolve(sectionsMe(admin)),
-    get: <T,>(path: string) => {
-      calls.push(path);
-      const v = pages[path];
-      if (v instanceof Error) {
-        return Promise.reject(v);
-      }
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls };
-}
-
-function rows(): HTMLElement[] {
-  return within(screen.getByRole("table")).getAllByRole("row").slice(1);
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("audit page", () => {
   it("lists the audit trail: member, change, section, status, when", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T21:15:00Z") });
-    const { api, calls } = listApi({
+    const { api, calls } = answering(sectionsMe(false), {
       "/api/audit": page([
         entry({ id: 2 }),
         entry({
@@ -80,41 +63,6 @@ describe("audit page", () => {
     expect(calls).toEqual(["/api/audit"]);
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Server link" })).toBeNull();
-  });
-
-  it("reads the filters from the URL into the request and shows them as chips", async () => {
-    const f = {
-      member: "42",
-      section: "mod",
-      failed: true,
-      from: "2026-12-01",
-      to: "2026-12-02",
-    };
-    const path = auditFilters.request("/api/audit", f);
-    const { api, calls } = listApi({
-      [path]: page([entry()]),
-      "/api/audit?section=mod&failed=true": page([]),
-    });
-    const { user, router } = renderApp(api, {
-      path: "/audit?member=42&section=mod&failed=true&from=2026-12-01&to=2026-12-02",
-    });
-    await screen.findByRole("table");
-    const q = new URL(path, "http://x").searchParams;
-    expect(q.get("user")).toBe("42");
-    expect(q.get("section")).toBe("mod");
-    expect(q.get("failed")).toBe("true");
-    expect(q.get("from")).toBe(new Date(2026, 11, 1).toISOString());
-    expect(q.get("to")).toBe(new Date(2026, 11, 3).toISOString());
-    expect(calls).toEqual([path]);
-    for (const name of ["Member: 42", "Page: mod", "Status: Failed"]) {
-      expect(screen.getByRole("button", { name: `Remove ${name}` })).toBeDefined();
-    }
-    await user.click(screen.getByRole("button", { name: "Remove Member: 42" }));
-    await user.click(screen.getByRole("button", { name: /^Remove From/ }));
-    await user.click(screen.getByRole("button", { name: /^Remove To/ }));
-    await screen.findByText("No results.");
-    expect(router.state.location.search).toBe("?section=mod&failed=true");
-    expect(calls.at(-1)).toBe("/api/audit?section=mod&failed=true");
   });
 
   it("drops filter values that aren't valid", () => {
@@ -146,15 +94,10 @@ describe("audit page", () => {
     expect(dayLabel("2025-12-01", now)).toContain("2025");
   });
 
-  it("says From is after To and asks nothing for a range without days", async () => {
-    const { api, calls } = listApi({});
-    renderApp(api, { path: "/audit?from=2026-12-05&to=2026-12-01" });
-    expect(await screen.findByText("From is after To.")).toBeDefined();
-    expect(calls).toEqual([]);
-  });
-
   it("keeps a section the viewer has no entry for selected in the form", async () => {
-    const { api } = listApi({ "/api/audit?section=gone": page([entry({ section: "gone" })]) });
+    const { api } = answering(sectionsMe(false), {
+      "/api/audit?section=gone": page([entry({ section: "gone" })]),
+    });
     const { user } = renderApp(api, { path: "/audit?section=gone" });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -162,18 +105,10 @@ describe("audit page", () => {
   });
 
   it("offers only the sections with pages", async () => {
-    const api = fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({
-            sections: [
-              { name: "mod", title: "Moderation", cap: "dashboard.use" },
-              { name: "antispam", title: "Anti-spam", cap: "dashboard.use" },
-            ],
-          }),
-        ),
-      get: <T,>() => Promise.resolve(page([entry()]) as T),
-    });
+    const { api } = answering(
+      staff([sectionOf("mod", "Moderation"), sectionOf("antispam", "Anti-spam")]),
+      () => page([entry()]),
+    );
     const { user } = renderApp(api, { path: "/audit", sections: [{ name: "mod" }] });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -182,7 +117,7 @@ describe("audit page", () => {
   });
 
   it("puts a filter changed in the form into the URL, and Clear removes them all", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(sectionsMe(false), {
       "/api/audit": page([entry()]),
       "/api/audit?failed=true": page([entry({ status: 500 })]),
       "/api/audit?section=mod&failed=true": page([entry({ status: 500 })]),
@@ -208,7 +143,7 @@ describe("audit page", () => {
 
   it("names each row's member, linking to their member page", async () => {
     const people = { "55": { id: "55", name: "ana", avatar: "", left: false } };
-    const { api } = listApi({
+    const { api } = answering(sectionsMe(false), {
       "/api/audit": { ...page([entry({ userId: "55" }), entry({ id: 2, userId: "66" })]), people },
       "/api/audit?user=55": { ...page([entry({ userId: "55" })]), people },
     });
@@ -223,7 +158,7 @@ describe("audit page", () => {
   });
 
   it("loads the next page with the cursor until there is none", async () => {
-    const { api, calls } = listApi({
+    const { api, calls } = answering(sectionsMe(false), {
       "/api/audit": page([entry({ id: 3, summary: "c" }), entry({ id: 2, summary: "b" })], "cur"),
       "/api/audit?before=cur": page([entry({ id: 1, summary: "a" })]),
     });
@@ -241,13 +176,13 @@ describe("audit page", () => {
   });
 
   it("says No results. for an empty list", async () => {
-    const { api } = listApi({ "/api/audit": page([]) });
+    const { api } = answering(sectionsMe(false), { "/api/audit": page([]) });
     renderApp(api, { path: "/audit" });
     expect(await screen.findByText("No results.")).toBeDefined();
   });
 
   it("shows the server's too-broad line", async () => {
-    const { api } = listApi({
+    const { api } = answering(sectionsMe(false), {
       "/api/audit": apiError(422, "too_broad", "Too broad. Narrow the search."),
     });
     renderApp(api, { path: "/audit" });
@@ -259,7 +194,7 @@ describe("audit page", () => {
     const limited = Object.assign(apiError(429, "rate_limited", "Rate limited."), {
       retryAfter: 30,
     });
-    const { api } = listApi({ "/api/audit": limited });
+    const { api } = answering(sectionsMe(false), { "/api/audit": limited });
     renderApp(api, { path: "/audit" });
     expect(await screen.findByText("Too many requests.")).toBeDefined();
     expect(screen.getByText("Wait: 30 s")).toBeDefined();
@@ -271,12 +206,12 @@ describe("audit page", () => {
       retryAfter: 3,
     });
     const pages: Record<string, unknown> = { "/api/audit": limited };
-    const { api, calls } = listApi(pages);
+    const { api, calls } = answering(sectionsMe(false), pages);
     renderApp(api, { path: "/audit" });
     const retry = await screen.findByRole("button", { name: "Retry" });
     expect((retry as HTMLButtonElement).disabled).toBe(true);
     pages["/api/audit"] = page([entry()]);
-    vi.advanceTimersByTime(3000);
+    await pass(3000);
     await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByText(/^Wait:/)).toBeNull();
     retry.click();
@@ -286,7 +221,7 @@ describe("audit page", () => {
 
   it("keeps the rows when a refetch fails, and says nothing", async () => {
     const pages: Record<string, unknown> = { "/api/audit": page([entry()]) };
-    const { api } = listApi(pages);
+    const { api } = answering(sectionsMe(false), pages);
     const { queryClient } = renderApp(api, { path: "/audit" });
     const table = await screen.findByRole("table");
     pages["/api/audit"] = apiError(500, "internal", "Internal error.");
@@ -298,7 +233,9 @@ describe("audit page", () => {
   });
 
   it("shows any other failure with Retry", async () => {
-    const { api } = listApi({ "/api/audit": apiError(500, "internal", "Internal error.") });
+    const { api } = answering(sectionsMe(false), {
+      "/api/audit": apiError(500, "internal", "Internal error."),
+    });
     renderApp(api, { path: "/audit" });
     expect(await screen.findByText("Internal error.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
@@ -306,7 +243,9 @@ describe("audit page", () => {
 
   it("lists cards on a phone", async () => {
     window.innerWidth = 390;
-    const { api } = listApi({ "/api/audit": page([entry(), entry({ id: 2, status: 403 })]) });
+    const { api } = answering(sectionsMe(false), {
+      "/api/audit": page([entry(), entry({ id: 2, status: 403 })]),
+    });
     renderApp(api, { path: "/audit" });
     const items = await screen.findAllByRole("listitem");
     expect(screen.queryByRole("table")).toBeNull();
@@ -322,7 +261,10 @@ describe("binding tab", () => {
   ];
 
   it("shows the binding log to an Admin", async () => {
-    const { api, calls } = listApi({ "/api/audit": page([]), "/api/binding": page(log) }, true);
+    const { api, calls } = answering(sectionsMe(true), {
+      "/api/audit": page([]),
+      "/api/binding": page(log),
+    });
     const { user } = renderApp(api, { path: "/audit" });
     await screen.findByText("No results.");
     await user.click(screen.getByRole("link", { name: "Server link" }));
@@ -343,7 +285,7 @@ describe("binding tab", () => {
   });
 
   it("is absent for staff, and its path goes back to the dashboard tab", async () => {
-    const { api, calls } = listApi({ "/api/audit": page([]) });
+    const { api, calls } = answering(sectionsMe(false), { "/api/audit": page([]) });
     const { router } = renderApp(api, { path: "/audit/binding" });
     await screen.findByText("No results.");
     expect(router.state.location.pathname).toBe("/audit");

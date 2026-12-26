@@ -11,14 +11,11 @@ import type {
   Tested,
 } from "@/api/gen/autoresp";
 import type { Channels } from "@/api/gen/pickers";
-import type { FieldError } from "@/api/gen/webapi";
-import { type Api, ApiError } from "@/app/api";
-import { fakeApi, me } from "@/test/app";
+import { answering, person, rowan, type Sent, sectionOf, staff } from "@/test/app";
 import { capImport, capManage, emptyRule } from "./model";
 
 // The auto responses tests' data and fake API.
 
-export const rowan = "1100000000000000001";
 export const sora = "1188000000000000101";
 export const support = "1188000000000000201";
 export const general = "1188000000000000202";
@@ -71,8 +68,8 @@ export function rule(over: Partial<Rule> = {}): Rule {
     createdBy: sora,
     updatedBy: rowan,
     people: {
-      [sora]: { id: sora, name: "sora", avatar: "", left: false },
-      [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+      [sora]: person(sora, "sora"),
+      [rowan]: person(rowan, "Rowan"),
     },
     ...over,
   };
@@ -153,26 +150,20 @@ export const report: ImportReport = {
 };
 
 /** An API whose viewer may import: every send answers `report`, a dry run or not as asked. */
-export function importApi(): { api: Api; forms: Record<string, string>[]; paths: string[] } {
+export function importApi() {
   const forms: Record<string, string>[] = [];
-  const paths: string[] = [];
-  const viewer = me({
-    caps: ["dashboard.use", capManage, capImport],
-    sections: [{ name: "autoresp", title: "Auto responses", cap: "dashboard.use" }],
-  });
-  const api = fakeApi({
-    me: () => Promise.resolve(viewer),
-    get: <T>() => Promise.resolve(rules([]) as T),
-    send: <T>(method: string, path: string, body?: unknown) => {
-      paths.push(`${method} ${path}`);
+  const { api, sent } = answering(
+    staff([sectionOf("autoresp", "Auto responses")], [capManage, capImport]),
+    () => rules([]),
+    ({ body }) => {
       const f = body as FormData;
       forms.push(
         Object.fromEntries([...f].map(([k, v]) => [k, typeof v === "string" ? v : v.name])),
       );
-      return Promise.resolve({ ...report, dryRun: f.get("dryRun") === "true" } as T);
+      return { ...report, dryRun: f.get("dryRun") === "true" };
     },
-  });
-  return { api, forms, paths };
+  );
+  return { api, forms, sent };
 }
 
 export const tags: Tags = {
@@ -183,16 +174,6 @@ export const tags: Tags = {
   ],
 };
 
-/** A 422 with `fields`, as the server sends one. */
-export function refusal(...fields: [string, string][]): ApiError {
-  const list: FieldError[] = fields.map(([field, message]) => ({ field, code: "x", message }));
-  return new ApiError(422, {
-    code: "validation",
-    message: fields[0]?.[1] ?? "",
-    fields: list,
-  });
-}
-
 export const base = "/api/m/autoresp";
 
 const pickers: Record<string, unknown> = {
@@ -202,45 +183,15 @@ const pickers: Record<string, unknown> = {
   [`${base}/image-reader`]: { state: "running" } satisfies ImageReader,
 };
 
-export interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-/** A fake API for a viewer who may change rules (or not): GETs answered from `gets` by path, the
- * channels and roles unless it says otherwise, any
- * other call by `answer`; both recorded. */
+/** The API of a viewer who may change rules (or not), what the pickers offer among its reads. */
 export function rulesApi(
   gets: Record<string, unknown>,
-  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
+  answer?: (s: Sent) => unknown,
   canManage = true,
-): { api: Api; calls: string[]; sent: Sent[] } {
-  const calls: string[] = [];
-  const sent: Sent[] = [];
-  const settle = <T>(v: unknown, what: string) => {
-    if (v instanceof Error) {
-      return Promise.reject(v);
-    }
-    return v === undefined
-      ? Promise.reject(new Error(`unexpected ${what}`))
-      : Promise.resolve(v as T);
-  };
-  const viewer = me({
-    sections: [{ name: "autoresp", title: "Auto responses", cap: "dashboard.use" }],
-  });
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(canManage ? { ...viewer, caps: [...viewer.caps, capManage] } : viewer),
-    get: <T>(path: string) => {
-      calls.push(path);
-      return settle<T>({ ...pickers, ...gets }[path], path);
-    },
-    send: <T>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      return settle<T>(answer(s), `${method} ${path}`);
-    },
-  });
-  return { api, calls, sent };
+) {
+  return answering(
+    staff([sectionOf("autoresp", "Auto responses")], canManage ? [capManage] : []),
+    (path) => ({ ...pickers, ...gets })[path],
+    answer,
+  );
 }

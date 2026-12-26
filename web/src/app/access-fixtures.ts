@@ -1,4 +1,5 @@
 import type { Access, Capability, Check, History } from "@/api/gen/accessapi";
+import { bare, person } from "@/test/app";
 
 // The Access page's test data: a server with Staff (21), Mods (22) and Helpers (23), a
 // dangerous ban that Discord's picker hides, a sensitive read, an everyone-OK status, and a scope
@@ -105,7 +106,7 @@ export function accessDoc(over: Partial<Access> = {}): Access {
 
 export function checkOf(user: string): Check {
   return {
-    person: { id: user, name: "ana", avatar: "", left: false },
+    person: person(user, "ana"),
     owner: false,
     admin: false,
     roles: ["23"],
@@ -176,19 +177,10 @@ export const history: History = {
   people: { "100": { id: "100", name: "Rowan", avatar: "", left: false } },
 };
 
-/** A fake GET for the Access page's routes. */
-export function accessGet(doc: () => Access) {
-  return <T>(path: string): Promise<T> => {
-    if (path === "/api/access") {
-      return Promise.resolve(doc() as T);
-    }
-    if (path.startsWith("/api/access/history")) {
-      return Promise.resolve(history as T);
-    }
-    const m = /^\/api\/access\/check\/(\d+)$/.exec(path);
-    if (m?.[1] !== undefined) {
-      return Promise.resolve(checkOf(m[1]) as T);
-    }
-    return Promise.reject(new Error(`unexpected get ${path}`));
-  };
+/** What the Access page reads, for answering(). */
+export function accessGets(doc: () => unknown) {
+  return (path: string): unknown =>
+    path.startsWith("/api/access/check/")
+      ? checkOf(path.slice("/api/access/check/".length))
+      : { "/api/access": doc(), "/api/access/history": history }[bare(path)];
 }

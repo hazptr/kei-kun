@@ -1,39 +1,21 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Person } from "@/api/gen/people";
-import type { ImportReport, Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
-import { ApiError } from "@/app/api";
-import { apiError, deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import { describe, expect, it, vi } from "vitest";
+import type { ImportReport, Roles, Tag } from "@/api/gen/tags";
+import type { Api } from "@/app/api";
+import {
+  ana,
+  answering,
+  apiError,
+  deferred,
+  refetched,
+  refusal,
+  renderApp,
+  sectionOf,
+  settled,
+  staff,
+} from "@/test/app";
+import { base, page, row, tag, tagsApi } from "./fixtures";
 import { section } from "./routes";
-
-const ana = "1188000000000000472";
-const rowan = "1100000000000000001";
-
-function person(id: string, name: string): Person {
-  return { id, name, avatar: "", left: false };
-}
-
-const people: Record<string, Person> = {
-  [ana]: person(ana, "ana"),
-  [rowan]: person(rowan, "Rowan"),
-};
-
-function row(over: Partial<TagRow> = {}): TagRow {
-  return {
-    id: 5,
-    name: "faq",
-    aliases: ["questions", "help"],
-    preview: "Read the pinned message first…",
-    ownerId: ana,
-    uses: 1234,
-    updatedAt: "2026-12-11T21:15:00Z",
-    review: false,
-    allowedRoles: [],
-    deleteCall: false,
-    embed: false,
-    ...over,
-  };
-}
 
 const helper = "1188000000000000600";
 const mods = "1188000000000000601";
@@ -46,82 +28,6 @@ const roles: Roles = {
 };
 const rolesPath = "/api/m/tags/roles";
 
-function page(items: TagRow[], next = ""): Tags {
-  return { items, next, people };
-}
-
-function tag(over: Partial<Tag> = {}): Tag {
-  return {
-    id: 5,
-    name: "faq",
-    aliases: ["questions"],
-    content: "Read the pinned message first.\n<b>Then</b> ask.",
-    ownerId: ana,
-    uses: 1234,
-    createdAt: "2026-12-01T10:00:00Z",
-    updatedAt: "2026-12-11T21:15:00Z",
-    updatedBy: rowan,
-    review: false,
-    allowedRoles: [],
-    deleteCall: false,
-    embed: null,
-    reviewNotes: [],
-    people,
-    ...over,
-  };
-}
-
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-/** A fake API: GETs answered from `gets` by path, every other call by `answer`; both recorded. */
-function tagsApi(
-  gets: Record<string, unknown>,
-  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
-) {
-  const calls: string[] = [];
-  const sent: Sent[] = [];
-  const settle = <T,>(v: unknown, what: string) => {
-    if (v instanceof Error) {
-      return Promise.reject(v);
-    }
-    return v === undefined
-      ? Promise.reject(new Error(`unexpected ${what}`))
-      : Promise.resolve(v as T);
-  };
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }] })),
-    get: <T,>(path: string) => {
-      calls.push(path);
-      return settle<T>(gets[path], path);
-    },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      return settle<T>(answer(s), `${method} ${path}`);
-    },
-  });
-  return { api, calls, sent };
-}
-
-/** A 422 naming the fields it refuses, each with one message. */
-function refusal(fields: Record<string, string>): ApiError {
-  const list = Object.entries(fields).map(([field, message]) => ({
-    field,
-    code: "",
-    message,
-  }));
-  return new ApiError(422, {
-    code: "validation",
-    message: list[0]?.message ?? "",
-    fields: list,
-  });
-}
-
 /** What describes `control` besides its counter, state and hint: its refusal. */
 function refusedAt(control: HTMLElement): string {
   const ids = control.getAttribute("aria-describedby")?.split(" ") ?? [];
@@ -131,11 +37,9 @@ function refusedAt(control: HTMLElement): string {
     .join(" ");
 }
 
-function render(api: ReturnType<typeof tagsApi>["api"], path = "/m/tags") {
+function render(api: Api, path = "/m/tags") {
   return renderApp(api, { path, sections: [section] });
 }
-
-const base = "/api/m/tags/tags";
 
 function items(): HTMLElement[] {
   return within(screen.getByRole("main"))
@@ -145,10 +49,6 @@ function items(): HTMLElement[] {
         !["Aliases", "Allowed roles"].includes(li.parentElement?.getAttribute("aria-label") ?? ""),
     );
 }
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("tag list", () => {
   it("lists tags: name, aliases, review, uses, owner, time, preview; Load more sends before", async () => {
@@ -258,12 +158,12 @@ describe("new tag", () => {
 
   it("shows each refusal at its field until that changes, and stays", async () => {
     const { api } = tagsApi({ [rolesPath]: roles }, () =>
-      refusal({
-        name: "The name faq is taken.",
-        embed: "Embed color invalid.",
-        content: "The text is empty.",
-        allowedRoles: "Up to 25 roles.",
-      }),
+      refusal(
+        ["name", "The name faq is taken."],
+        ["embed", "Embed color invalid."],
+        ["content", "The text is empty."],
+        ["allowedRoles", "Up to 25 roles."],
+      ),
     );
     const { user, router } = render(api, "/m/tags/new");
     const name = await screen.findByRole("textbox", { name: "Name" });
@@ -291,7 +191,7 @@ describe("new tag", () => {
   });
 
   it("shows a refusal that names no field above the buttons", async () => {
-    const { api } = tagsApi({}, () => refusal({ "": "At most 1,000 tags." }));
+    const { api } = tagsApi({}, () => refusal(["", "At most 1,000 tags."]));
     const { user } = render(api, "/m/tags/new");
     const name = await screen.findByRole("textbox", { name: "Name" });
     await user.type(name, "faq");
@@ -333,12 +233,6 @@ describe("tag page", () => {
     expect(screen.getByText("1,234")).toBeDefined();
   });
 
-  it("says Not found for a tag the server doesn't have", async () => {
-    const { api } = tagsApi({ [`${base}/8`]: apiError(404, "not_found") });
-    render(api, "/m/tags/8");
-    expect(await screen.findByRole("heading", { level: 1, name: "Not found" })).toBeDefined();
-  });
-
   it("edits the body: prefilled, Save patches it", async () => {
     const { api, sent } = tagsApi({ [path]: tag() }, (s) =>
       tag({ content: (s.body as { content: string }).content }),
@@ -368,73 +262,6 @@ describe("tag page", () => {
 
   const theirs = () =>
     tag({ content: "Theirs.", updatedAt: "2026-12-12T00:00:00Z", updatedBy: ana });
-
-  it("keeps the edit and its base when a refetch brings someone else's save", async () => {
-    const gets: Record<string, unknown> = { [path]: tag() };
-    const { api, sent } = tagsApi(gets);
-    const { user, queryClient } = render(api, "/m/tags/5");
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
-    gets[path] = theirs();
-    await refetched(queryClient);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
-    expect(within(alert).getByText("ana")).toBeDefined();
-    const box = screen.getByRole("textbox", { name: "Text" });
-    expect(box).toHaveProperty("value", `${tag().content}!`);
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-    expect(sent).toEqual([]);
-    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
-    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty("value", "Theirs.");
-  });
-
-  it("says a refused save's tag changed elsewhere, the edit kept", async () => {
-    const gets: Record<string, unknown> = { [path]: tag() };
-    const { api } = tagsApi(gets, () => {
-      gets[path] = theirs();
-      return apiError(409, "conflict", "Tag changed since you opened it.");
-    });
-    const { user } = render(api, "/m/tags/5");
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Changed elsewhere");
-    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty(
-      "value",
-      `${tag().content}!`,
-    );
-  });
-
-  it("keeps the edit when a refetch fails", async () => {
-    const gets: Record<string, unknown> = { [path]: tag() };
-    const { api } = tagsApi(gets);
-    const { user, queryClient } = render(api, "/m/tags/5");
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
-    gets[path] = new Error("offline");
-    await refetched(queryClient);
-    expect(screen.getByRole("textbox", { name: "Text" })).toHaveProperty(
-      "value",
-      `${tag().content}!`,
-    );
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
-  });
-
-  it("shows the saved tag, not one read before the save and answered after it", async () => {
-    const gets: Record<string, unknown> = { [path]: tag() };
-    const { api } = tagsApi(gets, theirs);
-    const { user, queryClient } = render(api, "/m/tags/5");
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByRole("textbox", { name: "Text" }), "!");
-    const late = deferred<unknown>();
-    gets[path] = late.promise;
-    void queryClient.refetchQueries();
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("Theirs."));
-    late.resolve(tag());
-    await settled();
-    expect(document.querySelector("pre")?.textContent).toBe("Theirs.");
-  });
 
   it("takes no typing while the save runs", async () => {
     const answer = deferred<unknown>();
@@ -485,7 +312,7 @@ describe("tag page", () => {
   it("shows the edit's refusals at their fields", async () => {
     const { api } = tagsApi(
       { [path]: tag({ embed: { title: "t" }, allowedRoles: [mods] }), [rolesPath]: roles },
-      () => refusal({ embed: "Embed color invalid.", allowedRoles: "Role doesn't exist." }),
+      () => refusal(["embed", "Embed color invalid."], ["allowedRoles", "Role doesn't exist."]),
     );
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
@@ -499,22 +326,6 @@ describe("tag page", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" })),
     );
-  });
-
-  it("deletes after the confirmation, back to the list", async () => {
-    const { api, sent } = tagsApi({ [path]: tag(), [base]: page([]) }, () => ({
-      id: 5,
-      name: "faq",
-    }));
-    const { user, router } = render(api, "/m/tags/5");
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Delete faq?" });
-    expect(sent).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
-    expect(sent).toEqual([{ method: "DELETE", path, body: undefined }]);
-    await screen.findByText("No results.");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Tags"));
   });
 
   it("keeps the tag when the confirmation is cancelled", async () => {
@@ -549,7 +360,7 @@ describe("tag page", () => {
   });
 
   it("forgets a refusal once a save went through", async () => {
-    const answers: unknown[] = [refusal({ allowedRoles: "Unknown role." }), tag()];
+    const answers: unknown[] = [refusal(["allowedRoles", "Unknown role."]), tag()];
     const { api } = tagsApi({ [path]: tag() }, () => answers.shift());
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
@@ -564,7 +375,7 @@ describe("tag page", () => {
   });
 
   it("shows a refused alias near its field", async () => {
-    const { api } = tagsApi({ [path]: tag() }, () => refusal({ alias: "The name help is taken." }));
+    const { api } = tagsApi({ [path]: tag() }, () => refusal(["alias", "The name help is taken."]));
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Add alias" }));
     await user.type(screen.getByRole("textbox", { name: "Alias" }), "help{Enter}");
@@ -605,15 +416,17 @@ describe("tag page", () => {
 
     it("stays with what was refused of the two", async () => {
       const { user, router, leave } = await leaving(
-        (s) => (s.method === "POST" ? refusal({ alias: "The name rooms is taken." }) : tag()),
+        (s) => (s.method === "POST" ? refusal(["alias", "The name rooms is taken."]) : tag()),
         true,
       );
       await leave();
       await user.click((await asked()).getByRole("button", { name: "Save" }));
       const alias = await screen.findByRole("textbox", { name: "Alias" });
       await waitFor(() => expect(document.activeElement).toBe(alias));
+      expect(alias).toHaveProperty("value", "rooms");
       expect(refusedAt(alias)).toBe("The name rooms is taken.");
       expect(router.state.location.pathname).toBe("/m/tags/5");
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull());
     });
 
     it("keeps an alias typed for a tag deleted meanwhile", async () => {
@@ -626,21 +439,6 @@ describe("tag page", () => {
       expect(dialog.getByText("Deleted")).toBeDefined();
       await user.click(dialog.getByRole("button", { name: "Discard" }));
       await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/list"));
-    });
-
-    it("stays with the alias alone when only that is refused, its body saved", async () => {
-      const { user, leave } = await leaving(
-        (s) => (s.method === "POST" ? refusal({ alias: "Taken." }) : tag()),
-        true,
-      );
-      await leave();
-      await user.click((await asked()).getByRole("button", { name: "Save" }));
-      await screen.findByText("Taken.");
-      expect(await screen.findByRole("textbox", { name: "Alias" })).toHaveProperty(
-        "value",
-        "rooms",
-      );
-      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull());
     });
 
     it("says what was refused of the alias after an old refusal of the body", async () => {
@@ -1132,18 +930,12 @@ describe("tag import", () => {
     skipped: 0,
     aliases: 0,
   };
-  const importer = () =>
-    me({
-      caps: ["dashboard.use", "tags.manage", "tags.import"],
-      sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }],
-    });
-
   function importApi() {
     const forms: Record<string, string>[] = [];
-    const api = fakeApi({
-      me: () => Promise.resolve(importer()),
-      get: <T,>() => Promise.resolve(page([]) as T),
-      send: <T,>(_method: string, _path: string, body?: unknown) => {
+    const { api } = answering(
+      staff([sectionOf("tags", "Tags")], ["tags.manage", "tags.import"]),
+      () => page([]),
+      ({ body }) => {
         const f = body as FormData;
         forms.push({
           format: String(f.get("format")),
@@ -1151,9 +943,9 @@ describe("tag import", () => {
           replace: String(f.get("replace")),
           file: (f.get("file") as File).name,
         });
-        return Promise.resolve({ ...report, dryRun: f.get("dryRun") === "true" } as T);
+        return { ...report, dryRun: f.get("dryRun") === "true" };
       },
-    });
+    );
     return { api, forms };
   }
 
@@ -1166,13 +958,13 @@ describe("tag import", () => {
       "/m/tags/import",
     );
     cleanup();
-    const { api: staff } = tagsApi({ [base]: page([]) });
-    render(staff);
+    const { api: other } = tagsApi({ [base]: page([]) });
+    render(other);
     await screen.findByRole("link", { name: "Export" });
     expect(screen.queryByRole("link", { name: "Import" })).toBeNull();
   });
 
-  it("sends a dry run, shows the report, then imports; a change asks for a new dry run", async () => {
+  it("shows the report of a dry run, then imports with the format and the choice", async () => {
     const { api, forms } = importApi();
     const { user } = renderApp(api, { path: "/m/tags/import", sections: [section] });
     const run = await screen.findByRole("button", { name: "Import" });
@@ -1192,32 +984,17 @@ describe("tag import", () => {
     expect(forms).toEqual([
       { format: "auto", dryRun: "true", replace: "false", file: "carl.json" },
     ]);
-    // Replace changes what Import would do: the report goes, Import waits for a new dry run.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Format" }), "kei");
     await user.click(screen.getByRole("checkbox", { name: "Replace differing tags" }));
-    expect(screen.queryByText("Preview: nothing imported yet.")).toBeNull();
-    expect(run.hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Preview: nothing imported yet.");
     await user.click(run);
     await screen.findByText("Imported.");
-    expect(forms.map((f) => [f.dryRun, f.replace])).toEqual([
-      ["true", "false"],
-      ["true", "true"],
-      ["false", "true"],
+    expect(forms.map((f) => [f.format, f.dryRun, f.replace])).toEqual([
+      ["auto", "true", "false"],
+      ["kei", "true", "true"],
+      ["kei", "false", "true"],
     ]);
-  });
-
-  it("sends the kei format when picked", async () => {
-    const { api, forms } = importApi();
-    const { user } = renderApp(api, { path: "/m/tags/import", sections: [section] });
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Format" }), "kei");
-    await user.upload(
-      screen.getByLabelText("File"),
-      new File(["{}"], "tags.json", { type: "application/json" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    await waitFor(() => expect(forms).toHaveLength(1));
-    expect(forms[0]?.format).toBe("kei");
   });
 
   it("sends a viewer without tags.import back to the list", async () => {

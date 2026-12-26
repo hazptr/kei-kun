@@ -11,40 +11,27 @@ import {
   type SavedReason,
 } from "@/api/gen/mod";
 import { CodeConflict, CodeTimedOut } from "@/api/gen/webapi";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import {
+  ana,
+  answering,
+  apiError,
+  inTurn,
+  me,
+  pass,
+  person,
+  renderApp,
+  rowan,
+  sectionOf,
+} from "@/test/app";
 import { channelsPath } from "./channels-model";
+import { fullCase } from "./fixtures";
 import { caseKey, casesQuery } from "./model";
 import { section } from "./routes";
 
-const ana = "1188000000000000472";
-const mod = "1100000000000000001";
 const anId: unknown = expect.stringMatching(/^[0-9a-f]{32}$/);
 
-function fullCase(over: Partial<Case> = {}): Case {
-  return {
-    number: 42,
-    action: "ban",
-    targetId: ana,
-    moderatorId: mod,
-    reason: "Spam links",
-    source: "dashboard",
-    createdAt: "2026-12-11T21:15:00Z",
-    expiresAt: null,
-    ended: null,
-    dm: "sent",
-    jumpUrl: "",
-    reasonEditedBy: null,
-    reasonEditedAt: null,
-    auditEntryId: null,
-    extra: {},
-    actions: ["reason", "warn", "note"],
-    people: {
-      [ana]: { id: ana, name: "ana", avatar: "", left: false },
-      [mod]: { id: mod, name: "Rowan", avatar: "", left: false },
-    },
-    ...over,
-  };
-}
+const banned = (over: Partial<Case> = {}) =>
+  fullCase({ actions: ["reason", "warn", "note"], ...over });
 
 const reasonsPath = "/api/m/mod/reasons";
 const saved: readonly SavedReason[] = [
@@ -62,7 +49,7 @@ function setup(
   answers: readonly unknown[] = [],
   {
     caps = ["mod.warn"],
-    c = fullCase(),
+    c = banned(),
     others = [],
     reasons = [],
   }: {
@@ -72,60 +59,30 @@ function setup(
     reasons?: readonly SavedReason[];
   } = {},
 ) {
-  const sent: unknown[] = [];
-  const got: string[] = [];
-  const left = [...answers];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "mod.cases.view", ...caps],
-          sections: [{ name: "mod", title: "Moderation", cap: "mod.cases.view" }],
-        }),
-      ),
-    get: <T,>(p: string) => {
-      got.push(p);
-      if (p === `/api/members?q=${ana}`) {
-        return Promise.resolve({
-          items: [{ id: ana, name: "ana", avatar: "", left: false }],
-        } as T);
-      }
+  const rules = { id: "201", name: "rules", type: 0, position: 0, parentId: null };
+  const { api, calls, sent } = answering(
+    me({
+      caps: ["dashboard.use", "mod.cases.view", ...caps],
+      sections: [sectionOf("mod", "Moderation", "mod.cases.view")],
+    }),
+    (p) => {
       if (p.startsWith("/api/m/mod/active/")) {
-        return Promise.resolve({ items: [], next: "", total: 0, people: {} } as T);
+        return { items: [], next: "", total: 0, people: {} };
       }
-      if (p === reasonsPath) {
-        return Promise.resolve({ items: reasons } as T);
-      }
-      if (p === channelsPath) {
-        return Promise.resolve({
-          channels: [
-            {
-              id: "201",
-              name: "rules",
-              type: 0,
-              parentId: null,
-              delay: 0,
-              actions: [],
-              lock: null,
-            },
-          ],
-        } as T);
-      }
-      const other = others.find((o) => p === `/api/m/mod/cases/${o.number}`);
-      if (other !== undefined) {
-        return Promise.resolve(other as T);
-      }
-      return p === caseApi || p === panel
-        ? Promise.resolve((p === caseApi ? c : noCases) as T)
-        : Promise.reject(new Error(`unexpected ${p}`));
+      const read = [c, ...others].find((o) => p === `/api/m/mod/cases/${o.number}`);
+      return (
+        read ??
+        {
+          [`/api/members?q=${ana}`]: { items: [person(ana, "ana")] },
+          [reasonsPath]: { items: reasons },
+          [channelsPath]: { channels: [{ ...rules, delay: 0, actions: [], lock: null }] },
+          [panel]: noCases,
+        }[p]
+      );
     },
-    send: <T,>(method: string, p: string, body?: unknown) => {
-      sent.push([method, p, body]);
-      const next = left.shift();
-      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next as T);
-    },
-  });
-  return { ...renderApp(api, { path, sections: [section] }), sent, got };
+    inTurn(...answers),
+  );
+  return { ...renderApp(api, { path, sections: [section] }), sent, calls };
 }
 
 type User = ReturnType<typeof setup>["user"];
@@ -142,14 +99,14 @@ function result(over: Partial<ActionResult> = {}): ActionResult {
 
 describe("Actions", () => {
   it("offers the standard emoji alone in a reason, and Escape closes their list first", async () => {
-    const { user, got } = setup(`/members/${ana}`, []);
+    const { user, calls } = setup(`/members/${ana}`, []);
     const dialog = await choose(user, "Warn");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), ":thumbs");
     await screen.findByRole("option", { name: ":thumbsup:" });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("option")).toBeNull();
     expect(screen.getByRole("alertdialog", { name: "Warn" })).toBe(dialog);
-    expect(got).not.toContain("/api/emoji");
+    expect(calls).not.toContain("/api/emoji");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -164,20 +121,20 @@ describe("Actions", () => {
     ["Softban", "mod.ban"],
     ["Unban", "mod.ban"],
   ])("completes a channel in the reason of %s, from Moderation's own list", async (action, cap) => {
-    const { user, got } = setup(`/members/${ana}`, [], { caps: [cap] });
+    const { user, calls } = setup(`/members/${ana}`, [], { caps: [cap] });
     const dialog = await choose(user, action);
     const reason = within(dialog).getByRole("textbox", { name: "Reason" });
     await user.type(reason, "See #ru");
     await user.click(await screen.findByRole("option", { name: "rules" }));
     expect(reason).toHaveProperty("value", "See <#201>");
-    expect(got.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
+    expect(calls.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
   });
 
   it.each([1280, 390])(
     "puts a saved reason in place of the text at %i px, to edit and send",
     async (width) => {
       window.innerWidth = width;
-      const { user, sent, got } = setup(`/members/${ana}`, [result()], { reasons: saved });
+      const { user, sent, calls } = setup(`/members/${ana}`, [result()], { reasons: saved });
       const dialog = await choose(user, "Warn");
       const reason = within(dialog).getByRole("textbox", { name: "Reason" });
       await user.type(reason, "rude");
@@ -196,13 +153,13 @@ describe("Actions", () => {
       await user.click(within(dialog).getByRole("button", { name: "Warn" }));
       await screen.findByRole("status");
       expect(sent).toEqual([
-        [
-          "POST",
-          `/api/m/mod/members/${ana}/warn`,
-          { reason: "No advertising!", dm: true, once: anId },
-        ],
+        {
+          method: "POST",
+          path: `/api/m/mod/members/${ana}/warn`,
+          body: { reason: "No advertising!", dm: true, once: anId },
+        },
       ]);
-      expect(got.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
+      expect(calls.some((p) => p.startsWith("/api/m/settings/"))).toBe(false);
     },
   );
 
@@ -221,7 +178,7 @@ describe("Actions", () => {
       await user.click(within(dialog).getByRole("button", { name: "Saved reasons" }));
       await user.click(await screen.findByRole("menuitem", { name: /Own/ }));
       await waitFor(() => expect(reason.value).toBe(text));
-      await act(() => new Promise((r) => setTimeout(r, 50)));
+      await pass(50);
       expect(screen.queryByRole("option")).toBeNull();
       expect(reason.value).toBe(text);
       // Typing opens it as ever.
@@ -261,7 +218,7 @@ describe("Actions", () => {
   });
 
   it("offers saved reasons in Edit reason, not for a note", async () => {
-    const { user, got } = setup(casePage, [], { reasons: saved });
+    const { user, calls } = setup(casePage, [], { reasons: saved });
     await user.click(await screen.findByRole("button", { name: "Edit reason" }));
     await user.click(await screen.findByRole("button", { name: "Saved reasons" }));
     await user.click(await screen.findByRole("menuitem", { name: /Spam/ }));
@@ -272,16 +229,16 @@ describe("Actions", () => {
       ),
     );
     await user.keyboard("{Escape}");
-    const asked = got.filter((p) => p === reasonsPath).length;
+    const asked = calls.filter((p) => p === reasonsPath).length;
     const note = await choose(user, "Note");
     expect(within(note).queryByRole("button", { name: "Saved reasons" })).toBeNull();
-    expect(got.filter((p) => p === reasonsPath)).toHaveLength(asked);
+    expect(calls.filter((p) => p === reasonsPath)).toHaveLength(asked);
   });
 
   it("has no Saved reasons without any", async () => {
-    const { user, got } = setup(`/members/${ana}`);
+    const { user, calls } = setup(`/members/${ana}`);
     const dialog = await choose(user, "Warn");
-    await waitFor(() => expect(got).toContain(reasonsPath));
+    await waitFor(() => expect(calls).toContain(reasonsPath));
     expect(within(dialog).queryByRole("button", { name: "Saved reasons" })).toBeNull();
   });
 
@@ -296,7 +253,7 @@ describe("Actions", () => {
   });
 
   it("warns from the member page: DM on, the case linked, the list loaded again", async () => {
-    const { user, sent, got } = setup(`/members/${ana}`, [result()]);
+    const { user, sent, calls } = setup(`/members/${ana}`, [result()]);
     const dialog = await choose(user, "Warn");
     const submit = within(dialog).getByRole("button", { name: "Warn" });
     expect(submit).toHaveProperty("disabled", true);
@@ -305,7 +262,7 @@ describe("Actions", () => {
     expect(document.activeElement).toBe(reason);
     await user.type(reason, " rude ");
     expect(within(dialog).getByText(`4 / ${MaxReason}`)).toBeDefined();
-    expect(got.filter((p) => p === panel)).toHaveLength(1);
+    expect(calls.filter((p) => p === panel)).toHaveLength(1);
     await user.click(submit);
     const status = await screen.findByRole("status");
     expect(status.textContent).toBe("Case 43DM: Sent");
@@ -317,9 +274,13 @@ describe("Actions", () => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Actions" })),
     );
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: true, once: anId }],
+      {
+        method: "POST",
+        path: `/api/m/mod/members/${ana}/warn`,
+        body: { reason: "rude", dm: true, once: anId },
+      },
     ]);
-    await waitFor(() => expect(got.filter((p) => p === panel)).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((p) => p === panel)).toHaveLength(2));
   });
 
   it("warns without a DM", async () => {
@@ -331,7 +292,11 @@ describe("Actions", () => {
     await user.click(within(dialog).getByRole("button", { name: "Warn" }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43DM: Off");
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: false, once: anId }],
+      {
+        method: "POST",
+        path: `/api/m/mod/members/${ana}/warn`,
+        body: { reason: "rude", dm: false, once: anId },
+      },
     ]);
   });
 
@@ -343,7 +308,11 @@ describe("Actions", () => {
     await user.click(within(dialog).getByRole("button", { name: "Note" }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43");
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/note`, { text: "watch", once: anId }],
+      {
+        method: "POST",
+        path: `/api/m/mod/members/${ana}/note`,
+        body: { text: "watch", once: anId },
+      },
     ]);
   });
 
@@ -359,14 +328,14 @@ describe("Actions", () => {
   });
 
   it.each([
-    [409, CodeRefused, "No mod actions on this member."],
+    [409, CodeRefused, "No rowan actions on this member."],
     [403, CodeTimedOut, "You're timed out."],
     [503, "discord_unavailable", "Discord unavailable."],
     [502, CodeDiscordFailed, "Kick failed: missing permissions."],
   ])(
     "keeps the dialog and its text on %i %s, and loads the cases again",
     async (status, code, message) => {
-      const { user, got, sent } = setup(`/members/${ana}`, [
+      const { user, calls, sent } = setup(`/members/${ana}`, [
         apiError(status, code, message),
         result(),
       ]);
@@ -375,7 +344,7 @@ describe("Actions", () => {
       await user.click(within(dialog).getByRole("button", { name: "Warn" }));
       expect(await within(dialog).findByText(message)).toBeDefined();
       expect(within(dialog).getByRole("textbox")).toHaveProperty("value", "rude");
-      await waitFor(() => expect(got.filter((p) => p === panel)).toHaveLength(2));
+      await waitFor(() => expect(calls.filter((p) => p === panel)).toHaveLength(2));
       await user.click(within(dialog).getByRole("button", { name: "Warn" }));
       await screen.findByRole("status");
       expect(sent).toHaveLength(2);
@@ -384,7 +353,7 @@ describe("Actions", () => {
   );
 
   it("doesn't send an action again that Discord gave no answer to", async () => {
-    const { user, sent, got } = setup(
+    const { user, sent, calls } = setup(
       `/members/${ana}`,
       [apiError(502, CodeDiscordNoAnswer, "No answer from Discord."), result()],
       { caps: ["mod.kick"] },
@@ -393,7 +362,7 @@ describe("Actions", () => {
     const submit = within(dialog).getByRole("button", { name: "Kick" });
     await user.click(submit);
     expect(await within(dialog).findByText("No answer from Discord.")).toBeDefined();
-    await waitFor(() => expect(got.filter((p) => p === panel)).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((p) => p === panel)).toHaveLength(2));
     await user.type(within(dialog).getByRole("textbox"), "rude{Control>}{Enter}{/Control}");
     expect(submit).toHaveProperty("disabled", true);
     expect(sent).toHaveLength(1);
@@ -402,13 +371,13 @@ describe("Actions", () => {
     const again = await choose(user, "Kick");
     await user.click(within(again).getByRole("button", { name: "Kick" }));
     await screen.findByRole("status");
-    const ids = sent.map((s) => ((s as unknown[])[2] as { once: string }).once);
+    const ids = sent.map((s) => (s.body as { once: string }).once);
     expect(new Set(ids).size).toBe(2);
   });
 
   it("sends a double click once", async () => {
     const { user, sent } = setup(casePage, [result(), result()], {
-      c: fullCase({ actions: ["kick"] }),
+      c: banned({ actions: ["kick"] }),
     });
     const dialog = await choose(user, "Kick");
     await user.dblClick(within(dialog).getByRole("button", { name: "Kick" }));
@@ -433,7 +402,11 @@ describe("Actions", () => {
     await user.click(within(dialog).getByRole("button", { name: label }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43");
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/${path}`, { ...want, reason: "", once: anId }],
+      {
+        method: "POST",
+        path: `/api/m/mod/members/${ana}/${path}`,
+        body: { ...want, reason: "", once: anId },
+      },
     ]);
   });
 
@@ -455,7 +428,7 @@ describe("Actions", () => {
     ["lift_unknown", "Case 43Ban may not be lifted"],
   ])("says that %s", async (change, text) => {
     const { user } = setup(casePage, [result({ dm: "", change })], {
-      c: fullCase({ actions: ["softban"] }),
+      c: banned({ actions: ["softban"] }),
     });
     const dialog = await choose(user, "Softban");
     await user.click(within(dialog).getByRole("button", { name: "Softban" }));
@@ -470,14 +443,14 @@ describe("Actions", () => {
       await user.click(within(dialog).getByRole("button", { name: "Note" }));
       await screen.findByRole("status");
     }
-    const ids = sent.map((s) => ((s as unknown[])[2] as { once: string }).once);
+    const ids = sent.map((s) => (s.body as { once: string }).once);
     expect(ids).toEqual([anId, anId]);
     expect(new Set(ids).size).toBe(2);
   });
 
   it("leaves the last result with its case", async () => {
     const { user, router } = setup(casePage, [result()], {
-      others: [fullCase({ number: 41 })],
+      others: [banned({ number: 41 })],
     });
     await screen.findByRole("heading", { name: "Case 42" });
     await router.navigate("/m/mod/cases/41");
@@ -516,20 +489,20 @@ describe("Actions", () => {
     await user.click(submit);
     expect((await screen.findByRole("status")).textContent).toBe("Case 43DM: Sent");
     expect(sent).toEqual([
-      [
-        "POST",
-        `/api/m/mod/members/${ana}/tempban`,
-        { duration: "7d", reason: "", deleteMessages: "", dm: true, once: anId },
-      ],
+      {
+        method: "POST",
+        path: `/api/m/mod/members/${ana}/tempban`,
+        body: { duration: "7d", reason: "", deleteMessages: "", dm: true, once: anId },
+      },
     ]);
   });
 
   it("moves a temporary ban's end from its case, and loads the case again", async () => {
-    const { user, sent, got } = setup(
+    const { user, sent, calls } = setup(
       casePage,
       [apiError(409, CodeRefused, "Duration: invalid."), result({ dm: "", change: "end_changed" })],
       {
-        c: fullCase({ action: "tempban", expiresAt: "2099-01-01T00:00:00Z", actions: ["tempban"] }),
+        c: banned({ action: "tempban", expiresAt: "2099-01-01T00:00:00Z", actions: ["tempban"] }),
       },
     );
     const dialog = await choose(user, "Tempban");
@@ -544,22 +517,22 @@ describe("Actions", () => {
     await user.type(duration, "2w");
     await user.click(within(dialog).getByRole("button", { name: "Tempban" }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43End changed");
-    expect((sent[1] as unknown[])[2]).toEqual({
+    expect(sent[1]?.body).toEqual({
       duration: "2w",
       reason: "again",
       deleteMessages: "1d",
       dm: false,
       once: anId,
     });
-    await waitFor(() => expect(got.filter((p) => p === caseApi).length).toBeGreaterThan(2));
+    await waitFor(() => expect(calls.filter((p) => p === caseApi).length).toBeGreaterThan(2));
   });
 
   it("keeps an open dialog when the page loads its case again", async () => {
-    const { user, queryClient } = setup(casePage, [], { c: fullCase({ actions: ["tempban"] }) });
+    const { user, queryClient } = setup(casePage, [], { c: banned({ actions: ["tempban"] }) });
     const dialog = await choose(user, "Tempban");
     await user.type(within(dialog).getByRole("textbox", { name: "Duration" }), "7d");
     act(() =>
-      queryClient.setQueryData(caseKey(42), fullCase({ reason: "Raid", actions: ["tempban"] })),
+      queryClient.setQueryData(caseKey(42), banned({ reason: "Raid", actions: ["tempban"] })),
     );
     await screen.findByText("Raid");
     expect(within(dialog).getByRole("textbox", { name: "Duration" })).toHaveProperty("value", "7d");
@@ -570,13 +543,13 @@ describe("Actions", () => {
     await screen.findByRole("heading", { name: "Cases" });
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
     page.unmount();
-    const none = setup(casePage, [], { c: fullCase({ actions: [] }) });
+    const none = setup(casePage, [], { c: banned({ actions: [] }) });
     await screen.findByRole("heading", { name: "Case 42" });
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit reason" })).toBeNull();
     none.unmount();
     // An action newer than this build is left out.
-    setup(casePage, [], { c: fullCase({ actions: ["reason", "void"] }) });
+    setup(casePage, [], { c: banned({ actions: ["reason", "void"] }) });
     await screen.findByRole("button", { name: "Edit reason" });
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
   });
@@ -585,7 +558,7 @@ describe("Actions", () => {
 describe("A temporary ban's case", () => {
   const ban = (over: Partial<Case>) =>
     setup(casePage, [], {
-      c: fullCase({ action: "tempban", expiresAt: "2026-12-12T21:15:00Z", ...over }),
+      c: banned({ action: "tempban", expiresAt: "2026-12-12T21:15:00Z", ...over }),
     });
 
   it("says how it ended and links the case that ended it", async () => {
@@ -611,8 +584,8 @@ describe("A temporary ban's case", () => {
 
 describe("Edit reason", () => {
   it("saves the new reason and shows the case as answered", async () => {
-    const { user, sent, got } = setup(casePage, [
-      fullCase({ reason: "Raid", reasonEditedBy: mod, reasonEditedAt: "2026-12-12T09:00:00Z" }),
+    const { user, sent, calls } = setup(casePage, [
+      banned({ reason: "Raid", reasonEditedBy: rowan, reasonEditedAt: "2026-12-12T09:00:00Z" }),
     ]);
     await user.click(await screen.findByRole("button", { name: "Edit reason" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Edit reason" });
@@ -628,9 +601,13 @@ describe("Edit reason", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText("Edited")).toBeDefined();
     expect(sent).toEqual([
-      ["PATCH", `${caseApi}/reason`, { reason: "Raid", baseReason: "Spam links" }],
+      {
+        method: "PATCH",
+        path: `${caseApi}/reason`,
+        body: { reason: "Raid", baseReason: "Spam links" },
+      },
     ]);
-    expect(got.filter((p) => p === caseApi)).toHaveLength(1);
+    expect(calls.filter((p) => p === caseApi)).toHaveLength(1);
   });
 
   it("keeps the dialog on a refusal", async () => {
@@ -643,14 +620,14 @@ describe("Edit reason", () => {
   });
 
   it("keeps what was typed when the reason changes elsewhere, and saves on the newer one", async () => {
-    const theirs = fullCase({
+    const theirs = banned({
       reason: "Ads",
-      reasonEditedBy: mod,
+      reasonEditedBy: rowan,
       reasonEditedAt: "2026-12-12T09:00:00Z",
     });
-    const { user, sent, queryClient, got } = setup(casePage, [
+    const { user, sent, queryClient, calls } = setup(casePage, [
       apiError(409, CodeConflict, "Conflict."),
-      fullCase({ reason: "Ads, twice" }),
+      banned({ reason: "Ads, twice" }),
     ]);
     await user.click(await screen.findByRole("button", { name: "Edit reason" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -659,7 +636,7 @@ describe("Edit reason", () => {
     await user.type(box, "!");
     await user.click(save);
     expect(await within(dialog).findByText("Changed elsewhere")).toBeDefined();
-    await waitFor(() => expect(got.filter((p) => p === caseApi).length).toBeGreaterThan(1));
+    await waitFor(() => expect(calls.filter((p) => p === caseApi).length).toBeGreaterThan(1));
     act(() => queryClient.setQueryData(caseKey(42), theirs));
     expect(await within(dialog).findByText("Rowan")).toBeDefined();
     expect(box).toHaveProperty("value", "Spam links!");
@@ -669,19 +646,19 @@ describe("Edit reason", () => {
     await user.type(box, ", twice");
     await user.click(save);
     await screen.findByText("Ads, twice");
-    expect(sent.map((s) => (s as unknown[])[2])).toEqual([
+    expect(sent.map((s) => s.body)).toEqual([
       { reason: "Spam links!", baseReason: "Spam links" },
       { reason: "Ads, twice", baseReason: "Ads" },
     ]);
   });
 
   it("loads the case again when the answer was lost", async () => {
-    const { user, got } = setup(casePage, [apiError(503, "timeout", "Timed out.")]);
+    const { user, calls } = setup(casePage, [apiError(503, "timeout", "Timed out.")]);
     await user.click(await screen.findByRole("button", { name: "Edit reason" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.type(within(dialog).getByRole("textbox"), "!");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText("Timed out.");
-    await waitFor(() => expect(got.filter((p) => p === caseApi)).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((p) => p === caseApi)).toHaveLength(2));
   });
 });

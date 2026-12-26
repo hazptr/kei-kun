@@ -1,15 +1,11 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MaxRewards } from "@/api/gen/levels";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { quiet } from "@/test/settings";
 import { levelsSection, rewards, roleIds, settingsSection } from "./fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 // Data shown as it comes: the server's section titles, role names and IDs, numbers.
 const values = [
@@ -27,18 +23,21 @@ const values = [
   ...[5, 10, 15, 30, 40, MaxRewards].map((n) => n.toLocaleString()),
 ];
 
+/** The page over `over`; a resync would be for 7 members. */
+function render(over?: Parameters<typeof rewards>[0]) {
+  const { api } = answering(
+    staff([levelsSection, settingsSection], ["levels.rewards", "settings.view"]),
+    (path) =>
+      quiet[path] ??
+      (path.endsWith("/resync") ? { members: 7, syncs: over?.syncs ?? "on" } : rewards(over)),
+    () => ({ queued: 7, outbox: { due: 7, retrying: 2 } }),
+  );
+  return renderApp(api, { path: "/m/levels/rewards", sections: [section] });
+}
+
 describe("rewards page in en-XA", () => {
   it("leaves no English on the page, the form and the removal dialog", async () => {
-    const { user } = renderApp(
-      fakeApi({
-        me: () => {
-          const m = me({ sections: [levelsSection, settingsSection] });
-          return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "settings.view"] });
-        },
-        get: <T,>(path: string) => Promise.resolve((quiet[path] ?? rewards()) as T),
-      }),
-      { path: "/m/levels/rewards", sections: [section] },
-    );
+    const { user } = render();
     await screen.findByText("Regular");
     expectNoEnglish(renderedTexts(), values);
     // The picker's options.
@@ -55,22 +54,7 @@ describe("rewards page in en-XA", () => {
   });
 
   it("leaves no English in the role syncs while reward roles are off", async () => {
-    const { user } = renderApp(
-      fakeApi({
-        me: () => {
-          const m = me({ sections: [levelsSection, settingsSection] });
-          return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "settings.view"] });
-        },
-        get: <T,>(path: string) =>
-          Promise.resolve(
-            (quiet[path] ??
-              (path.endsWith("/resync")
-                ? { members: 7, syncs: "off" }
-                : rewards({ syncs: "off" }))) as T,
-          ),
-      }),
-      { path: "/m/levels/rewards", sections: [section] },
-    );
+    const { user } = render({ syncs: "off" });
     await screen.findByText(pseudo("Give reward roles: off"));
     await user.click(screen.getByRole("button", { name: pseudo("Sync roles") }));
     await within(await screen.findByRole("alertdialog")).findByText(
@@ -79,24 +63,8 @@ describe("rewards page in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
   });
 
-  it("leaves no English in the role syncs and and the resync dialog", async () => {
-    const { user } = renderApp(
-      fakeApi({
-        me: () => {
-          const m = me({ sections: [levelsSection, settingsSection] });
-          return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "settings.view"] });
-        },
-        get: <T,>(path: string) =>
-          Promise.resolve(
-            (quiet[path] ??
-              (path.endsWith("/resync")
-                ? { members: 7, syncs: "shadow" }
-                : rewards({ syncs: "shadow", outbox: { due: 0, retrying: 0 } }))) as T,
-          ),
-        send: <T,>() => Promise.resolve({ queued: 7, outbox: { due: 7, retrying: 2 } } as T),
-      }),
-      { path: "/m/levels/rewards", sections: [section] },
-    );
+  it("leaves no English in the role syncs and the resync dialog", async () => {
+    const { user } = render({ syncs: "shadow", outbox: { due: 0, retrying: 0 } });
     await screen.findByText("Regular");
     expect(screen.getByText(pseudo("Shadow"))).toBeDefined();
     expectNoEnglish(renderedTexts(), values);

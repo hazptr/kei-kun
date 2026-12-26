@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Section } from "@/app/sections";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, sectionOf, staff } from "@/test/app";
 import { type ImportChoice, ImportFlow, type ImportOutcome, ImportReport } from "./import";
 
 interface Line {
@@ -57,9 +57,7 @@ function setup(withReplace: boolean) {
       },
     ],
   };
-  const api = fakeApi({
-    me: () => Promise.resolve(me({ sections: [{ name: "x", title: "X", cap: "dashboard.use" }] })),
-  });
+  const { api } = answering(staff([sectionOf("x", "X")]), {});
   return { sent, imported, ...renderApp(api, { path: "/m/x", sections: [section] }) };
 }
 

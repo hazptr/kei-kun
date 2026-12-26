@@ -1,15 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Brand } from "@/api/gen/dashboard";
-import { apiError, brand, fakeApi, renderApp } from "@/test/app";
+import { apiError, brand, fakeApi, pass, renderApp } from "@/test/app";
 import { avatarUrl, defaultAvatarUrl } from "./avatar";
 import { brandStorageKey } from "./brand";
 import { brandKey } from "./query";
-
-/** Moves fake time on by ms and lets the app settle. */
-function tick(ms: number) {
-  return act(() => vi.advanceTimersByTimeAsync(ms));
-}
 
 const signedOut = () => Promise.reject(apiError(401, "unauthenticated"));
 const sidebarName = "[data-sidebar=header] span";
@@ -33,8 +28,6 @@ function srcs(el: HTMLElement): string[] {
 
 describe("brand", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
     document.head.querySelector("link[rel=icon]")?.remove();
   });
 
@@ -194,14 +187,14 @@ describe("brand", () => {
     renderApp(fakeApi({ brand: fn }));
     await screen.findByText("Dashboard", { selector: sidebarName });
     expect(fn).toHaveBeenCalledTimes(1);
-    await tick(4_000);
+    await pass(4_000);
     expect(fn).toHaveBeenCalledTimes(1);
-    await tick(1_000);
+    await pass(1_000);
     expect(fn).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("Helper", { selector: sidebarName })).toBeDefined();
-    await tick(295_000 - 1_000);
+    await pass(295_000 - 1_000);
     expect(fn).toHaveBeenCalledTimes(2);
-    await tick(6_000);
+    await pass(6_000);
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
@@ -210,9 +203,9 @@ describe("brand", () => {
     const fn = vi.fn<() => Promise<Brand>>().mockRejectedValue(apiError(500, "internal"));
     renderApp(fakeApi({ brand: fn }), { retry: true });
     await screen.findByText("Dashboard", { selector: sidebarName });
-    await tick(4_000);
+    await pass(4_000);
     expect(fn).toHaveBeenCalledTimes(1);
-    await tick(1_000);
+    await pass(1_000);
     expect(fn).toHaveBeenCalledTimes(2);
   });
 });

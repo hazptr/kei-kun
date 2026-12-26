@@ -1,20 +1,10 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FormEvent, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EmojiChoice } from "@/api/gen/dashboard";
-import { ApiContext } from "@/app/api";
-import { createQueryClient } from "@/app/query";
 import { tagFills } from "@/components/fill-ins";
-import { apiError, deferred, fakeApi } from "@/test/app";
+import { answering, apiError, deferred, pass, renderApp, sectionOf, staff } from "@/test/app";
 import { type Offers, PostText, type PostTextProps } from "./post-text";
-
-// The placeholders' examples name the viewer.
-vi.mock("@/app/session", async (original) => ({
-  ...(await original<typeof import("@/app/session")>()),
-  useSession: () => ({ me: { user: { id: "100", name: "Rowan", avatar: "" } } }),
-}));
 
 const server: EmojiChoice[] = [
   { id: "11", name: "smug_cat", animated: false },
@@ -55,31 +45,31 @@ function Form({
   );
 }
 
-/** A form with one field; the API answers the server's emoji. */
-function setup({ text = "", offers = { emoji: "all" }, get, field = {} }: Setup = {}) {
-  const asked: string[] = [];
+/** A page with one field; the API answers the server's emoji. */
+async function setup({ text = "", offers = { emoji: "all" }, get, field = {} }: Setup = {}) {
   const submitted = vi.fn();
-  const api = fakeApi({
-    get: (<T,>(path: string) => {
-      asked.push(path);
-      return (get?.(path) ?? Promise.resolve({ emoji: server })) as Promise<T>;
-    }) as never,
+  const asked: string[] = [];
+  const { api } = answering(staff([sectionOf("x")]), (path) => {
+    // What the frame around the page asks for isn't the field's.
+    if (!["/api/emoji", "/channels", "/roles"].includes(path)) {
+      return undefined;
+    }
+    asked.push(path);
+    return get?.(path) ?? { emoji: server };
   });
-  render(
-    <ApiContext value={api}>
-      <QueryClientProvider client={createQueryClient({ retry: false })}>
-        <Form text={text} offers={offers} field={field} submitted={submitted} />
-      </QueryClientProvider>
-    </ApiContext>,
-  );
-  const el = screen.getByLabelText<HTMLTextAreaElement>("Text");
+  const form = <Form text={text} offers={offers} field={field} submitted={submitted} />;
+  const { user } = renderApp(api, {
+    path: "/m/x",
+    sections: [{ name: "x", routes: [{ index: true, element: form }] }],
+  });
+  const el = await screen.findByLabelText<HTMLTextAreaElement>("Text");
   /** What the form holds, "|" at the caret. */
   const state = () => {
     const stored = document.querySelector("output")?.textContent ?? "";
     expect(stored).toBe(el.value);
     return `${stored.slice(0, el.selectionStart)}|${stored.slice(el.selectionEnd)}`;
   };
-  return { user: userEvent.setup(), el, state, asked, submitted };
+  return { user, el, state, asked, submitted };
 }
 
 const list = () => screen.findByRole("listbox", { name: "Emoji" });
@@ -89,11 +79,11 @@ const options = async () =>
     .map((o) => o.textContent?.replace(/^[^:]*/, ""));
 const closed = () => expect(screen.queryByRole("listbox")).toBeNull();
 /** Lets what a closed list might still wait for come in. */
-const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+const settle = () => pass(30);
 
 describe("a text of one line", () => {
   it("makes Enter and pasted line breaks spaces, the caret where it was", async () => {
-    const { user, el, state, submitted } = setup({ text: "ab", field: { oneLine: true } });
+    const { user, el, state, submitted } = await setup({ text: "ab", field: { oneLine: true } });
     await user.type(el, "{Enter}", { initialSelectionStart: 1, initialSelectionEnd: 1 });
     expect(state()).toBe("a |b");
     await user.paste("one\ntwo\n\nthree");
@@ -102,7 +92,7 @@ describe("a text of one line", () => {
   });
 
   it("keeps line breaks in the others", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, "a{Enter}b");
     expect(state()).toBe("a\nb|");
   });
@@ -110,7 +100,7 @@ describe("a text of one line", () => {
 
 describe("typing a colon", () => {
   it("lists at most ten, and a click puts one in at the caret", async () => {
-    const { user, el, state } = setup({ text: "a b" });
+    const { user, el, state } = await setup({ text: "a b" });
     await user.type(el, ":sm", { initialSelectionStart: 2, initialSelectionEnd: 2 });
     const shown = await options();
     expect(shown).toHaveLength(10);
@@ -123,7 +113,7 @@ describe("typing a colon", () => {
   });
 
   it("moves with the arrows, round both ends, and takes Enter without sending the form", async () => {
-    const { user, el, state, submitted } = setup({ field: { multiline: false } });
+    const { user, el, state, submitted } = await setup({ field: { multiline: false } });
     await user.type(el, ":thumbs");
     expect(await options()).toEqual([":thumbsup:", ":thumbsdown:"]);
     const on = () => document.getElementById(el.getAttribute("aria-activedescendant") ?? "");
@@ -141,7 +131,7 @@ describe("typing a colon", () => {
   });
 
   it("takes Tab, and leaves it alone with the list closed", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, ":wav");
     await list();
     await user.keyboard("{Tab}");
@@ -152,7 +142,7 @@ describe("typing a colon", () => {
   });
 
   it("closes on Escape and stays closed for that word", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, ":smi");
     await list();
     await user.keyboard("{Escape}");
@@ -166,7 +156,7 @@ describe("typing a colon", () => {
   });
 
   it("closes when the caret or the focus goes elsewhere", async () => {
-    const { user, el } = setup({ text: "word " });
+    const { user, el } = await setup({ text: "word " });
     await user.type(el, ":smi");
     await list();
     act(() => el.setSelectionRange(0, 0));
@@ -179,7 +169,7 @@ describe("typing a colon", () => {
   });
 
   it("is a text box; one of a single line a combobox while the list is there", async () => {
-    const { user, el } = setup({ field: { multiline: false } });
+    const { user, el } = await setup({ field: { multiline: false } });
     expect(el).toBe(screen.getByRole("textbox", { name: "Text" }));
     await user.type(el, ":smi");
     const box = await list();
@@ -188,7 +178,7 @@ describe("typing a colon", () => {
     expect(el.getAttribute("aria-controls")).toBe(box.id);
     cleanup();
     // A text area may have no other role.
-    const area = setup();
+    const area = await setup();
     await area.user.type(area.el, ":smi");
     expect(area.el.getAttribute("aria-controls")).toBe((await list()).id);
     expect(area.el).toBe(screen.getByRole("textbox", { name: "Text" }));
@@ -197,7 +187,7 @@ describe("typing a colon", () => {
 
 describe("a finished :name:", () => {
   it("becomes its emoji by itself", async () => {
-    const { user, el, state } = setup({ text: "!" });
+    const { user, el, state } = await setup({ text: "!" });
     await user.type(el, "hi :+1:", { initialSelectionStart: 0, initialSelectionEnd: 0 });
     await waitFor(() => expect(state()).toBe("hi 👍|!"));
     await user.keyboard(" :wave:");
@@ -206,7 +196,7 @@ describe("a finished :name:", () => {
 
   it("does so when the names come in late, with what was typed since", async () => {
     const answer = deferred<unknown>();
-    const { user, el, state } = setup({ get: () => answer.promise });
+    const { user, el, state } = await setup({ get: () => answer.promise });
     await user.type(el, ":smile: and more");
     await settle();
     expect(state()).toBe(":smile: and more|");
@@ -215,7 +205,7 @@ describe("a finished :name:", () => {
   });
 
   it("stays when there is no such emoji, and once an undo brought it back", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, ":nothing_like_it:");
     await settle();
     expect(state()).toBe(":nothing_like_it:|");
@@ -227,7 +217,7 @@ describe("a finished :name:", () => {
 
 describe("where the emoji come from", () => {
   it("asks for the server's once, when first needed", async () => {
-    const { user, el, asked } = setup();
+    const { user, el, asked } = await setup();
     await user.type(el, "text ");
     await settle();
     expect(asked).toEqual([]);
@@ -239,7 +229,7 @@ describe("where the emoji come from", () => {
   });
 
   it("offers the standard ones when the server's can't be read", async () => {
-    const { user, el } = setup({
+    const { user, el } = await setup({
       get: () => Promise.reject(apiError(503, "discord_unavailable")),
     });
     await user.type(el, ":smi");
@@ -251,7 +241,7 @@ describe("where the emoji come from", () => {
   });
 
   it("offers the standard ones in a server without any", async () => {
-    const { user, el } = setup({ get: () => Promise.resolve({ emoji: [] }) });
+    const { user, el } = await setup({ get: () => Promise.resolve({ emoji: [] }) });
     await user.click(screen.getByRole("button", { name: "Emoji" }));
     await screen.findByRole("group", { name: "People" });
     expect(screen.queryByRole("group", { name: "Server" })).toBeNull();
@@ -262,7 +252,7 @@ describe("where the emoji come from", () => {
   });
 
   it("neither asks for nor offers the server's where they'd show as text", async () => {
-    const { user, el, asked, state } = setup({ offers: { emoji: "standard" } });
+    const { user, el, asked, state } = await setup({ offers: { emoji: "standard" } });
     await user.type(el, ":wav");
     expect((await options())[0]).toBe(":wave:");
     await user.keyboard("e:");
@@ -294,7 +284,7 @@ describe("mentions", () => {
       .map((o) => o.textContent);
 
   it("lists the roles behind @ by name, says they don't ping, and writes the role", async () => {
-    const { user, el, state, asked } = setup({ text: "hi ", offers, get });
+    const { user, el, state, asked } = await setup({ text: "hi ", offers, get });
     await user.type(el, "@m");
     expect(await names("Roles · No ping")).toEqual(["@Mod Team", "@Senior Mod"]);
     screen.getByText("Roles · No ping");
@@ -310,7 +300,7 @@ describe("mentions", () => {
   });
 
   it("lists the channels behind #, no categories, and writes the channel", async () => {
-    const { user, el, state, asked } = setup({ offers, get });
+    const { user, el, state, asked } = await setup({ offers, get });
     await user.type(el, "#123 #mod");
     expect(await names("Channels")).toEqual(["mod-log"]);
     await user.keyboard("{Tab}");
@@ -319,13 +309,13 @@ describe("mentions", () => {
   });
 
   it("asks for nothing and offers nothing where they aren't offered, or can't be read", async () => {
-    const plain = setup({ get });
+    const plain = await setup({ get });
     await plain.user.type(plain.el, "@mod #mod");
     await settle();
     closed();
     expect(plain.asked).toEqual([]);
     cleanup();
-    const failing = setup({ offers, get: () => Promise.reject(apiError(500, "internal")) });
+    const failing = await setup({ offers, get: () => Promise.reject(apiError(500, "internal")) });
     await failing.user.type(failing.el, "@mod");
     await settle();
     closed();
@@ -343,7 +333,7 @@ describe("a composition", () => {
   };
 
   it("never opens the list while it runs, and may once it ends", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.click(el);
     compose(el, ":smi", "Process");
     await settle();
@@ -356,7 +346,7 @@ describe("a composition", () => {
   });
 
   it("closes the list when one starts", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, ":smi");
     await list();
     fireEvent.keyDown(el, { key: "Process", keyCode: 229, isComposing: true });
@@ -368,7 +358,7 @@ describe("a composition", () => {
   });
 
   it("is plain typing on a keyboard that composes every word (Android)", async () => {
-    const { user, el } = setup();
+    const { user, el } = await setup();
     await user.click(el);
     compose(el, ":smi", "Unidentified");
     await list();
@@ -376,13 +366,13 @@ describe("a composition", () => {
 });
 
 describe("the emoji button", () => {
-  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+  const open = async (user: Awaited<ReturnType<typeof setup>>["user"]) => {
     await user.click(screen.getByRole("button", { name: "Emoji" }));
     return screen.findByRole("combobox", { name: "Search emoji" });
   };
 
   it("searches, puts the pick over the selection and gives the focus back", async () => {
-    const { user, el, state } = setup({ text: "one two three" });
+    const { user, el, state } = await setup({ text: "one two three" });
     await user.click(el);
     act(() => el.setSelectionRange(4, 7));
     const search = await open(user);
@@ -395,7 +385,7 @@ describe("the emoji button", () => {
   });
 
   it("puts it at the end of a field never focused", async () => {
-    const { user, el, state } = setup({ text: "one" });
+    const { user, el, state } = await setup({ text: "one" });
     el.setSelectionRange(0, 0);
     await open(user);
     await user.click(await screen.findByRole("option", { name: ":grinning:" }));
@@ -404,7 +394,7 @@ describe("the emoji button", () => {
 
   it("has what was used lately on top, without the server's where they don't fit", async () => {
     window.localStorage.setItem("kei-kun-emoji-recent", '["<a:wave:12>","👍","<:gone:9>"]');
-    const { user } = setup({ offers: { emoji: "standard" } });
+    const { user } = await setup({ offers: { emoji: "standard" } });
     await open(user);
     const recent = await screen.findByRole("group", { name: "Recent" });
     const names = within(recent)
@@ -415,7 +405,7 @@ describe("the emoji button", () => {
 
   it("opens as a sheet on a phone, the search not focused", async () => {
     window.innerWidth = 390;
-    const { user, state } = setup();
+    const { user, state } = await setup();
     const search = await open(user);
     expect(screen.getByRole("dialog", { name: "Emoji" }).dataset.slot).toBe("sheet-content");
     expect(document.activeElement).not.toBe(search);
@@ -433,7 +423,7 @@ describe("the names can't be loaded", () => {
         throw new TypeError("Failed to fetch dynamically imported module");
       },
     }));
-    const { user, el } = setup({ text: "typed" });
+    const { user, el } = await setup({ text: "typed" });
     await user.click(screen.getByRole("button", { name: "Emoji" }));
     await screen.findByText("Emoji unavailable");
     expect(el.isConnected).toBe(true);
@@ -452,7 +442,7 @@ describe("after an undo", () => {
   };
 
   it("typing goes on behind the text that is back, not over it", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, "hello :smile:");
     await waitFor(() => expect(state()).toBe("hello 😄|"));
     await undo(el, "hello :smile:", 6);
@@ -461,7 +451,7 @@ describe("after an undo", () => {
   });
 
   it("does so behind what a list's pick took the place of", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.type(el, "hello :smi");
     await list();
     await user.keyboard("{Enter}");
@@ -471,7 +461,7 @@ describe("after an undo", () => {
   });
 
   it("leaves another selection alone", async () => {
-    const { user, el } = setup({ text: "one two" });
+    const { user, el } = await setup({ text: "one two" });
     await user.click(el);
     await undo(el, "one two", 4);
     expect([el.selectionStart, el.selectionEnd]).toEqual([4, 7]);
@@ -480,7 +470,7 @@ describe("after an undo", () => {
 
 describe("a pasted text", () => {
   it("is never changed, and opens no list", async () => {
-    const { user, el, state } = setup({ offers: { emoji: "all", fills: tagFills } });
+    const { user, el, state } = await setup({ offers: { emoji: "all", fills: tagFills } });
     await user.click(el);
     for (const text of ["step 1 :x:", " :smi", " {us"]) {
       await user.paste(text);
@@ -499,7 +489,7 @@ describe("a pasted text", () => {
   });
 
   it("isn't changed when it is dropped", async () => {
-    const { el, state } = setup();
+    const { el, state } = await setup();
     el.focus();
     fireEvent.input(el, { target: { value: "a :x:" }, inputType: "insertFromDrop" });
     await settle();
@@ -509,7 +499,7 @@ describe("a pasted text", () => {
 
 describe("the placeholder button", () => {
   const offers = { fills: tagFills };
-  const pick = async (user: ReturnType<typeof userEvent.setup>) => {
+  const pick = async (user: Awaited<ReturnType<typeof setup>>["user"]) => {
     await user.click(screen.getByRole("button", { name: "Placeholders" }));
     await user.click(await screen.findByRole("option", { name: /^\{user\}/ }));
   };
@@ -522,15 +512,15 @@ describe("the placeholder button", () => {
     ["within a name", "hi {usr}", 5, 5, "hi {user}|"],
     ["over a word without braces", "hi usr}", 3, 6, "hi {user}|}"],
   ])("keeps the braces paired: %s", async (_, text, from, to, want) => {
-    const { user, el, state } = setup({ text, offers });
+    const { user, el, state } = await setup({ text, offers });
     await user.click(el);
     act(() => el.setSelectionRange(from, to));
     await pick(user);
     expect(state()).toBe(want);
   });
 
-  it("isn't there when none is listed", () => {
-    setup({ offers: { fills: tagFills.map((f) => ({ ...f, unlisted: true as const })) } });
+  it("isn't there when none is listed", async () => {
+    await setup({ offers: { fills: tagFills.map((f) => ({ ...f, unlisted: true as const })) } });
     expect(screen.queryByRole("button", { name: "Placeholders" })).toBeNull();
   });
 });
@@ -538,7 +528,7 @@ describe("the placeholder button", () => {
 describe("the Enter that ends a composition in Safari", () => {
   // compositionend first, then a keydown told by its code alone.
   it("chooses nothing in the list", async () => {
-    const { user, el, state } = setup();
+    const { user, el, state } = await setup();
     await user.click(el);
     fireEvent.compositionStart(el);
     fireEvent.input(el, { target: { value: ":smi" }, inputType: "insertCompositionText" });
@@ -551,7 +541,7 @@ describe("the Enter that ends a composition in Safari", () => {
   });
 
   it("picks nothing in the picker", async () => {
-    const { user, state } = setup();
+    const { user, state } = await setup();
     await user.click(screen.getByRole("button", { name: "Emoji" }));
     const search = await screen.findByRole("combobox", { name: "Search emoji" });
     await screen.findByRole("option", { name: ":grinning:" });
@@ -566,7 +556,7 @@ it("opens the picker as a sheet for fingers, however wide the screen", async () 
   const none = window.matchMedia;
   window.matchMedia = (q) => ({ ...none(q), matches: q === "(pointer: coarse)" });
   window.innerWidth = 844;
-  const { user } = setup();
+  const { user } = await setup();
   await user.click(screen.getByRole("button", { name: "Emoji" }));
   const search = await screen.findByRole("combobox", { name: "Search emoji" });
   expect(screen.getByRole("dialog", { name: "Emoji" }).dataset.slot).toBe("sheet-content");
@@ -575,7 +565,7 @@ it("opens the picker as a sheet for fingers, however wide the screen", async () 
 
 it("shows the standard emoji while the server's are slow, and keeps the marked one", async () => {
   const slow = deferred<unknown>();
-  const { user, el, state } = setup({ get: () => slow.promise });
+  const { user, el, state } = await setup({ get: () => slow.promise });
   await user.type(el, ":smi");
   expect((await options())[0]).toBe(":smiley:");
   const on = () => document.getElementById(el.getAttribute("aria-activedescendant") ?? "");

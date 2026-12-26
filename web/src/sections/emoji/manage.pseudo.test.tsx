@@ -1,15 +1,11 @@
 import { screen, within } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 import type { DeleteResults } from "@/api/gen/emoji";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { emojiIds, emojiSection, managedList, roleIds, roles, searchResults } from "./fixtures";
 import { emojiPath, rolesPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 // Data shown as it comes: the section title, the viewer, the bot, emoji and 7TV names, role
 // names and IDs, numbers, the server's refusal.
@@ -41,21 +37,12 @@ const results: DeleteResults = {
 };
 
 function render() {
-  return renderApp(
-    fakeApi({
-      me: () => Promise.resolve(me({ sections: [emojiSection] })),
-      get: <T,>(path: string) =>
-        Promise.resolve(
-          (path === emojiPath
-            ? managedList()
-            : path === rolesPath
-              ? roles()
-              : searchResults()) as T,
-        ),
-      send: <T,>() => Promise.resolve(results as T),
-    }),
-    { path: "/m/emoji", sections: [section] },
+  const { api } = answering(
+    me({ sections: [emojiSection] }),
+    (path) => (path === emojiPath ? managedList() : path === rolesPath ? roles() : searchResults()),
+    () => results,
   );
+  return renderApp(api, { path: "/m/emoji", sections: [section] });
 }
 
 describe("emoji management in en-XA", () => {

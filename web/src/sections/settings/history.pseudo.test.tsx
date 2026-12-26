@@ -2,15 +2,11 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { History, Revision } from "@/api/gen/settingsapi";
 import { fullTime } from "@/app/list";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, sectionOf, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { field, group } from "@/test/settings";
 import { groupsPath, historyPath, revisionPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const antispam = group({
   updatedAt: null,
@@ -68,21 +64,12 @@ const values = [
 ];
 
 function open(path: string) {
-  const data: Record<string, unknown> = {
+  const { api } = answering(staff([sectionOf("settings", "Settings")], ["settings.antispam"]), {
     [groupsPath]: { groups: [antispam] },
     [historyPath]: page,
     [revisionPath("antispam", 2)]: revision,
-  };
-  const signedIn = me({
-    sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }],
   });
-  return renderApp(
-    fakeApi({
-      me: () => Promise.resolve({ ...signedIn, caps: [...signedIn.caps, "settings.antispam"] }),
-      get: <T,>(p: string) => Promise.resolve(data[p] as T),
-    }),
-    { path, sections: [section] },
-  );
+  return renderApp(api, { path, sections: [section] });
 }
 
 describe("settings history in en-XA", () => {
@@ -98,7 +85,6 @@ describe("settings history in en-XA", () => {
     ).toBeDefined();
     // The setting's key is its title. Relative times are English until ADR 0007's catalogs.
     expectNoEnglish(renderedTexts(), [...values, "count", "yesterday"]);
-    vi.useRealTimers();
   });
 
   it("leaves no English in a form filled in from a revision", async () => {

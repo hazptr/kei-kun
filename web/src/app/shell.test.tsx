@@ -156,12 +156,6 @@ describe("shell", () => {
     expect(screen.getByRole("navigation", { name: "Navigation" })).toBeDefined();
   });
 
-  it("goes to the sign-in screen when another call finds the session gone", async () => {
-    renderApp(fakeApi({ status: () => Promise.reject(apiError(401, "revoked")) }));
-    expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toContain("Access revoked");
-  });
-
   it("names Discord being unavailable and retries", async () => {
     const meFn = vi
       .fn()

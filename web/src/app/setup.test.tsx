@@ -1,8 +1,8 @@
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Setup } from "@/api/gen/dashboard";
-import { apiError, fakeApi, renderApp } from "@/test/app";
+import { apiError, fakeApi, pass, renderApp } from "@/test/app";
 
 const invite =
   "https://discord.com/oauth2/authorize?client_id=1&scope=bot+applications.commands&permissions=8&guild_id=2&disable_guild_select=true";
@@ -28,16 +28,7 @@ const notAdded: Setup = {
 const publicBot: Setup = { known: true, bound: false, publicBot: true, inServer: false };
 const unboundUnknown: Setup = { known: false, bound: false, publicBot: false, inServer: false };
 
-/** Moves fake time on by ms and lets the app settle. */
-function tick(ms: number) {
-  return act(() => vi.advanceTimersByTimeAsync(ms));
-}
-
 describe("sign-in setup state", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("offers Add to server, opening the invite in a new tab, and no sign-in", async () => {
     renderApp(fakeApi({ me: signedOut, setup: () => Promise.resolve(notInServer) }));
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
@@ -73,20 +64,20 @@ describe("sign-in setup state", () => {
     await screen.findByRole("heading", { name: "Bot not in the server" });
     expect(setup).toHaveBeenCalledTimes(1);
 
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "Bot not in the server" })).toBeDefined();
 
-    await tick(5_000);
+    await pass(5_000);
     const link = await screen.findByRole("link", { name: "Sign in with Discord" });
     expect(link.getAttribute("href")).toBe(`/auth/login?next=${encodeURIComponent("/m/cases")}`);
     expect(screen.queryByRole("heading", { name: "Bot not in the server" })).toBeNull();
     expect(router.state.location.pathname).toBe("/m/cases");
 
     // In the server: every 30 s from then on.
-    await tick(25_000);
+    await pass(25_000);
     expect(setup).toHaveBeenCalledTimes(3);
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(4);
   });
 
@@ -98,7 +89,7 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(notInServer);
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("link", { name: "Sign in with Discord" });
-    await tick(30_000);
+    await pass(30_000);
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
   });
 
@@ -112,9 +103,9 @@ describe("sign-in setup state", () => {
     renderApp(fakeApi({ me: signedOut, setup }));
     expect(await screen.findByRole("heading", { name: "Bot connecting" })).toBeDefined();
     expect(screen.queryByRole("link")).toBeNull();
-    await tick(5_000);
+    await pass(5_000);
     expect(screen.getByRole("heading", { name: "Bot connecting" })).toBeDefined();
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
   });
 
@@ -126,7 +117,7 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(notInServer);
     renderApp(fakeApi({ me: signedOut, setup }));
     expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
   });
 
@@ -139,11 +130,11 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(inServer);
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot not in the server" });
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "Bot not in the server" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Sign in with Discord" })).toBeNull();
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
   });
 
@@ -205,9 +196,9 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(inServer);
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Public Bot on" });
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("heading", { name: "Bot not added" })).toBeDefined();
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
     expect(setup).toHaveBeenCalledTimes(3);
   });
@@ -218,9 +209,9 @@ describe("sign-in setup state", () => {
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot not added" });
     expect(setup).toHaveBeenCalledTimes(1);
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(2);
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(3);
   });
 
@@ -238,27 +229,27 @@ describe("sign-in setup state", () => {
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot not added" });
 
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("heading", { name: "Bot connecting" })).toBeDefined();
     expect(screen.queryByRole("link")).toBeNull();
 
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(3);
     expect(screen.getByRole("heading", { name: "Bot connecting" })).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
 
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(4);
     expect(screen.getByRole("heading", { name: "Bot connecting" })).toBeDefined();
 
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
     expect(setup).toHaveBeenCalledTimes(5);
     // Bound and in: every 30 s from then on.
-    await tick(25_000);
+    await pass(25_000);
     expect(setup).toHaveBeenCalledTimes(5);
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(6);
   });
 
@@ -271,11 +262,11 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(publicBot);
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot not added" });
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "Bot not added" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Add to server (opens in a new tab)" })).toBeDefined();
-    await tick(5_000);
+    await pass(5_000);
     expect(await screen.findByRole("heading", { name: "Public Bot on" })).toBeDefined();
   });
 
@@ -288,10 +279,10 @@ describe("sign-in setup state", () => {
       .mockResolvedValue(inServer);
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("link", { name: "Sign in with Discord" });
-    await tick(30_000);
+    await pass(30_000);
     expect(setup).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("link", { name: "Sign in with Discord" })).toBeDefined();
-    await tick(5_000);
+    await pass(5_000);
     expect(setup).toHaveBeenCalledTimes(3);
   });
 
@@ -302,9 +293,9 @@ describe("sign-in setup state", () => {
     await screen.findByRole("heading", { name: "Bot not added" });
     try {
       focusManager.setFocused(false);
-      await tick(5_000);
+      await pass(5_000);
       expect(setup).toHaveBeenCalledTimes(2);
-      await tick(5_000);
+      await pass(5_000);
       expect(setup).toHaveBeenCalledTimes(3);
     } finally {
       focusManager.setFocused(undefined);
@@ -332,7 +323,7 @@ describe("sign-in setup state", () => {
     const heading = await screen.findByRole("heading", { name: "Bot connecting" });
     const region = heading.closest('[role="status"]');
     expect(region).not.toBeNull();
-    await tick(5_000);
+    await pass(5_000);
     await screen.findByRole("heading", { name: "Bot not added" });
     // The same region, its text changed: announced.
     expect(screen.getByRole("heading", { name: "Bot not added" }).closest('[role="status"]')).toBe(
@@ -349,7 +340,7 @@ describe("sign-in setup state", () => {
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot not in the server" });
     act(() => screen.getByRole("link", { name: "Add to server (opens in a new tab)" }).focus());
-    await tick(5_000);
+    await pass(5_000);
     const signIn = await screen.findByRole("link", { name: "Sign in with Discord" });
     expect(document.activeElement).toBe(signIn);
   });
@@ -363,7 +354,7 @@ describe("sign-in setup state", () => {
     renderApp(fakeApi({ me: signedOut, setup }));
     await screen.findByRole("heading", { name: "Bot connecting" });
     expect(document.activeElement).toBe(document.body);
-    await tick(5_000);
+    await pass(5_000);
     const heading = await screen.findByRole("heading", { name: "Sign in" });
     expect(document.activeElement).toBe(heading);
   });

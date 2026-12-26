@@ -84,7 +84,7 @@ export function pseudo(pattern: string, args: MessageArgs = {}): string {
   return `${msgOpen}${out}${msgClose}`;
 }
 
-/** strings.ts with t() rendering en-XA; for `vi.mock("@/app/strings", pseudoStrings)`. */
+/** strings.ts with t() rendering en-XA, as every *.pseudo.test.tsx has it (pseudo-setup.ts). */
 export async function pseudoStrings(importOriginal: () => Promise<typeof Strings>) {
   const orig = await importOriginal();
   return {

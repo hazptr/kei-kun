@@ -1,19 +1,12 @@
 import { screen } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 import type { MemberLevels, XPChange } from "@/api/gen/levels";
-import { ApiError } from "@/app/api";
 import { fullTime } from "@/app/list";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { ana, answering, apiError, renderApp, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { levelsSection, memberLevels, xpChange } from "./fixtures";
 import { memberLevelsPath, memberXPPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
-
-const ana = "1188000000000000472";
 
 // Data shown as it comes: the section's title, the bot's and the viewer's names, the member's ID,
 // numbers, avatars' initials (last: they are in names too).
@@ -40,29 +33,21 @@ describe("member page's Levels panel in en-XA", () => {
     let levels: MemberLevels = memberLevels({
       changes: [xpChange({ at }), xpChange({ id: 3, via: "import", at })],
     });
-    const { user } = renderApp(
-      fakeApi({
-        me: () => {
-          const m = me({ sections: [levelsSection] });
-          return Promise.resolve({ ...m, caps: [...m.caps, "levels.rewards", "levels.xp"] });
-        },
-        get: <T,>(path: string) =>
-          Promise.resolve(
-            (path === memberLevelsPath(ana) ? levels : { members: 1, syncs: "on" }) as T,
-          ),
-        send: <T,>(_: string, path: string, body?: unknown) => {
-          if (path !== memberXPPath(ana)) {
-            return Promise.resolve({ queued: 1, outbox: { due: 1, retrying: 0 } } as T);
-          }
-          if ((body as XPChange).op !== "set") {
-            return Promise.resolve({ oldXp: 1, newXp: 2, oldLevel: 0, newLevel: 0 } as T);
-          }
-          levels = { ...levels, changes: [xpChange({ id: 9, at })] };
-          return Promise.reject(new ApiError(409, { code: "conflict", message: "", fields: [] }));
-        },
-      }),
-      { path: `/members/${ana}`, sections: [section] },
+    const { api } = answering(
+      staff([levelsSection], ["levels.rewards", "levels.xp"]),
+      (path) => (path === memberLevelsPath(ana) ? levels : { members: 1, syncs: "on" }),
+      ({ path, body }) => {
+        if (path !== memberXPPath(ana)) {
+          return { queued: 1, outbox: { due: 1, retrying: 0 } };
+        }
+        if ((body as XPChange).op !== "set") {
+          return { oldXp: 1, newXp: 2, oldLevel: 0, newLevel: 0 };
+        }
+        levels = { ...levels, changes: [xpChange({ id: 9, at })] };
+        return apiError(409, "conflict", "");
+      },
     );
+    const { user } = renderApp(api, { path: `/members/${ana}`, sections: [section] });
     await user.click(await screen.findByRole("button", { name: pseudo("Sync roles") }));
     await screen.findByText(pseudo("Members: {count}", { count: 1 }));
     expectNoEnglish(renderedTexts(), values);

@@ -1,19 +1,16 @@
 import type { Person } from "@/api/gen/people";
 import type { Entries, Feature, Row } from "@/api/gen/shadowlog";
-import type { Api } from "@/app/api";
-import { fakeApi, me } from "@/test/app";
+import { ana, answering, bo, me, person, sectionOf } from "@/test/app";
 
 // The shadow log's test data.
 
-export const ana = "1188000000000000472";
-export const bo = "1188000000000000999";
 export const help = "1188000000000000050";
 export const regular = "1188000000000000060";
 export const entriesUrl = "/api/m/shadowlog/entries";
 
 export const people: Record<string, Person> = {
-  [ana]: { id: ana, name: "ana", avatar: "", left: false },
-  [bo]: { id: bo, name: "bo", avatar: "", left: false },
+  [ana]: person(ana, "ana"),
+  [bo]: person(bo, "bo"),
 };
 
 export const features: Feature[] = [
@@ -99,35 +96,16 @@ export function entries(items: Row[], next = ""): Entries {
   };
 }
 
-/** A fake API: GETs answered from `gets` by path, each path recorded; with `linked`, a viewer of the
- * features' pages. */
-export function entriesApi(
-  gets: Record<string, unknown>,
-  linked = true,
-): { api: Api; calls: string[] } {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          caps: ["dashboard.use", "shadowlog.view"],
-          sections: [
-            { name: "shadowlog", title: "Shadow log", cap: "shadowlog.view" },
-            ...(linked ? ["autoresp", "levels", "tags"] : []).map((name) => ({
-              name,
-              title: name,
-              cap: "dashboard.use",
-            })),
-          ],
-        }),
-      ),
-    get: <T>(path: string) => {
-      calls.push(path);
-      const v = gets[path];
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls };
+/** The API of a viewer of the shadow log and, with `linked`, of the features' pages. */
+export function entriesApi(gets: Record<string, unknown>, linked = true) {
+  return answering(
+    me({
+      caps: ["dashboard.use", "shadowlog.view"],
+      sections: [
+        sectionOf("shadowlog", "Shadow log", "shadowlog.view"),
+        ...(linked ? ["autoresp", "levels", "tags"] : []).map((name) => sectionOf(name)),
+      ],
+    }),
+    gets,
+  );
 }

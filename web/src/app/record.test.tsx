@@ -1,19 +1,19 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { Tag, TagRow } from "@/api/gen/tags";
 import * as autoresp from "@/sections/autoresp/fixtures";
 import { capManage as capRules, rulesPath } from "@/sections/autoresp/model";
 import { section as autorespSection } from "@/sections/autoresp/routes";
 import * as sticky from "@/sections/sticky/fixtures";
 import { capManage as capStickies } from "@/sections/sticky/model";
 import { section as stickySection } from "@/sections/sticky/routes";
+import * as tags from "@/sections/tags/fixtures";
 import { tagsQuery } from "@/sections/tags/model";
 import { section as tagsSection } from "@/sections/tags/routes";
 import {
+  answering,
   apiError,
   deferred,
   dropFocus,
-  fakeApi,
   me,
   refetched,
   renderApp,
@@ -29,41 +29,14 @@ import type { Section } from "./sections";
 
 const later = "2026-12-12T00:00:00Z";
 
-const tag: Tag = {
-  id: 5,
-  name: "faq",
-  aliases: [],
-  content: "Read first",
-  ownerId: autoresp.sora,
-  uses: 3,
-  createdAt: "2026-12-01T10:00:00Z",
-  updatedAt: autoresp.updated,
-  updatedBy: autoresp.rowan,
-  review: false,
-  allowedRoles: [],
-  deleteCall: false,
-  embed: null,
-  reviewNotes: [],
-  people: autoresp.rule().people,
-};
-
-const tagRow: TagRow = {
-  id: 5,
-  name: "faq",
-  aliases: [],
-  preview: "Read first",
-  ownerId: autoresp.sora,
-  uses: 3,
-  updatedAt: autoresp.updated,
-  review: false,
-  embed: false,
-  allowedRoles: [],
-  deleteCall: false,
-};
+const tag = tags.tag({ aliases: [], content: "Read first" });
+const tagRow = tags.row({ aliases: [], preview: "Read first" });
 
 interface Kind {
   readonly section: Section;
   readonly title: string;
+  /** What its deletion asks. */
+  readonly asks: string;
   readonly back: string;
   readonly list: string;
   readonly page: string;
@@ -96,6 +69,7 @@ const kinds: Record<string, Kind> = {
   "a tag": {
     section: tagsSection,
     title: "faq",
+    asks: "Delete faq?",
     back: "Tags",
     list: "/m/tags/list",
     page: "/m/tags/5",
@@ -119,6 +93,7 @@ const kinds: Record<string, Kind> = {
   "an auto response": {
     section: autorespSection,
     title: "install",
+    asks: "Delete install?",
     back: "Auto responses",
     list: "/m/autoresp/rules",
     page: "/m/autoresp/5",
@@ -141,6 +116,7 @@ const kinds: Record<string, Kind> = {
   "a sticky message": {
     section: stickySection,
     title: "#rules",
+    asks: "Delete sticky in #rules?",
     back: "Sticky messages",
     list: "/m/sticky/list",
     page: `/m/sticky/${sticky.rules}`,
@@ -169,8 +145,6 @@ const kinds: Record<string, Kind> = {
   },
 };
 
-const settle = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v));
-
 /** Opens a record's page, or `path`: `gets` answers the record's path and its list's, `answer` every
  * change; both recorded. */
 function open(
@@ -180,7 +154,6 @@ function open(
   path = kind.page,
 ) {
   const gets = { stored, asked: 0, rows: [kind.row(kind.value)] };
-  const sent: unknown[] = [];
   const lists: Record<string, unknown> = {
     [`${autoresp.base}/channels`]: autoresp.channels,
     [`${autoresp.base}/roles`]: autoresp.roles,
@@ -193,29 +166,24 @@ function open(
   });
   /** What /api/me says: the viewer's rights, and whether the feature is On. */
   const session = { caps: [...viewer.caps, capRules, capStickies], on: true };
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve({
-        ...viewer,
-        caps: session.caps,
-        ...(!session.on && { sections: [], features: [] }),
-      }),
-    get: <T,>(path: string) => {
+  const { api, sent } = answering(
+    () => ({
+      ...viewer,
+      caps: session.caps,
+      ...(!session.on && { sections: [], features: [] }),
+    }),
+    (path) => {
       if (path === kind.path) {
         gets.asked++;
-        return settle(gets.stored) as Promise<T>;
-      }
-      if (path === kind.rows) {
-        return settle({ items: gets.rows, next: "", people: {} }) as Promise<T>;
+        return gets.stored;
       }
       // Every other read is a list: empty, the pickers' aside.
-      return Promise.resolve((lists[path] ?? { items: [], next: "", people: {} }) as T);
+      return path === kind.rows
+        ? { items: gets.rows, next: "", people: {} }
+        : (lists[path] ?? { items: [], next: "", people: {} });
     },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      sent.push({ method, path, body });
-      return settle(answer()) as Promise<T>;
-    },
-  });
+    answer,
+  );
   const app = renderApp(api, { path, sections: [kind.section] });
   /** Reads /api/me again with `change`. */
   const becomes = async (change: Partial<typeof session>) => {
@@ -294,6 +262,34 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
     expect(save().disabled).toBe(true);
   });
 
+  it("keeps what was typed when someone else saves it, until it is reloaded", async () => {
+    const app = open(kind, kind.stored);
+    await typed(kind, app);
+    app.gets.stored = kind.as("Theirs", later);
+    await refetched(app.queryClient);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
+    expect(within(alert).getByText("Rowan")).toBeDefined();
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    expect(save().disabled).toBe(true);
+    await app.user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
+    expect(box(kind).value).toBe("Theirs");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(app.sent).toEqual([]);
+  });
+
+  it("keeps what was typed when a later read fails, and saves it", async () => {
+    const app = open(kind, kind.stored, () => kind.as(`${kind.value}!`, later));
+    await typed(kind, app);
+    app.gets.stored = new Error("offline");
+    await refetched(app.queryClient);
+    expect(box(kind).value).toBe(`${kind.value}!`);
+    await app.user.click(save());
+    await waitFor(() =>
+      expect(app.sent).toEqual([{ method: "PATCH", path: kind.path, body: kind.sent }]),
+    );
+  });
+
   it.each([
     ["the server fails", apiError(500, "internal", "Internal error."), "Internal error."],
     ["it can't be reached", apiError(0, CodeNetwork, ""), "Server unreachable"],
@@ -339,12 +335,15 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
   });
 
   it("leaves for the list once deleted, and Back doesn't return to it", async () => {
-    const { user, router } = open(kind, kind.stored, () => ({}));
+    const { user, router, sent } = open(kind, kind.stored, () => ({}));
     await user.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("alertdialog", { name: kind.asks });
+    expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(kind.list));
     expect(router.state.historyAction).toBe("REPLACE");
+    expect(sent).toEqual([{ method: "DELETE", path: kind.path, body: undefined }]);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(kind.back));
   });
 
   it("sends one save for two clicks before Save is off", async () => {
@@ -407,6 +406,21 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
       await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
       await toList(app);
       expect(await shown(app)).toBe("Theirs");
+    });
+
+    it("isn't put back by a read from before the save, answered after it", async () => {
+      const app = await fromList(() => kind.as("Mine", later));
+      await typed(kind, app);
+      const late = deferred<unknown>();
+      app.gets.stored = late.promise;
+      void app.queryClient.refetchQueries();
+      await app.user.click(save());
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+      late.resolve(kind.stored);
+      await settled();
+      await toList(app);
+      app.gets.stored = deferred<unknown>().promise;
+      expect(await shown(app)).toBe("Mine");
     });
 
     it("can't be deleted twice, and leaves neither its row nor its page", async () => {
@@ -604,6 +618,25 @@ describe.each(switched)("the switch of %s", (_, kind, off) => {
     await app.user.click(main().getByRole("link", { name: kind.title }));
     const enabled = await screen.findByRole("checkbox", { name: "Enabled" });
     expect(enabled.getAttribute("aria-checked")).toBe("false");
+    const body = { enabled: false, baseUpdatedAt: kind.stored.updatedAt };
+    expect(app.sent).toEqual([{ method: "PATCH", path: `${kind.path}/enabled`, body }]);
+  });
+
+  it("says why it is refused, and shows the row as it is now", async () => {
+    const app = open(
+      kind,
+      kind.stored,
+      () => {
+        app.gets.rows = [kind.row("Theirs")];
+        return apiError(409, "conflict", "Changed since you opened it.");
+      },
+      kind.list,
+    );
+    const toggle = await screen.findByRole("switch");
+    await app.user.click(toggle);
+    await screen.findByText("Changed since you opened it.");
+    await screen.findByText("Theirs");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
   });
 });
 

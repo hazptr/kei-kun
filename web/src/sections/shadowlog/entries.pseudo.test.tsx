@@ -1,19 +1,11 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
-import { renderApp } from "@/test/app";
+import { ana, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { ana, entries, entriesApi, entriesUrl, everything, features, row } from "./fixtures";
+import { entries, entriesApi, entriesUrl, everything, features, row } from "./fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("the shadow log", () => {
   it("renders no English of its own", async () => {

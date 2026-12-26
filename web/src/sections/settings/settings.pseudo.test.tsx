@@ -1,41 +1,31 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { type Access, PathAccess } from "@/api/gen/accessapi";
 import type { Group, Patch } from "@/api/gen/settingsapi";
 import { accessDoc } from "@/app/access-fixtures";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, sectionOf, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { channels, field, group, quiet, roles, scopesGroup } from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
 
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
-
 function render(g: Group, sent: Patch[] = [], access?: Access) {
-  const data: Record<string, unknown> = {
-    ...quiet,
-    [groupsPath]: { groups: [g] },
-    [channelsPath]: { channels },
-    [rolesPath]: { roles },
-    [PathAccess]: access,
-  };
-  return renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
-        ),
-      get: <T,>(p: string) => Promise.resolve(data[p] as T),
-      send: <T,>(_method: string, path: string, body?: unknown) => {
-        expect(path).toBe(groupPath(g.name));
-        sent.push(body as Patch);
-        return Promise.resolve({ ...g, version: g.version + 1 } as T);
-      },
-    }),
-    { path: `/m/settings/${g.name}`, sections: [section] },
+  const { api } = answering(
+    staff([sectionOf("settings", "Settings")]),
+    {
+      ...quiet,
+      [groupsPath]: { groups: [g] },
+      [channelsPath]: { channels },
+      [rolesPath]: { roles },
+      [PathAccess]: access,
+    },
+    ({ path, body }) => {
+      expect(path).toBe(groupPath(g.name));
+      sent.push(body as Patch);
+      return { ...g, version: g.version + 1 };
+    },
   );
+  return renderApp(api, { path: `/m/settings/${g.name}`, sections: [section] });
 }
 
 const placeholder = "Ban: Banned on posting.\nSoftban: Removed on posting.";

@@ -1,14 +1,13 @@
 import { screen, within } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import type { ActiveBans, ActiveChannels, ActiveTimeouts, ChannelAction } from "@/api/gen/mod";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { ana, answering, inTurn, me, pass, renderApp, rowan, sectionOf } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { armMs } from "./channel-dialogs";
 import {
   action,
-  ana,
   channels,
   general,
   history,
@@ -16,13 +15,8 @@ import {
   lockdownStatus,
   preview,
   purgeOf,
-  rowan,
 } from "./channels-fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const now = Date.parse("2026-12-13T18:00:00Z");
 const at = "2026-12-12T12:01:00Z";
@@ -152,36 +146,25 @@ const running = lockdownStatus(
 
 function render(search: string, answers: unknown[] = [], page = "channels", down = none) {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
-  return renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({
-            caps: ["dashboard.use", "mod.lockdown"],
-            sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }],
-          }),
-        ),
-      get: <T,>(p: string) =>
-        Promise.resolve(
-          (p.endsWith("/lockdown")
-            ? down
-            : p.endsWith("/active/channels")
-              ? active
-              : p.endsWith("/active/timeouts")
-                ? timeouts
-                : p.endsWith("/active/bans")
-                  ? bans
-                  : p.endsWith("/channels")
-                    ? { channels: listed }
-                    : history(...rows)) as T,
-        ),
-      send: <T,>() => Promise.resolve(answers.shift() as T),
-    }),
-    { path: `/m/mod/${page}${search}`, sections: [section] },
+  const viewer = me({
+    caps: ["dashboard.use", "mod.lockdown"],
+    sections: [sectionOf("mod", "Moderation")],
+  });
+  const reads: [end: string, answer: unknown][] = [
+    ["/lockdown", down],
+    ["/active/channels", active],
+    ["/active/timeouts", timeouts],
+    ["/active/bans", bans],
+    ["/channels", { channels: listed }],
+    ["", history(...rows)],
+  ];
+  const { api } = answering(
+    viewer,
+    (p) => reads.find(([end]) => p.endsWith(end))?.[1],
+    inTurn(...answers),
   );
+  return renderApp(api, { path: `/m/mod/${page}${search}`, sections: [section] });
 }
-
-afterEach(() => vi.useRealTimers());
 
 describe("the Channels page in en-XA", () => {
   it("leaves no English in the channels, the history and its filters", async () => {
@@ -257,7 +240,7 @@ describe("the Channels page in en-XA", () => {
     await user.click(dialog.getByRole("button", { name: pseudo("Preview") }));
     const button = await dialog.findByRole("button", { name: pseudo("Delete") });
     expectNoEnglish(renderedTexts(), values);
-    await vi.advanceTimersByTimeAsync(armMs);
+    await pass(armMs);
     await user.click(button);
     await dialog.findByRole("button", { name: pseudo("Close") });
     expectNoEnglish(renderedTexts(), values);

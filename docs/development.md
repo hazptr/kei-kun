@@ -152,8 +152,17 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
 - **API calls:** through `useApi()` (`src/app/api.ts`) inside TanStack Query, never `fetch`. The
   client sends the CSRF token from `/api/me` on every unsafe call (after a `403` `csrf` it fetches
   `/api/me` once and sends again), takes TanStack's `signal`, and throws `ApiError` (status,
-  `code`, `message`, `fields`, `requestId`); a `401` anywhere shows the sign-in screen. Tests render
-  the app with `renderApp(fakeApi({...}))` from `src/test/app.tsx`.
+  `code`, `message`, `fields`, `requestId`); a `401` anywhere shows the sign-in screen.
+- **Tests** take what they share from `src/test/`: in `app.tsx`, `answering(viewer, gets, answer)` is the
+  API (reads by path, changes by `answer`, both recorded), `renderApp(api, { path, sections })` the
+  page, `pass(ms)`, `settled()` and `deferred()` the waiting, `person`, `me` and `staff` the people;
+  `features.ts` is a server with every feature. A section's data is in its `fixtures.ts`. The files of a
+  worker share its window and modules (`isolate: false`): what a test changes beside what
+  `src/test/setup.ts` and `vite.config.ts` restore, it puts back itself, and `vi.mock` is for
+  `src/test/pseudo-setup.ts` alone.
+- **What pages have in common is tested once**, over all of them: a record's page and its form in
+  `src/app/record.test.tsx`, a list's address in `filters.test.tsx`, new rows in `list-data.test.tsx`,
+  polling in `live.test.tsx`. A new page gets an entry there; its own tests are about what it alone does.
 - **Live pages:** every query polls ([ADR 0029](adr/0029-live-dashboard.md) §1); see
   [Polling](#polling).
 - **Text the bot posts:** its field is `PostText` (`src/components/post-text/post-text.tsx`), whose
@@ -167,11 +176,11 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   from the package `emojibase-data` (MIT), a chunk loaded with the first emoji list. To update it, set
   the version and its checksum in `scripts/emoji-data.mjs` and run `scripts/web-pnpm run emoji-data`.
 - **Untranslated text:** until ADR 0007's `i18n-web`, `src/test/pseudo.ts` is the `en-XA` check
-  for the app, a port of `internal/i18n`'s: `vi.mock("@/app/strings", …)` with its `pseudoStrings`
-  makes `t()` render `en-XA`, and `expectNoEnglish(renderedTexts(), values)` reports what
-  `i18n.Leftover` would, with each of `values` (data shown as it comes, such as the bot's name)
-  counted as an argument. `src/test/pseudo.test.ts` pins its accent tables and marks to
-  `pseudo.go` and runs `internal/i18n/testdata/leftover.json`, the cases the Go check runs.
+  for the app, a port of `internal/i18n`'s: in a file named `*.pseudo.test.tsx`, `t()` renders
+  `en-XA`, and `expectNoEnglish(renderedTexts(), values)` reports what `i18n.Leftover` would, with
+  each of `values` (data shown as it comes, such as the bot's name) counted as an argument.
+  `src/test/pseudo.test.ts` pins its accent tables and marks to `pseudo.go` and runs
+  `internal/i18n/testdata/leftover.json`, the cases the Go check runs.
 - **Dependencies:** `pnpm-lock.yaml` is committed; versions are exact (`saveExact`). `pnpm-workspace.yaml` holds
   new releases back 7 days (`minimumReleaseAge`) and lets no dependency run a build script
   (`allowBuilds` is empty; an entry needs a comment saying why). A new dependency names its reason in
@@ -302,8 +311,9 @@ them over someone else's.
 
 Create, add and import forms have no base. A preview beside a form reads `form.value`.
 
-Tests of a form: someone else's save brought by a refetch (`refetched()` in `src/test/app.tsx`), a
-refused save, a failed refetch, and a `GET` answered after the save (`deferred()`).
+Tests of a form that isn't a record's page (those are in `src/app/record.test.tsx`): someone else's
+save brought by a refetch (`refetched()` in `src/test/app.tsx`), a refused save, a failed refetch,
+and a `GET` answered after the save (`deferred()`).
 
 ## Architecture check
 

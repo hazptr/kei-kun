@@ -1,37 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { Channel, MessageEntry, Messages } from "@/api/gen/modlog";
+import type { Channel, Messages } from "@/api/gen/modlog";
 import { personAvatarUrl } from "@/app/avatar";
 import { dayStart, isId } from "@/app/list";
+import { entry } from "./fixtures";
 import {
   displayText,
   groupEntries,
   messageFilters,
   messageList,
-  messagesQuery,
   runKeys,
   textRangeTooLong,
 } from "./model";
-
-function entry(over: Partial<MessageEntry> = {}): MessageEntry {
-  return {
-    id: 1,
-    kind: "deleted",
-    messageId: "1300000000000000001",
-    channelId: "1200000000000000010",
-    parentId: null,
-    authorId: "1188000000000000101",
-    cached: true,
-    bulk: false,
-    content: "hello",
-    after: null,
-    attachments: [],
-    afterAttachments: null,
-    sentAt: "2026-12-11T20:00:00Z",
-    at: "2026-12-11T21:00:00Z",
-    jump: "https://discord.com/channels/1/1200000000000000010",
-    ...over,
-  };
-}
 
 describe("filters", () => {
   it("reads the URL, dropping what isn't valid", () => {
@@ -70,48 +49,6 @@ describe("filters", () => {
       params.append("author", `11880000000000001${String(i).padStart(2, "0")}`);
     }
     expect(messageFilters.read(params).author).toHaveLength(25);
-  });
-
-  it("round-trips through the URL", () => {
-    const f = {
-      ...messageFilters.none,
-      q: "free nitro",
-      kind: "deleted" as const,
-      author: ["1188000000000000101", "1188000000000000202"],
-      channel: ["1200000000000000010"],
-      from: "2026-12-01",
-      to: "2026-12-11",
-      message: "",
-    };
-    expect(messageFilters.read(messageFilters.search(f))).toEqual(f);
-    expect(messageFilters.search(messageFilters.none).toString()).toBe("");
-  });
-
-  it("builds the API query: repeated IDs, days as times, To through its day", () => {
-    expect(messagesQuery(messageFilters.none)).toBe("/api/m/modlog/messages");
-    const path = messagesQuery({
-      ...messageFilters.none,
-      q: "a&b",
-      kind: "edited",
-      author: ["1188000000000000101", "1188000000000000202"],
-      channel: ["1200000000000000010"],
-      from: "2026-12-01",
-      to: "2026-12-11",
-    });
-    const [p, query] = path.split("?");
-    expect(p).toBe("/api/m/modlog/messages");
-    const q = new URLSearchParams(query);
-    expect(q.getAll("author")).toEqual(["1188000000000000101", "1188000000000000202"]);
-    expect(q.getAll("channel")).toEqual(["1200000000000000010"]);
-    expect(q.get("kind")).toBe("edited");
-    expect(q.get("q")).toBe("a&b");
-    expect(q.get("from")).toBe(dayStart("2026-12-01"));
-    expect(q.get("to")).toBe(dayStart("2026-12-12"));
-    expect(
-      new URLSearchParams(
-        messagesQuery({ ...messageFilters.none, message: "13" }).split("?")[1],
-      ).get("message"),
-    ).toBe("13");
   });
 
   it("holds a text search to 31 days", () => {

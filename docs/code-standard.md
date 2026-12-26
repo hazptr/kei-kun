@@ -279,7 +279,8 @@ and CI run it.
 - User-facing text is explicit and direct: name the thing and its state ("Issue hints: Shadow", "Not
   staff."); no subtext under page, section or card headers; field help is one short line (review).
 - Tests (Vitest, Testing Library on jsdom): query by role and accessible name, not by class or test
-  ID; fakes passed in, no `fetch` mocks (review).
+  ID; fakes passed in, no `fetch` mocks; helpers and data come from `src/test/` and the
+  section's `fixtures.ts`, not a copy (review).
 - Dependencies: exact versions, lockfile committed, no install or build scripts (`allowBuilds` empty),
   7-day release hold. A new dependency names its reason in the branch description; a runtime one
   needs the maintainer's yes.

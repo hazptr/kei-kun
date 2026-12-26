@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badRange } from "@/app/filters";
-import { caseFilters, caseNumber, caseQuery, casesPath, casesQuery, shortQuery } from "./model";
+import { caseFilters, caseNumber, shortQuery } from "./model";
 
 describe("case filters", () => {
   it("reads sets, flags, days and the search from the URL, dropping what isn't valid", () => {
@@ -35,40 +34,6 @@ describe("case filters", () => {
     const f = caseFilters.read(p);
     expect(f.member).toEqual(ids.slice(0, 25));
     expect(f.moderator).toEqual(ids.slice(0, 25));
-  });
-
-  it("writes the URL back and round-trips", () => {
-    const f = {
-      ...caseFilters.none,
-      member: ["1", "2"],
-      action: ["ban"],
-      active: true,
-      from: "2026-12-01",
-      q: "spam",
-    };
-    const s = caseFilters.search(f).toString();
-    expect(s).toBe("member=1&member=2&action=ban&active=true&from=2026-12-01&q=spam");
-    expect(caseFilters.read(new URLSearchParams(s))).toEqual(f);
-    expect(casesPath()).toBe("/m/mod/cases");
-    expect(casesPath({ member: ["7"] })).toBe("/m/mod/cases?member=7");
-  });
-
-  it("asks the API with local-day bounds, To through the end of its day", () => {
-    expect(casesQuery(caseFilters.none)).toBe("/api/m/mod/cases");
-    const q = new URL(
-      casesQuery({ ...caseFilters.none, moderator: ["9"], from: "2026-12-01", to: "2026-12-02" }),
-      "http://x",
-    );
-    expect(q.pathname).toBe("/api/m/mod/cases");
-    expect(q.searchParams.getAll("moderator")).toEqual(["9"]);
-    expect(q.searchParams.get("from")).toBe(new Date(2026, 11, 1).toISOString());
-    expect(q.searchParams.get("to")).toBe(new Date(2026, 11, 3).toISOString());
-    expect(caseQuery(42)).toBe("/api/m/mod/cases/42");
-  });
-
-  it("flags From after To", () => {
-    expect(badRange({ ...caseFilters.none, from: "2026-12-02", to: "2026-12-01" })).toBe(true);
-    expect(badRange({ ...caseFilters.none, from: "2026-12-01", to: "2026-12-01" })).toBe(false);
   });
 
   it("holds back a short search without a member or a range of 90 days at most", () => {

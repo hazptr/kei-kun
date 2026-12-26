@@ -3,16 +3,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as autoresp from "@/sections/autoresp/fixtures";
 import { fix } from "@/sections/github/fixtures";
 import { action } from "@/sections/mod/channels-fixtures";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { caseRow, fullCase } from "@/sections/mod/fixtures";
+import { entry } from "@/sections/modlog/fixtures";
+import {
+  ana,
+  answering,
+  apiError,
+  deferred,
+  me,
+  pass,
+  person,
+  renderApp,
+  sectionOf,
+  staff,
+} from "@/test/app";
 import { channels } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
 import { sections } from "./sections";
 
 // The lists that load page by page while rows keep coming (ADR 0029 §4).
 
-const ana = "1188000000000000472";
-const person = { id: ana, name: "ana", avatar: "", left: false };
-const people = { [ana]: person };
+const people = { [ana]: person(ana, "ana") };
 const from = "2026-12-15T00:00:00Z";
 
 /** When row `n` was made: a minute apart, so no two message entries read as one by chance. */
@@ -33,42 +44,22 @@ interface Case {
 
 const plain = (items: object[], next: string) => ({ items, next, people });
 
-const caseRow = ({ n, text }: Row) => ({
-  number: n,
-  action: "ban",
-  targetId: ana,
-  moderatorId: ana,
-  source: "bot",
-  createdAt: at(n),
-  expiresAt: null,
-  ended: null,
-  reason: text,
-  dm: "sent",
-});
+const banRow = ({ n, text }: Row) => caseRow({ number: n, createdAt: at(n), reason: text });
 
-const messageRow = ({ n, text }: Row) => ({
-  id: n,
-  kind: "deleted",
-  messageId: String(1_300_000_000_000_000_000n + BigInt(n)),
-  channelId: "1100000000000000001",
-  parentId: null,
-  authorId: ana,
-  cached: true,
-  bulk: false,
-  content: text,
-  after: null,
-  attachments: [],
-  afterAttachments: null,
-  sentAt: at(n),
-  at: at(n),
-  jump: "https://discord.com/channels/1/2",
-});
+const messageRow = ({ n, text }: Row) =>
+  entry({
+    id: n,
+    messageId: String(1_300_000_000_000_000_000n + BigInt(n)),
+    content: text,
+    sentAt: at(n),
+    at: at(n),
+  });
 
 const lists: Record<string, Case> = {
   cases: {
     path: "/m/mod/cases",
     endpoint: "/api/m/mod/cases",
-    row: caseRow,
+    row: banRow,
     page: plain,
   },
   "channel actions": {
@@ -119,7 +110,7 @@ const lists: Record<string, Case> = {
   "a member's cases": {
     path: `/members/${ana}`,
     endpoint: "/api/m/mod/cases",
-    row: caseRow,
+    row: banRow,
     page: plain,
   },
   "a member's messages": {
@@ -145,7 +136,7 @@ const lists: Record<string, Case> = {
       pending: false,
     }),
     page: (items, next) => ({
-      person,
+      person: people[ana],
       inServer: true,
       left: false,
       joinedAt: null,
@@ -169,7 +160,6 @@ async function open(name: string, count: number) {
   };
   add(count);
   const failing = new Map<string, Error>();
-  const calls: string[] = [];
   const answers: Record<string, unknown> = {
     "/api/access": accessDoc(),
     "/api/m/mod/channels": { channels: [] },
@@ -177,64 +167,41 @@ async function open(name: string, count: number) {
     "/api/m/modlog/channels": { channels: [] },
     "/api/m/settings/groups": { groups: [] },
     "/api/m/settings/guild/channels": { channels },
-    "/api/m/mod/cases/3": {
-      ...caseRow({ n: 3, text: "row 3" }),
-      jumpUrl: "",
-      reasonEditedBy: null,
-      reasonEditedAt: null,
-      auditEntryId: null,
-      extra: {},
-      actions: [],
-      people,
-    },
+    "/api/m/mod/cases/3": fullCase({ number: 3, reason: "row 3" }),
   };
-  const get = <T,>(url: string): Promise<T> => {
-    calls.push(url);
+  const get = (url: string): unknown => {
     const failure = failing.get(url);
     if (failure !== undefined) {
-      return Promise.reject(failure);
+      return failure;
     }
     const u = new URL(url, "http://localhost");
-    let answer = answers[u.pathname];
     const asked = Object.values(lists).find((l) => l.endpoint === u.pathname);
-    if (asked !== undefined) {
-      const limit = Number(u.searchParams.get("limit") ?? pageSize);
-      const before = Number(u.searchParams.get("before") ?? Number.POSITIVE_INFINITY);
-      const all = asked.endpoint === list.endpoint ? rows : [];
-      const left = all.filter((r) => r.n < before).reverse();
-      const items = left.slice(0, limit);
-      const next = left.length > limit ? String(items.at(-1)?.n) : "";
-      answer = asked.page(items.map(asked.row), next);
+    if (asked === undefined) {
+      return answers[u.pathname];
     }
-    return answer === undefined
-      ? Promise.reject(new Error(`unexpected ${url}`))
-      : Promise.resolve(structuredClone(answer) as T);
+    const limit = Number(u.searchParams.get("limit") ?? pageSize);
+    const before = Number(u.searchParams.get("before") ?? Number.POSITIVE_INFINITY);
+    const all = asked.endpoint === list.endpoint ? rows : [];
+    const left = all.filter((r) => r.n < before).reverse();
+    const items = left.slice(0, limit);
+    const next = left.length > limit ? String(items.at(-1)?.n) : "";
+    return asked.page(items.map(asked.row), next);
   };
-  const names = sections.map((s) => s.name);
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me(
-          {
-            caps: ["access.manage", "dashboard.audit", "dashboard.setup", "dashboard.use"],
-            sections: names.map((n) => ({ name: n, title: `Section ${n}`, cap: "dashboard.use" })),
-          },
-          { admin: true },
-        ),
-      ),
+  const { api, calls } = answering(
+    me(
+      {
+        caps: ["access.manage", "dashboard.audit", "dashboard.setup", "dashboard.use"],
+        sections: sections.map(({ name }) => sectionOf(name, `Section ${name}`)),
+      },
+      { admin: true },
+    ),
     get,
-  });
+  );
   const view = renderApp(api, { path: list.path, sections });
   for (let i = 0; i < 5; i++) {
     await pass(10);
   }
   return { ...view, rows, add, calls, failing, endpoint: list.endpoint };
-}
-
-function pass(ms: number): Promise<void> {
-  return act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
 }
 
 const poll = () => pass(10_100);
@@ -254,11 +221,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-22T12:00:00Z") });
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  document.getSelection()?.removeAllRanges();
-  vi.useRealTimers();
-});
+afterEach(() => document.getSelection()?.removeAllRanges());
 
 describe.each(Object.keys(lists))("%s", (name) => {
   it("takes new rows in while nobody reads", async () => {
@@ -487,31 +450,20 @@ describe("a list in an order of its own", () => {
 
   async function openRules(pages: number) {
     let enabled = false;
-    const calls: string[] = [];
-    const sent: { resolve: () => void }[] = [];
     const rule = (id: number) =>
       autoresp.row({ id, name: `rule ${id}`, enabled: id === 1 && enabled });
-    const api = fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({
-            caps: ["dashboard.use", "autoresp.manage"],
-            sections: [{ name: "autoresp", title: "Auto responses", cap: "dashboard.use" }],
-          }),
-        ),
-      get: <T,>(path: string) => {
-        calls.push(path);
+    const saved = deferred<unknown>();
+    const { api, calls } = answering(
+      staff([sectionOf("autoresp", "Auto responses")], ["autoresp.manage"]),
+      (path) => {
         const n = Number(new URL(path, "http://localhost").searchParams.get("before") ?? 1);
-        const answer = { ...autoresp.rules([rule(n)]), next: n < pages ? String(n + 1) : "" };
-        return Promise.resolve(answer as T);
+        return { ...autoresp.rules([rule(n)]), next: n < pages ? String(n + 1) : "" };
       },
-      send: <T,>() => {
+      () => {
         enabled = true; // saved; the answer is still on its way
-        return new Promise<T>((r) => {
-          sent.push({ resolve: () => r(autoresp.rule({ id: 1, enabled: true }) as T) });
-        });
+        return saved.promise;
       },
-    });
+    );
     renderApp(api, { path: "/m/autoresp/rules", sections });
     await pass(100);
     for (let i = 1; i < pages; i++) {
@@ -519,7 +471,7 @@ describe("a list in an order of its own", () => {
       await pass(100);
     }
     calls.length = 0;
-    return { calls, sent, save: () => (enabled = true) };
+    return { calls, saved, save: () => (enabled = true) };
   }
 
   it("asks for every page, no more often in total than for one", async () => {
@@ -537,7 +489,7 @@ describe("a list in an order of its own", () => {
   });
 
   it("keeps a switch where it was put when a poll overtakes the save's answer", async () => {
-    const { sent } = await openRules(1);
+    const { saved } = await openRules(1);
     const toggle = () =>
       screen.getByRole("switch", { name: /rule 1/ }).getAttribute("aria-checked");
     fireEvent.click(screen.getByRole("switch", { name: /rule 1/ }));
@@ -545,7 +497,7 @@ describe("a list in an order of its own", () => {
     expect(toggle()).toBe("true");
     await poll();
     expect(toggle()).toBe("true");
-    sent[0]?.resolve();
+    saved.resolve(autoresp.rule({ id: 1, enabled: true }));
     await pass(100);
     expect(toggle()).toBe("true");
   });

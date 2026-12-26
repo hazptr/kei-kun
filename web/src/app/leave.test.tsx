@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 import { expect, it, vi } from "vitest";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, renderApp, sectionOf, staff } from "@/test/app";
 import { LeaveForms, useGuard } from "./leave";
 import type { Section } from "./sections";
 
@@ -44,12 +44,12 @@ const section: Section = { name: "probe", routes: [{ index: true, element: <Page
 
 function open() {
   const logout = vi.fn(() => Promise.resolve());
-  const viewer = me({ sections: [{ name: "probe", title: "Probe", cap: "dashboard.use" }] });
-  const api = fakeApi({
-    me: () => Promise.resolve(viewer),
-    get: <T,>() => Promise.resolve({ items: [], next: "", people: {} } as T),
-    logout,
-  });
+  const { api } = answering(staff([sectionOf("probe", "Probe")]), () => ({
+    items: [],
+    next: "",
+    people: {},
+  }));
+  api.logout = logout;
   return { ...renderApp(api, { path: "/m/probe", sections: [section] }), logout };
 }
 

@@ -1,13 +1,16 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/api/gen/dashboard";
+import * as antispam from "@/sections/antispam/fixtures";
 import * as autoresp from "@/sections/autoresp/fixtures";
 import * as emoji from "@/sections/emoji/fixtures";
 import * as github from "@/sections/github/fixtures";
 import * as levels from "@/sections/levels/fixtures";
+import * as mod from "@/sections/mod/fixtures";
 import * as shadowlog from "@/sections/shadowlog/fixtures";
 import * as sticky from "@/sections/sticky/fixtures";
-import { apiError, fakeApi, me, renderApp, status } from "@/test/app";
+import * as tags from "@/sections/tags/fixtures";
+import { ana, answering, apiError, bare, me, pass, person, renderApp, status } from "@/test/app";
 import {
   channels,
   field,
@@ -25,40 +28,7 @@ import { sections } from "./sections";
 // Every page refreshes itself (ADR 0029 §1): what each asks, how often, and what stays put when the
 // answers come.
 
-const ana = "1188000000000000472";
-const person = { id: ana, name: "ana", avatar: "", left: false };
-const people = { [ana]: person };
-
-const caseRow = {
-  number: 42,
-  action: "ban",
-  targetId: ana,
-  moderatorId: ana,
-  source: "bot",
-  createdAt: "2026-12-11T21:15:00Z",
-  expiresAt: null,
-  ended: null,
-  reason: "Spam",
-  dm: "sent",
-};
-
-const tag = {
-  id: 5,
-  name: "faq",
-  aliases: [],
-  content: "Read the pinned message.",
-  ownerId: ana,
-  uses: 3,
-  createdAt: "2026-12-01T10:00:00Z",
-  updatedAt: "2026-12-11T21:15:00Z",
-  updatedBy: ana,
-  review: false,
-  allowedRoles: [],
-  deleteCall: false,
-  embed: null,
-  reviewNotes: [],
-  people,
-};
+const people = { [ana]: person(ana, "ana") };
 
 const honeypot = group({
   name: "antispam",
@@ -81,26 +51,6 @@ const notice = {
   counter: "Bans: {n}",
   alt: "Honeypot",
   bans: 7,
-};
-
-const hits = {
-  items: [
-    {
-      id: 1,
-      userId: ana,
-      at: "2026-12-11T21:15:00Z",
-      content: "Free nitro",
-      files: [],
-      action: "ban",
-      shadow: false,
-      failed: false,
-      error: "",
-      appId: null,
-      case: 42,
-    },
-  ],
-  next: "",
-  people,
 };
 
 /** Every GET's answer, by path without its query. */
@@ -127,19 +77,10 @@ function answers(): Record<string, unknown> {
     "/api/m/settings/guild/roles": { roles },
     "/api/m/settings/bot/description": { description: "Portal text" },
     "/api/m/antispam/notice": notice,
-    "/api/m/antispam/hits": hits,
+    "/api/m/antispam/hits": antispam.hits([antispam.hit()]),
     "/api/m/shadowlog/entries": shadowlog.entries(shadowlog.everything),
-    "/api/m/mod/cases": { items: [caseRow], next: "", people },
-    "/api/m/mod/cases/42": {
-      ...caseRow,
-      jumpUrl: "",
-      reasonEditedBy: null,
-      reasonEditedAt: null,
-      auditEntryId: null,
-      extra: {},
-      actions: [],
-      people,
-    },
+    "/api/m/mod/cases": mod.caseList([mod.caseRow()]),
+    "/api/m/mod/cases/42": mod.fullCase(),
     "/api/m/mod/channels": { channels: [] },
     "/api/m/mod/active/timeouts": { items: [], total: 0, people: {} },
     "/api/m/mod/active/bans": { items: [], next: "", people: {} },
@@ -155,7 +96,7 @@ function answers(): Record<string, unknown> {
     },
     "/api/m/modlog/channels": { channels: [] },
     [`/api/m/modlog/people/${ana}`]: {
-      person,
+      person: people[ana],
       inServer: true,
       left: false,
       joinedAt: null,
@@ -164,7 +105,7 @@ function answers(): Record<string, unknown> {
       people: {},
     },
     "/api/m/tags/tags": { items: [], next: "", people: {} },
-    "/api/m/tags/tags/5": tag,
+    "/api/m/tags/tags/5": tags.tag({ content: "Read the pinned message." }),
     "/api/m/tags/roles": { roles: [] },
     "/api/m/autoresp/rules": autoresp.rules([autoresp.row()]),
     "/api/m/autoresp/rules/3": autoresp.rule({ id: 3 }),
@@ -227,20 +168,15 @@ function owner(): Me {
 /** The app at `path` on fake timers over `server`, whose answers a test changes as it goes, and
  * every request it made, by path. */
 async function open(path: string, server = answers()) {
-  const calls: string[] = [];
-  const answer = <T,>(p: string): Promise<T> => {
-    const asked = p.split("?")[0] ?? "";
-    calls.push(asked);
-    const v = server[asked] ?? new Error(`unexpected get ${p}`);
-    return v instanceof Error ? Promise.reject(v) : Promise.resolve(structuredClone(v) as T);
-  };
   server["/api/me"] ??= owner();
-  const api = fakeApi({
-    me: () => answer("/api/me"),
-    status: () => answer("/api/status"),
-    get: answer,
-    send: () => Promise.reject(apiError(500, "internal")),
-  });
+  const { api, calls } = answering(
+    me(),
+    (path) => server[bare(path)],
+    () => apiError(500, "internal"),
+  );
+  // Asked for like the rest, so that a test can change and count them.
+  api.me = () => api.get("/api/me");
+  api.status = () => api.get("/api/status");
   const view = renderApp(api, { path, sections });
   for (let i = 0; i < 5; i++) {
     await pass(10);
@@ -248,17 +184,10 @@ async function open(path: string, server = answers()) {
   return { ...view, calls, server };
 }
 
-/** Lets `ms` pass, timers and answers included. */
-function pass(ms: number): Promise<void> {
-  return act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-}
-
 function counts(calls: readonly string[]): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const c of calls) {
-    out[c] = (out[c] ?? 0) + 1;
+  for (const path of calls.map(bare)) {
+    out[path] = (out[path] ?? 0) + 1;
   }
   return out;
 }
@@ -272,11 +201,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-22T12:00:00Z") });
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  setHidden(false);
-  vi.useRealTimers();
-});
+afterEach(() => setHidden(false));
 
 // A user's reads a minute, as the server counts them.
 const readCap = Number(/userReadCap\s*=\s*(\d+)/.exec(rateLimits)?.[1]);
@@ -380,7 +305,11 @@ describe("a minute of each page", () => {
   ])("%s", async (path, own) => {
     const { calls } = await open(path);
     // The page has loaded: everything it polls was asked once already.
-    expect(calls).toEqual(expect.arrayContaining(Object.keys({ ...everywhere, ...own })));
+    expect(counts(calls)).toMatchObject(
+      Object.fromEntries(
+        Object.keys({ ...everywhere, ...own }).map((p) => [p, expect.any(Number)]),
+      ),
+    );
     calls.length = 0;
     await pass(60_500);
     expect(counts(calls)).toEqual({ ...everywhere, ...own });
@@ -545,7 +474,7 @@ describe("what a page shows", () => {
     await pass(60_500);
     expect(counts(calls)["/api/m/tags/tags/5"]).toBeUndefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
-    server["/api/m/tags/tags/5"] = tag;
+    server["/api/m/tags/tags/5"] = tags.tag({ content: "Read the pinned message." });
     fireEvent.click(retry);
     await pass(10);
     expect(screen.getByText("Read the pinned message.")).toBeDefined();
@@ -668,7 +597,7 @@ describe("what a person is at", () => {
   it("keeps a reason being written, and says once it was changed elsewhere", async () => {
     const server = answers();
     const path = "/api/m/mod/cases/42";
-    const stored = { ...(server[path] as object), actions: ["reason"] };
+    const stored = { ...(server[path] as object), reason: "Spam", actions: ["reason"] };
     server[path] = stored;
     await open("/m/mod/cases/42", server);
     fireEvent.click(screen.getByRole("button", { name: "Edit reason" }));

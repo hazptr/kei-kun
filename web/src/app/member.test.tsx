@@ -1,61 +1,24 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { Api } from "@/app/api";
 import "@/app/App"; // before a section, which the app's shell finds
-import type { Me, Members } from "@/api/gen/dashboard";
-import type { CaseRow, Cases } from "@/api/gen/mod";
-import type { MemberEvent, MessageEntry, Messages, Profile } from "@/api/gen/modlog";
-import type { Person } from "@/api/gen/people";
+import type { Members } from "@/api/gen/dashboard";
+import type { Messages } from "@/api/gen/modlog";
+import { caseList, caseRow } from "@/sections/mod/fixtures";
 import { bansPath, casesQuery, timeoutsPath } from "@/sections/mod/model";
 import { section as modSection } from "@/sections/mod/routes";
+import { entry, event, profile } from "@/sections/modlog/fixtures";
 import { messagesQuery } from "@/sections/modlog/model";
 import { section as modlogSection } from "@/sections/modlog/routes";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { ana, answering, apiError, person, renderApp, rowan, sectionOf, staff } from "@/test/app";
 import type { Section } from "./sections";
-
-const ana = "1188000000000000472";
-const mod = "1100000000000000001";
-const general = "1200000000000000010";
-
-function person(id: string, name: string, over: Partial<Person> = {}): Person {
-  return { id, name, avatar: "", left: false, ...over };
-}
-
-function event(over: Partial<MemberEvent>): MemberEvent {
-  return {
-    id: 1,
-    kind: "joined",
-    at: "2026-12-01T10:00:00Z",
-    names: { username: "ana", globalName: null, nick: null },
-    before: null,
-    moderatorId: null,
-    reason: null,
-    case: null,
-    rejoin: false,
-    bypass: false,
-    pending: false,
-    ...over,
-  };
-}
-
-function profile(events: MemberEvent[], next = "", over: Partial<Profile> = {}): Profile {
-  return {
-    person: person(ana, "ana", { avatar: `avatars/${ana}/abc` }),
-    inServer: true,
-    left: false,
-    joinedAt: "2025-03-01T10:00:00Z",
-    createdAt: "2019-07-01T10:00:00Z",
-    events: { items: events, next },
-    people: { [mod]: person(mod, "Rowan") },
-    ...over,
-  };
-}
 
 const timeline = [
   event({
     id: 4,
     kind: "banned",
     at: "2026-12-10T10:00:00Z",
-    moderatorId: mod,
+    moderatorId: rowan,
     reason: "Spam",
     case: 42,
   }),
@@ -69,77 +32,26 @@ const timeline = [
   event({ id: 2, kind: "joined", rejoin: true }),
 ];
 
-function caseRow(over: Partial<CaseRow> = {}): CaseRow {
-  return {
-    number: 42,
-    action: "ban",
-    targetId: ana,
-    moderatorId: mod,
-    source: "bot",
-    createdAt: "2026-12-10T10:00:00Z",
-    expiresAt: null,
-    ended: null,
-    reason: "Spam links",
-    dm: "sent",
-    ...over,
-  };
-}
-
-function messageEntry(): MessageEntry {
-  return {
-    id: 7,
-    kind: "deleted",
-    messageId: "1300000000000000001",
-    channelId: general,
-    parentId: null,
-    authorId: ana,
-    cached: true,
-    bulk: false,
-    content: "free nitro here",
-    after: null,
-    attachments: [],
-    afterAttachments: null,
-    sentAt: "2026-12-09T10:00:00Z",
-    at: "2026-12-09T10:01:00Z",
-    jump: `https://discord.com/channels/1/${general}`,
-  };
-}
-
 const profilePath = `/api/m/modlog/people/${ana}`;
 const casesPath = `${casesQuery({ member: [ana] })}&limit=10`;
 const messagesPath = `${messagesQuery({ author: [ana] })}&limit=10`;
 
-const cases: Cases = { items: [caseRow()], next: "", people: {} };
+const cases = caseList([caseRow()], { people: {} });
 const messages: Messages = {
-  items: [messageEntry()],
+  items: [entry({ content: "free nitro here" })],
   next: "",
   people: { [ana]: person(ana, "ana") },
   from: "2026-12-06T10:00:00Z",
   threads: {},
 };
 
-const both: Me["sections"] = [
-  { name: "modlog", title: "Messages", cap: "dashboard.use" },
-  { name: "mod", title: "Moderation", cap: "dashboard.use" },
-];
+const both = [sectionOf("modlog", "Messages"), sectionOf("mod", "Moderation")];
 
-/** A fake API answering GETs from `answers` by path, recording each path asked. */
-function memberApi(answers: Record<string, unknown>, sections: Me["sections"] = both) {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () => Promise.resolve(me({ sections })),
-    get: <T,>(path: string) => {
-      calls.push(path);
-      const v = path === "/api/m/modlog/channels" ? { channels: [] } : answers[path];
-      if (v instanceof Error) {
-        return Promise.reject(v);
-      }
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls };
+/** The API of a viewer of `sections`: `answers` by path. */
+function memberApi(answers: Record<string, unknown>, sections = both) {
+  return answering(staff(sections), (path) =>
+    path === "/api/m/modlog/channels" ? { channels: [] } : answers[path],
+  );
 }
 
 const all = {
@@ -151,7 +63,7 @@ const all = {
 };
 
 function open(
-  api: ReturnType<typeof memberApi>["api"],
+  api: Api,
   path = `/members/${ana}`,
   sections: readonly Section[] = [modlogSection, modSection],
 ) {
@@ -190,7 +102,7 @@ describe("member page", () => {
     ]);
     const [ban, rename, join] = items as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(ban).getByRole("link", { name: "Rowan" }).getAttribute("href")).toBe(
-      `/members/${mod}`,
+      `/members/${rowan}`,
     );
     expect(within(ban).getByRole("link", { name: "Case 42" }).getAttribute("href")).toBe(
       "/m/mod/cases/42",

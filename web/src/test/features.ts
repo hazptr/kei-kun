@@ -12,7 +12,7 @@ import type { Group, Patch } from "@/api/gen/settingsapi";
 import { accessDoc } from "@/app/access-fixtures";
 import type { ApiError } from "@/app/api";
 import { sections } from "@/app/sections";
-import { apiError, fakeApi, feature, me, renderApp, status } from "./app";
+import { answering, apiError, bare, feature, me, renderApp } from "./app";
 import { modulesFixture } from "./settings";
 
 // The app with every section over a server whose features' modes, groups and answers a test sets.
@@ -107,12 +107,6 @@ export interface ServerOpts {
   readonly restartsAt?: string;
 }
 
-export interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
 /** The server: its state for a test to change, and what was sent to it. */
 export function server(over: ServerOpts = {}) {
   const state = {
@@ -122,7 +116,6 @@ export function server(over: ServerOpts = {}) {
     /** What the next PATCH fails with. */
     refuse: undefined as ApiError | undefined,
   };
-  const sent: Sent[] = [];
   /** Saves modes, as this viewer or another admin. */
   const save = (modes: Readonly<Record<string, unknown>>) => {
     const { modules } = state;
@@ -135,11 +128,9 @@ export function server(over: ServerOpts = {}) {
       ),
     };
   };
-  const api = fakeApi({
-    me: () => Promise.resolve(state.me),
-    status: () => Promise.resolve(status()),
-    get: <T>(asked: string): Promise<T> => {
-      const [path = ""] = asked.split("?");
+  const { api, sent } = answering(
+    () => state.me,
+    (asked) => {
       const known: Record<string, unknown> = {
         [PathModules]: state.modules,
         [PathAccess]: accessDoc(),
@@ -148,19 +139,16 @@ export function server(over: ServerOpts = {}) {
         "/api/m/settings/guild/roles": { roles: [] },
         ...over.gets,
       };
-      return path in known
-        ? Promise.resolve(structuredClone(known[path]) as T)
-        : Promise.reject(apiError(404, "not_found"));
+      return known[bare(asked)] ?? apiError(404, "not_found");
     },
-    send: <T>(method: string, path: string, body?: unknown): Promise<T> => {
-      sent.push({ method, path, body });
+    ({ path, body }) => {
       const answer = over.sends?.(path, body);
       if (answer !== undefined) {
-        return answer as Promise<T>;
+        return answer;
       }
       if (path === PathRestart) {
         if (over.restart !== undefined) {
-          return Promise.reject(over.restart);
+          return over.restart;
         }
         if (over.restartsAt !== undefined) {
           const { modules } = state;
@@ -170,21 +158,21 @@ export function server(over: ServerOpts = {}) {
             restart: { ...modules.restart, startedAt: over.restartsAt },
           };
         }
-        return Promise.resolve({} as T);
+        return {};
       }
       const refused = state.refuse;
       if (refused !== undefined) {
         state.refuse = undefined;
-        return Promise.reject(refused);
+        return refused;
       }
       const patch = body as Patch;
       if (patch.baseVersion !== state.modules.version) {
-        return Promise.reject(apiError(409, "conflict"));
+        return apiError(409, "conflict");
       }
       save({ ...Object.fromEntries(patch.reset.map((k) => [k, "off"])), ...patch.values });
-      return Promise.resolve({} as T);
+      return {};
     },
-  });
+  );
   return { api, state, sent, save };
 }
 

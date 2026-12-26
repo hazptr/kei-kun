@@ -1,14 +1,10 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { status } from "@/test/app";
 import { features, open, server, viewer } from "@/test/features";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { modulesFixture } from "@/test/settings";
 import { formatStarted } from "./format";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const all = features({ antispam: "shadow", emoji: "off" });
 

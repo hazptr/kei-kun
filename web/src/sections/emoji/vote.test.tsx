@@ -1,8 +1,18 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Suggestions } from "@/api/gen/emoji";
 import { formatStarted } from "@/app/format";
-import { apiError, deferred, fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  answering,
+  apiError,
+  deferred,
+  inTurn,
+  me,
+  pass,
+  refetched,
+  renderApp,
+  sectionOf,
+} from "@/test/app";
 import { emojiSection, lastVote, suggesters, suggestion, suggestions, vote } from "./fixtures";
 import {
   declinePath,
@@ -17,34 +27,15 @@ import { section } from "./routes";
 
 /** The Vote tab over `gets`, each answered in turn (the last one again); a write answers `answer`. */
 function render(gets: Suggestions[], answer: unknown = {}, caps: string[] = []) {
-  const sent: string[] = [];
-  const bodies: unknown[] = [];
-  let asked = 0;
-  const settings = { name: "settings", title: "Settings", cap: "settings.view" };
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({
-          sections: [emojiSection, settings],
-          caps: ["dashboard.use", "emoji.add", ...caps],
-        }),
-      ),
-    get: <T,>(path: string) => {
-      if (path !== suggestionsPath) {
-        return Promise.reject(new Error(`unexpected ${path}`));
-      }
-      asked++;
-      return Promise.resolve(gets[Math.min(asked, gets.length) - 1] as T);
-    },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      sent.push(`${method} ${path}`);
-      bodies.push(body);
-      return answer instanceof Error
-        ? Promise.reject(answer)
-        : Promise.resolve(answer as T | Promise<T>);
-    },
-  });
-  return { ...renderApp(api, { path: "/m/emoji/vote", sections: [section] }), sent, bodies };
+  const { api, sent } = answering(
+    me({
+      sections: [emojiSection, sectionOf("settings", "Settings", "settings.view")],
+      caps: ["dashboard.use", "emoji.add", ...caps],
+    }),
+    { [suggestionsPath]: inTurn(...gets) },
+    () => answer,
+  );
+  return { ...renderApp(api, { path: "/m/emoji/vote", sections: [section] }), sent };
 }
 
 const list = () => screen.findByRole("list", { name: "Suggestions" });
@@ -73,7 +64,7 @@ describe("suggestions", () => {
     const { user, sent } = render([suggestions()], { id: 7 });
     await user.click(await screen.findByRole("button", { name: "Decline foxnod" }));
     await waitFor(() => expect(screen.queryByText("foxnod")).toBeNull());
-    expect(sent).toEqual([`DELETE ${suggestionPath(7)}`]);
+    expect(sent).toMatchObject([{ method: "DELETE", path: suggestionPath(7) }]);
     expect(screen.getByText("pinkwow")).toBeDefined();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Suggestions" }));
   });
@@ -101,10 +92,7 @@ describe("suggestions", () => {
   });
 
   it("isn't there without emoji.add", async () => {
-    const api = fakeApi({
-      me: () => Promise.resolve(me({ sections: [emojiSection], caps: ["dashboard.use"] })),
-      get: () => Promise.reject(new Error("unexpected")),
-    });
+    const { api } = answering(me({ sections: [emojiSection], caps: ["dashboard.use"] }), {});
     renderApp(api, { path: "/m/emoji/vote", sections: [section] });
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("link", { name: "Vote" })).toBeNull();
@@ -115,15 +103,14 @@ describe("suggestions", () => {
 describe("declining several", () => {
   it("declines those selected once asked, also during a vote", async () => {
     const after = suggestions({ items: [suggestion({ id: 12, name: "foxwave" })], vote: vote() });
-    const { user, sent, bodies } = render([suggestions({ vote: vote() }), after], { ids: [7, 9] });
+    const { user, sent } = render([suggestions({ vote: vote() }), after], { ids: [7, 9] });
     await user.click(await screen.findByRole("checkbox", { name: "Select all" }));
     await user.click(screen.getByRole("button", { name: "Decline" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Decline 2 emoji?" });
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Decline" }));
     expect(await screen.findByText("Declined: 2")).toBeDefined();
-    expect(sent).toEqual([`POST ${declinePath}`]);
-    expect(bodies).toEqual([{ ids: [7, 9] }]);
+    expect(sent).toEqual([{ method: "POST", path: declinePath, body: { ids: [7, 9] } }]);
     expect(names(await list())).toEqual(["foxwaveanaStaticDecline"]);
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
   });
@@ -156,7 +143,7 @@ describe("votes", () => {
 
   it("starts one on those picked, for the days chosen", async () => {
     const running = suggestions({ items: [], vote: vote() });
-    const { user, sent, bodies } = render([suggestions(), running], vote());
+    const { user, sent } = render([suggestions(), running], vote());
     await user.click(await screen.findByRole("checkbox", { name: "Select pinkwow" }));
     expect(screen.getByText("1 selected")).toBeDefined();
     await user.click(screen.getByRole("checkbox", { name: "Select foxnod" }));
@@ -166,8 +153,7 @@ describe("votes", () => {
     await user.selectOptions(days, "7 days");
     await user.click(start());
     expect(await screen.findByRole("region", { name: "Vote" })).toBeDefined();
-    expect(sent).toEqual([`POST ${votesPath}`]);
-    expect(bodies).toEqual([{ ids: [7], days: 7 }]);
+    expect(sent).toEqual([{ method: "POST", path: votesPath, body: { ids: [7], days: 7 } }]);
     expect(screen.queryByRole("button", { name: "Start vote" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Suggestions" }));
   });
@@ -236,15 +222,11 @@ describe("votes", () => {
 
   it("asks again within seconds while the votes are counted", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const over = suggestions({ last: lastVote() });
-      render([suggestions({ vote: vote({ state: "counting" }) }), over]);
-      await screen.findByText("Counting votes");
-      await act(() => vi.advanceTimersByTimeAsync(2_000));
-      expect(screen.getByRole("list", { name: "Last vote" })).toBeDefined();
-    } finally {
-      vi.useRealTimers();
-    }
+    const over = suggestions({ last: lastVote() });
+    render([suggestions({ vote: vote({ state: "counting" }) }), over]);
+    await screen.findByText("Counting votes");
+    await pass(2_000);
+    expect(screen.getByRole("list", { name: "Last vote" })).toBeDefined();
   });
 
   it("shows the one that runs, its poll and end, and stops it once asked", async () => {
@@ -264,7 +246,7 @@ describe("votes", () => {
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Stop" }));
     expect(await screen.findByText("Counting votes")).toBeDefined();
-    expect(sent).toEqual([`POST ${stopPath(4)}`]);
+    expect(sent).toMatchObject([{ method: "POST", path: stopPath(4) }]);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
@@ -283,16 +265,14 @@ describe("votes", () => {
   it("shows the last result and adds one of it", async () => {
     const added = lastVote();
     const after = lastVote({ candidates: added.candidates.map((c) => ({ ...c, added: true })) });
-    const { user, sent, bodies } = render(
-      [suggestions({ last: added }), suggestions({ last: after })],
-      { emoji: {} },
-    );
+    const { user, sent } = render([suggestions({ last: added }), suggestions({ last: after })], {
+      emoji: {},
+    });
     const result = await screen.findByRole("list", { name: "Last vote" });
     expect(names(result)).toEqual(["foxhuganaVotes: 5Add", "pinkjamanaVotes: 2Added"]);
     await user.click(within(result).getByRole("button", { name: "Add foxhug" }));
     await waitFor(() => expect(within(result).getAllByText("Added")).toHaveLength(2));
-    expect(sent).toEqual([`POST ${winnerPath(3)}`]);
-    expect(bodies).toEqual([{ name: "foxhug" }]);
+    expect(sent).toEqual([{ method: "POST", path: winnerPath(3), body: { name: "foxhug" } }]);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Added"));
     // A new vote can start beside it.
     expect(screen.getByRole("checkbox", { name: "Select foxnod" })).toBeDefined();
@@ -300,7 +280,7 @@ describe("votes", () => {
 
   it("takes another name once an add was refused", async () => {
     const refused = apiError(409, "refused", ":foxhug: is already in use.");
-    const { user, bodies } = render([suggestions({ last: lastVote() })], refused);
+    const { user, sent } = render([suggestions({ last: lastVote() })], refused);
     await user.click(await screen.findByRole("button", { name: "Add foxhug" }));
     expect(await screen.findByText(":foxhug: is already in use.")).toBeDefined();
     const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name: foxhug" });
@@ -310,6 +290,6 @@ describe("votes", () => {
     expect(add.disabled).toBe(true);
     await user.type(name, "foxhug2");
     await user.click(add);
-    expect(bodies).toEqual([{ name: "foxhug" }, { name: "foxhug2" }]);
+    expect(sent.map((s) => s.body)).toEqual([{ name: "foxhug" }, { name: "foxhug2" }]);
   });
 });

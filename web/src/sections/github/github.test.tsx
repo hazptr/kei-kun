@@ -1,10 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Account } from "@/api/gen/filing";
-import type { FieldError } from "@/api/gen/webapi";
-import { ApiError } from "@/app/api";
 import { sections } from "@/app/sections";
-import { apiError, deferred, dropFocus, renderApp } from "@/test/app";
+import { apiError, deferred, dropFocus, refusal, renderApp } from "@/test/app";
 import {
   account,
   base,
@@ -23,11 +21,6 @@ import { accountKey } from "./model";
 
 function render(api: ReturnType<typeof githubApi>["api"], path = "/m/github/filing") {
   return renderApp(api, { path, sections });
-}
-
-function invalid(...fields: [string, string][]): ApiError {
-  const list: FieldError[] = fields.map(([field, message]) => ({ field, code: "x", message }));
-  return new ApiError(422, { code: "validation", message: "Not valid.", fields: list });
 }
 
 const field = (name: string) => screen.findByRole("textbox", { name });
@@ -122,7 +115,7 @@ describe("connecting an account", () => {
 
   it("shows each refusal where it is to be changed", async () => {
     const answers = [
-      invalid(["token", "Paste a token."], ["targets.1", "Listed twice."]),
+      refusal(["token", "Paste a token."], ["targets.1", "Listed twice."]),
       checked(
         {},
         { ...target(), opens: "yes" },
@@ -366,7 +359,7 @@ describe("forms", () => {
     const bug = { form: "example/app/bug.yml", closed_within: "30d" };
     const idea = { form: "example/app/idea.yml", closed_within: "0" };
     const answers = [
-      invalid(["forms.2.closed_within", "At most 365d."]),
+      refusal(["forms.2.closed_within", "At most 365d."]),
       filingGroup([bug, { ...idea, closed_within: "1w" }], { version: 5 }),
       filingGroup([{ ...idea, closed_within: "1w" }], { version: 6 }),
     ];

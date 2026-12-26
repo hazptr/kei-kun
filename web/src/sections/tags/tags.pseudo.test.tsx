@@ -1,28 +1,23 @@
 import { screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
 import type { ImportReport, Roles, Tag, Tags } from "@/api/gen/tags";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { tagFills } from "@/components/fill-ins";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, person, renderApp, rowan, sectionOf, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { section } from "./routes";
 
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
-
 const sora = "1188000000000000101";
-const rowan = "1100000000000000001";
 const now = new Date(2026, 11, 13, 18, 0);
 const created = new Date(2026, 11, 1, 10, 0).toISOString();
 const updated = new Date(2026, 11, 12, 9, 0).toISOString();
 const helper = "1188000000000000600";
 const gone = "1188000000000000699";
 const people: Record<string, Person> = {
-  [sora]: { id: sora, name: "sora", avatar: "", left: false },
-  [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+  [sora]: person(sora, "sora"),
+  [rowan]: person(rowan, "Rowan"),
 };
 
 const list: Tags = {
@@ -72,15 +67,10 @@ const tag: Tag = {
 const roles: Roles = { roles: [{ id: helper, name: "Helper", color: 0, position: 1 }] };
 
 function render(path: string) {
-  return renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }] })),
-      get: <T,>(p: string) =>
-        Promise.resolve((p.endsWith("/5") ? tag : p.endsWith("/roles") ? roles : list) as T),
-    }),
-    { path, sections: [section] },
+  const { api } = answering(staff([sectionOf("tags", "Tags")]), (p) =>
+    p.endsWith("/5") ? tag : p.endsWith("/roles") ? roles : list,
   );
+  return renderApp(api, { path, sections: [section] });
 }
 
 // Data shown as it comes: the server's section title, names, the body, numbers, times.
@@ -111,10 +101,6 @@ const values = [
   fullTime(created),
   fullTime(updated),
 ];
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("tags section in en-XA", () => {
   it("leaves no English in the list", async () => {
@@ -189,19 +175,12 @@ describe("tags section in en-XA", () => {
       skipped: 0,
       aliases: 0,
     };
-    const { user } = renderApp(
-      fakeApi({
-        me: () =>
-          Promise.resolve(
-            me({
-              caps: ["dashboard.use", "tags.manage", "tags.import"],
-              sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }],
-            }),
-          ),
-        send: <T,>() => Promise.resolve(report as T),
-      }),
-      { path: "/m/tags/import", sections: [section] },
+    const { api } = answering(
+      staff([sectionOf("tags", "Tags")], ["tags.manage", "tags.import"]),
+      {},
+      () => report,
     );
+    const { user } = renderApp(api, { path: "/m/tags/import", sections: [section] });
     await screen.findByRole("heading", { name: "Tags", level: 1 });
     await user.upload(
       screen.getByLabelText(pseudo("File")),

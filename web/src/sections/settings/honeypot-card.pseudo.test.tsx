@@ -1,18 +1,13 @@
 import { render as mount, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Notice } from "@/api/gen/antispam";
 import type { Field } from "@/api/gen/settingsapi";
-import type { Api } from "@/app/api";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, inTurn, renderApp, sectionOf, staff } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { channels, field, group, roles } from "@/test/settings";
 import { inline, noticePath, picturePath } from "./honeypot-card";
 import { channelsPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const notice: Notice = {
   heading: "KEEP OUT",
@@ -63,7 +58,7 @@ function fields(over: Readonly<Record<string, Field["value"]>> = {}): Field[] {
 
 function render(
   over?: Readonly<Record<string, Field["value"]>>,
-  read: () => Promise<Notice> = () => Promise.resolve(notice),
+  read: () => unknown = () => notice,
 ) {
   const g = group({
     updatedAt: null,
@@ -71,20 +66,14 @@ function render(
     via: "",
     sections: [{ title: "Honeypot", scopes: [], fields: fields(over) }],
   });
-  const data: Record<string, unknown> = {
+  const { api, calls } = answering(staff([sectionOf("settings", "Settings")]), {
     [groupsPath]: { groups: [g] },
     [channelsPath]: { channels },
     [rolesPath]: { roles },
-  };
-  const get = vi.fn((p: string) => (p === noticePath ? read() : Promise.resolve(data[p])));
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
-      ),
-    get: get as Api["get"],
+    [noticePath]: read,
   });
-  return { get, ...renderApp(api, { path: "/m/settings/antispam", sections: [section] }) };
+  const asked = () => calls.filter((p) => p === noticePath).length;
+  return { asked, ...renderApp(api, { path: "/m/settings/antispam", sections: [section] }) };
 }
 
 describe("the preview's markdown", () => {
@@ -131,7 +120,7 @@ describe("honeypot notice preview", () => {
   });
 
   it("follows the form before it is saved", async () => {
-    const { user, get } = render();
+    const { user, asked } = render();
     const card = await preview();
     await user.type(screen.getByRole("textbox", { name: "Heading" }), "Stop");
     await user.type(screen.getByRole("textbox", { name: "Text" }), "No *posts* here.");
@@ -143,7 +132,7 @@ describe("honeypot notice preview", () => {
     expect(card.style.borderLeftColor).toBe("rgb(255, 0, 0)");
     await user.click(screen.getByRole("switch", { name: "Counter" }));
     expect(card.textContent).toBe("StopNo posts here.");
-    expect(get.mock.calls.filter(([p]) => p === noticePath)).toHaveLength(1);
+    expect(asked()).toBe(1);
   });
 
   it("loads a picture from Discord's CDN only", async () => {
@@ -166,16 +155,13 @@ describe("honeypot notice preview", () => {
   });
 
   it("asks for nothing while the notice is off", async () => {
-    const { get } = render({ honeypot_notice: false });
+    const { asked } = render({ honeypot_notice: false });
     await screen.findByRole("switch", { name: "Notice" });
-    expect(get.mock.calls.some(([p]) => p === noticePath)).toBe(false);
+    expect(asked()).toBe(0);
   });
 
   it("shows a failed read with a retry", async () => {
-    const read = vi
-      .fn<() => Promise<Notice>>()
-      .mockRejectedValueOnce(new Error("down"))
-      .mockResolvedValue(notice);
+    const read = inTurn(new Error("down"), notice);
     const { user } = render({}, read);
     await user.click(await screen.findByRole("button", { name: pseudo("Retry") }));
     await waitFor(() => expect(screen.getByRole("figure").textContent).toContain("Bans: 7"));

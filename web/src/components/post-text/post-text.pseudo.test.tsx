@@ -1,16 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { ApiContext } from "@/app/api";
 import { createQueryClient } from "@/app/query";
 import { apiError, fakeApi } from "@/test/app";
 import { expectNoEnglish, pseudo } from "@/test/pseudo";
 import { PostText } from "./post-text";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 it("leaves no English around a text field", async () => {
   window.localStorage.setItem("kei-kun-emoji-recent", '["👍"]');

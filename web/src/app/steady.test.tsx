@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Steady } from "./steady";
 
 const row = 40;
@@ -32,10 +32,6 @@ function page(names: readonly string[]) {
     </Steady>
   );
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe("Steady", () => {
   it("lets news push the rest down at the top", () => {

@@ -1,12 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { sections } from "@/app/sections";
-import { apiError, renderApp } from "@/test/app";
+import { ana, apiError, renderApp } from "@/test/app";
 import { capFiling } from "./filings-model";
 import {
   account,
   allCaps,
-  ana,
   base,
   block,
   blockOfUrl,

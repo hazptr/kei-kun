@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 import { MaxImage } from "@/api/gen/emoji";
 import { formatStarted } from "@/app/format";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { answering, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import {
   candidates,
@@ -16,10 +16,6 @@ import {
 } from "./fixtures";
 import { emojiPath, resolvePath, suggestionsPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 // Data shown as it comes: the section title, the viewer, the bot, emoji and creator names, numbers.
 const values = [
@@ -42,25 +38,19 @@ const values = [
   ...[37, 50, 12, 256].map((n) => n.toLocaleString()),
 ];
 
-function render() {
-  return renderApp(
-    fakeApi({
-      me: () => Promise.resolve(me({ sections: [emojiSection] })),
-      get: <T,>(path: string) =>
-        Promise.resolve(
-          (path === emojiPath
-            ? list({
-                pausedUntil: "2026-12-21T14:05:09Z",
-                sevenTvDownUntil: "2026-12-21T14:05:09Z",
-              })
-            : searchResults()) as T,
-        ),
-      send: <T,>(_: string, path: string) =>
-        Promise.resolve((path === resolvePath ? { candidates } : {}) as T),
-    }),
-    { path: "/m/emoji", sections: [section] },
-  );
-}
+const { api } = answering(
+  me({ sections: [emojiSection] }),
+  (path) =>
+    path === emojiPath
+      ? list({
+          pausedUntil: "2026-12-21T14:05:09Z",
+          sevenTvDownUntil: "2026-12-21T14:05:09Z",
+        })
+      : searchResults(),
+  ({ path }) => (path === resolvePath ? { candidates } : {}),
+);
+
+const render = () => renderApp(api, { path: "/m/emoji", sections: [section] });
 
 describe("emoji page in en-XA", () => {
   it("leaves no English on the list, the pause and Paste's rows", async () => {
@@ -130,15 +120,11 @@ describe("emoji page in en-XA", () => {
     ["counting", { vote: vote({ state: "counting" }) }],
     ["starting", { vote: vote({ state: "starting", url: "" }) }],
   ])("leaves no English on Vote, %s", async (_, over) => {
-    renderApp(
-      fakeApi({
-        me: () =>
-          Promise.resolve(me({ sections: [emojiSection], caps: ["dashboard.use", "emoji.add"] })),
-        get: <T,>(path: string) =>
-          Promise.resolve((path === suggestionsPath ? suggestions(over) : {}) as T),
-      }),
-      { path: "/m/emoji/vote", sections: [section] },
+    const { api } = answering(
+      me({ sections: [emojiSection], caps: ["dashboard.use", "emoji.add"] }),
+      (path) => (path === suggestionsPath ? suggestions(over) : {}),
     );
+    renderApp(api, { path: "/m/emoji/vote", sections: [section] });
     await screen.findByText("foxnod");
     expectNoEnglish(renderedTexts(), [
       suggesters.gone,

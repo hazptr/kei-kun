@@ -1,31 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import "@/app/App";
 import { CapMemberData } from "@/api/gen/dashboard";
-import { apiError, dropFocus, fakeApi, me, renderApp } from "@/test/app";
-
-const ana = "1188000000000000472";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+import { ana, answering, apiError, dropFocus, renderApp, staff } from "@/test/app";
 
 /** The member page of someone the bot can't name, whose deletions answer `answer`. */
-function open(caps: string[], answer: () => Promise<unknown> = () => Promise.resolve({})) {
-  const sent: unknown[] = [];
-  const viewer = me({});
-  renderApp(
-    fakeApi({
-      me: () => Promise.resolve({ ...viewer, caps: [...viewer.caps, ...caps] }),
-      get: <T,>() => Promise.resolve({ items: [] } as T),
-      send: <T,>(method: string, path: string, body?: unknown) => {
-        sent.push([method, path, body]);
-        return answer() as Promise<T>;
-      },
-    }),
-    { path: `/members/${ana}` },
-  );
+function open(caps: string[], answer: () => unknown = () => ({})) {
+  const { api, sent } = answering(staff([], caps), () => ({ items: [] }), answer);
+  renderApp(api, { path: `/members/${ana}` });
   return sent;
 }
 
@@ -51,7 +34,7 @@ describe("delete a member's data", () => {
     expect(sent).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(sent).toEqual([["POST", path, { moderation: false }]]);
+    expect(sent).toEqual([{ method: "POST", path, body: { moderation: false } }]);
     expect(document.activeElement).toBe(await trigger());
   });
 
@@ -65,7 +48,9 @@ describe("delete a member's data", () => {
     expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(sent).toEqual([["POST", path, { moderation: true }]]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ method: "POST", path, body: { moderation: true } }]),
+    );
   });
 
   it("stays open while it runs and when it fails", async () => {

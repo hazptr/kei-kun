@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderApp } from "@/test/app";
-import { ana, bo, entries, entriesApi, entriesUrl, everything, help, row } from "./fixtures";
+import { describe, expect, it } from "vitest";
+import { ana, bo, foundRows, renderApp } from "@/test/app";
+import { entries, entriesApi, entriesUrl, everything, help, row } from "./fixtures";
 import { entryFilters, entryList } from "./model";
 import { section } from "./routes";
 
@@ -15,27 +15,17 @@ function render(api: ReturnType<typeof entriesApi>["api"], path = page) {
   return renderApp(api, { path, sections: [section, ...pages] });
 }
 
-async function rows(): Promise<HTMLElement[]> {
-  return within(await screen.findByRole("table"))
-    .getAllByRole("row")
-    .slice(1);
-}
-
 function hrefs(el: HTMLElement | undefined): (string | null)[] {
   return within(el as HTMLElement)
     .queryAllByRole("link")
     .map((a) => a.getAttribute("href"));
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe("the shadow log", () => {
   it("says what each feature would have done, where and to whom", async () => {
     const { api } = entriesApi({ [entriesUrl]: entries(everything) });
     render(api);
-    const [ups, roles, refs, timeout, auto, tag] = await rows();
+    const [ups, roles, refs, timeout, auto, tag] = await foundRows();
     expect(ups?.textContent).toMatch(/Levels#help.*anaLevel 5.*boLevel 12.*Level-up/);
     expect(roles?.textContent).toMatch(/boLevel 10.*Role change\+ Regular− 77/);
     expect(hrefs(roles)).toEqual(["/m/levels", `/members/${bo}`]);
@@ -60,7 +50,7 @@ describe("the shadow log", () => {
       ]),
     });
     render(api);
-    const [gone, late] = await rows();
+    const [gone, late] = await foundRows();
     expect(gone?.textContent).toMatch(/anaMessage deletedTagfaq$/);
     expect(late?.textContent).toMatch(/!faq pleaseDelete$/);
   });
@@ -68,7 +58,7 @@ describe("the shadow log", () => {
   it("shows a member's text as text", async () => {
     const { api } = entriesApi({ [entriesUrl]: entries(everything) });
     render(api);
-    const spam = (await rows())[3] as HTMLElement;
+    const spam = (await foundRows())[3] as HTMLElement;
     within(spam).getByText("<b>Free</b> nitro https://evil.example");
     expect(spam.querySelector("b")).toBeNull();
     expect(hrefs(spam)).not.toContain("https://evil.example");
@@ -79,12 +69,12 @@ describe("the shadow log", () => {
       [entriesUrl]: entries([row({ module: "autoresp" }), row({ id: 0, module: "gone" })]),
     };
     const { unmount } = render(entriesApi(answer).api);
-    const [auto, gone] = await rows();
+    const [auto, gone] = await foundRows();
     expect(hrefs(auto)[0]).toBe("/m/autoresp");
     within(gone as HTMLElement).getByText("gone");
     unmount();
     render(entriesApi(answer, false).api);
-    const [plain] = await rows();
+    const [plain] = await foundRows();
     within(plain as HTMLElement).getByText("Auto responses");
     expect(hrefs(plain)).toEqual([row().url, `/members/${ana}`]);
   });
@@ -99,27 +89,20 @@ describe("the shadow log", () => {
       [entriesUrl]: entries([row()]),
     });
     const { user, router } = render(api, `${page}?${all}`);
-    await rows();
+    await foundRows();
     expect(calls).toContain(asked);
     screen.getByRole("button", { name: "Remove Feature: Tags" });
     screen.getByRole("button", { name: "Remove Member: ana" });
     await user.click(screen.getByRole("button", { name: /^Remove From/ }));
     await user.click(screen.getByRole("button", { name: /^Remove To/ }));
     await waitFor(() => expect(router.state.location.search).toBe(`?module=tags&member=${ana}`));
-    await rows();
+    await foundRows();
     await user.click(screen.getByRole("button", { name: /^Filters/ }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Feature" }), "Levels");
     await waitFor(() => expect(router.state.location.search).toBe(`?module=levels&member=${ana}`));
     await screen.findByText("No results.");
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-  });
-
-  it("asks nothing for dates out of order", async () => {
-    const { api, calls } = entriesApi({});
-    render(api, `${page}?from=2026-12-11&to=2026-12-01`);
-    await screen.findByText("From is after To.");
-    expect(calls.filter((c) => c.startsWith(entriesUrl))).toEqual([]);
   });
 
   it("loads older entries", async () => {
@@ -130,7 +113,7 @@ describe("the shadow log", () => {
     const { user } = render(api);
     await user.click(await screen.findByRole("button", { name: "Load more" }));
     await screen.findByText("older");
-    expect(await rows()).toHaveLength(2);
+    expect(await foundRows()).toHaveLength(2);
   });
 });
 

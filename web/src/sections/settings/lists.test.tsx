@@ -10,7 +10,17 @@ import {
 import type { Group, Patch } from "@/api/gen/settingsapi";
 import { accessDoc } from "@/app/access-fixtures";
 import { ApiError } from "@/app/api";
-import { apiError, deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import {
+  answering,
+  apiError,
+  deferred,
+  me,
+  refetched,
+  renderApp,
+  type Sent,
+  sectionOf,
+  settled,
+} from "@/test/app";
 import { field, group } from "@/test/settings";
 import { groupPath, groupsPath } from "./model";
 import { section } from "./routes";
@@ -87,11 +97,6 @@ function settings(who = "all", over: Partial<Group> = {}, readOnly = false): Gro
   });
 }
 
-interface Sent {
-  readonly path: string;
-  readonly body: unknown;
-}
-
 /** A server that saves both, unless `refuse` answers for it. */
 function site(access = doc(), g = settings()) {
   const state = {
@@ -99,7 +104,6 @@ function site(access = doc(), g = settings()) {
     group: g,
     refuse: (_s: Sent): ApiError | Promise<never> | undefined => undefined,
   };
-  const sent: Sent[] = [];
   const saveAccess = (p: AccessPatch): Access => {
     const { access: a } = state;
     if (p.baseRevision !== a.revision) {
@@ -128,32 +132,27 @@ function site(access = doc(), g = settings()) {
       fields: s.fields.map((f) => (f.key in p.values ? { ...f, value: p.values[f.key] } : f)),
     })),
   });
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
-      ),
-    get: <T,>(path: string) =>
+  const { api, sent } = answering(
+    me({ sections: [sectionOf("settings", "Settings")] }),
+    (path) =>
       path === groupsPath
-        ? Promise.resolve({ groups: [state.group] } as T)
+        ? { groups: [state.group] }
         : path === PathAccess
-          ? Promise.resolve(state.access as T)
-          : Promise.reject(new Error(`unexpected get ${path}`)),
-    send: async <T,>(_method: string, path: string, body?: unknown) => {
-      const s = { path, body };
-      sent.push(s);
+          ? state.access
+          : undefined,
+    async (s) => {
       const refused = state.refuse(s);
       if (refused !== undefined) {
         throw await refused;
       }
-      if (path === PathAccess) {
-        state.access = saveAccess(body as AccessPatch);
-        return state.access as T;
+      if (s.path === PathAccess) {
+        state.access = saveAccess(s.body as AccessPatch);
+        return state.access;
       }
-      state.group = saveGroup(body as Patch);
-      return state.group as T;
+      state.group = saveGroup(s.body as Patch);
+      return state.group;
     },
-  });
+  );
   return { state, sent, api };
 }
 
@@ -203,6 +202,7 @@ describe("a list of members", () => {
     expect(await bar().findByText("Saved")).toBeDefined();
     expect(sent).toEqual([
       {
+        method: "PATCH",
         path: PathAccess,
         body: { baseRevision: 3, scopes: [{ scope: exempt, groups: [], roles: ["23"] }] },
       },

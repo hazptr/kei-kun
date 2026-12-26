@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Status } from "@/api/gen/dashboard";
-import { apiError, fakeApi, me, renderApp, status } from "@/test/app";
+import { apiError, deferred, fakeApi, me, renderApp, status } from "@/test/app";
 import { brandKey, meKey, setupKey, statusKey } from "./query";
 
 /** The queries that still hold data, but the sign-in screen's own public /api/setup. */
@@ -17,17 +17,6 @@ function cached(queryClient: QueryClient): unknown[] {
         q.queryKey[0] !== brandKey[0],
     )
     .map((q) => q.queryKey);
-}
-
-/** A promise and the functions that settle it. */
-function deferred<T>() {
-  let resolve: (v: T) => void = () => undefined;
-  let reject: (e: unknown) => void = () => undefined;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
 }
 
 describe("session", () => {

@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { type Added, type List, MaxImage, PathSearch } from "@/api/gen/emoji";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import type { Api } from "@/app/api";
+import { answering, apiError, inTurn, me, renderApp, type Sent } from "@/test/app";
 import {
   candidate,
   candidates,
@@ -16,47 +17,32 @@ import {
 import { apiBase, emojiPath, resolvePath, searchPath, uploadPath } from "./model";
 import { section } from "./routes";
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
 /**
- * A fake API for the page: GET /emoji answers each of `gets` in turn (the last one again), every
- * other call `answer`; both recorded.
+ * The API of the page: GET /emoji answers each of `gets` in turn (the last one again), any other read
+ * `search`, every change `answer`.
  */
 function emojiApi(
   gets: List[],
-  answer: (s: Sent) => unknown = () => new Error("unexpected"),
-  search: (path: string) => unknown = (path) => new Error(`unexpected ${path}`),
+  answer?: (s: Sent) => unknown,
+  search: (path: string) => unknown = () => undefined,
 ) {
-  const calls: string[] = [];
+  const next = inTurn(...gets);
   const searches: string[] = [];
-  const sent: Sent[] = [];
-  const api = fakeApi({
-    me: () => Promise.resolve(me({ sections: [emojiSection] })),
-    get: <T,>(path: string) => {
-      if (path !== emojiPath) {
-        searches.push(path);
-        const v = search(path);
-        return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
+  const { api, calls, sent } = answering(
+    me({ sections: [emojiSection] }),
+    (path) => {
+      if (path === emojiPath) {
+        return next();
       }
-      calls.push(path);
-      const v = gets[Math.min(calls.length - 1, gets.length - 1)];
-      return Promise.resolve(v as T);
+      searches.push(path);
+      return search(path);
     },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      const v = answer(s);
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
-  return { api, calls, searches, sent };
+    answer,
+  );
+  return { api, lists: () => calls.filter((c) => c === emojiPath).length, searches, sent };
 }
 
-function render(api: ReturnType<typeof emojiApi>["api"]) {
+function render(api: Api) {
   return renderApp(api, { path: "/m/emoji", sections: [section] });
 }
 
@@ -128,16 +114,16 @@ describe("emoji page", () => {
   });
 
   it("shows the list's failure", async () => {
-    const api = fakeApi({
-      me: () => Promise.resolve(me({ sections: [emojiSection] })),
-      get: () => Promise.reject(apiError(503, "discord_unavailable", "Discord unavailable.")),
-    });
-    renderApp(api, { path: "/m/emoji", sections: [section] });
+    render(
+      answering(me({ sections: [emojiSection] }), () =>
+        apiError(503, "discord_unavailable", "Discord unavailable."),
+      ).api,
+    );
     expect(await screen.findByText("Discord unavailable.")).toBeDefined();
   });
 
   it("reads a paste into rows and adds each under its name", async () => {
-    const { api, calls, sent } = emojiApi([list(), list({ static: { used: 38, max: 50 } })], (s) =>
+    const { api, lists, sent } = emojiApi([list(), list({ static: { used: 38, max: 50 } })], (s) =>
       s.path === resolvePath ? { candidates } : added("kitty"),
     );
     const { user } = render(api);
@@ -179,7 +165,7 @@ describe("emoji page", () => {
     expect(screen.queryByRole("button", { name: "Add cat" })).toBeNull();
     // The slots move with the add.
     expect(await screen.findByText("Static: 38/50 · Animated: 12/50")).toBeDefined();
-    expect(calls).toHaveLength(2);
+    expect(lists()).toBe(2);
   });
 
   it("shows a paste's refusal", async () => {
@@ -196,7 +182,7 @@ describe("emoji page", () => {
 
   it("shows an add's refusal beside its row and reloads the list for the pause", async () => {
     const until = "2026-12-21T14:05:09Z";
-    const { api, calls } = emojiApi([list(), list({ pausedUntil: until })], (s) =>
+    const { api, lists } = emojiApi([list(), list({ pausedUntil: until })], (s) =>
       s.path === resolvePath ? { candidates } : apiError(409, "refused", "Rate limited."),
     );
     const { user } = render(api);
@@ -207,7 +193,7 @@ describe("emoji page", () => {
     await user.click(await screen.findByRole("button", { name: "Add party" }));
     expect(await screen.findByText("Rate limited.")).toBeDefined();
     expect(await screen.findByText(/^Writes paused until/)).toBeDefined();
-    expect(calls).toHaveLength(2);
+    expect(lists()).toBe(2);
     // The row can try again.
     expect(screen.getByRole("button", { name: "Add party" }).hasAttribute("disabled")).toBe(false);
   });

@@ -1,22 +1,21 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Me } from "@/api/gen/dashboard";
-import { fakeApi, me, moduleRow, renderApp, status } from "@/test/app";
+import { answering, fakeApi, moduleRow, renderApp, sectionOf, staff, status } from "@/test/app";
 import { modulesFixture } from "@/test/settings";
 import { accessDoc } from "./access-fixtures";
 import { sections } from "./sections";
 
 // Where a feature that is silent leads to what it would have done.
 
-const viewer = me({
-  sections: [
-    { name: "settings", title: "Settings", cap: "dashboard.use" },
-    { name: "shadowlog", title: "Shadow log", cap: "dashboard.use" },
-    { name: "antispam", title: "Anti-spam", cap: "dashboard.use" },
-    { name: "tags", title: "Tags", cap: "dashboard.use" },
-  ],
-});
-const without = me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] });
+const settings = sectionOf("settings", "Settings");
+const viewer = staff([
+  settings,
+  sectionOf("shadowlog", "Shadow log"),
+  sectionOf("antispam", "Anti-spam"),
+  sectionOf("tags", "Tags"),
+]);
+const without = staff([settings]);
 
 function show(path: string, as: Me) {
   return renderApp(
@@ -45,10 +44,7 @@ function show(path: string, as: Me) {
             ],
           }),
         ),
-      get: <T,>(p: string) =>
-        p === "/api/modules"
-          ? Promise.resolve(modulesFixture() as T)
-          : Promise.resolve(accessDoc() as T),
+      get: answering(as, (p) => (p === "/api/modules" ? modulesFixture() : accessDoc())).api.get,
     }),
     { path, sections },
   );

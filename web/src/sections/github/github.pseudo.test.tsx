@@ -1,13 +1,12 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { describe, it, vi } from "vitest";
 import { formatStarted } from "@/app/format";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
-import { renderApp } from "@/test/app";
+import { ana, renderApp, rowan } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import {
   account,
-  ana,
   base,
   block,
   blockedAt,
@@ -30,7 +29,6 @@ import {
   forms,
   githubApi,
   publishedAt,
-  rowan,
   settingsGroups,
   submittedAt,
   target,
@@ -38,10 +36,6 @@ import {
   until,
 } from "./fixtures";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const now = Date.parse("2026-12-22T12:00:00Z");
 
@@ -102,10 +96,6 @@ const values = [
     until,
   ].flatMap((at) => [relativeTime(at, now), fullTime(at), formatStarted(at)]),
 ];
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("GitHub setup in en-XA", () => {
   it("leaves no English in the steps and the dialog", async () => {

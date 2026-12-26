@@ -1,12 +1,8 @@
 import { screen } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 import type { Setup } from "@/api/gen/dashboard";
 import { apiError, brand, fakeApi, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-
-vi.mock("./strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 const signedOut = () => Promise.reject(apiError(401, "unauthenticated"));
 const invite = "https://discord.com/oauth2/authorize?client_id=1&scope=bot";

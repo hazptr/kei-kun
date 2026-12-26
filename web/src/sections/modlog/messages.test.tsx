@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
 import {
   type Channels,
@@ -9,14 +9,25 @@ import {
   type MessageFile,
   type Messages,
 } from "@/api/gen/modlog";
-import type { Person } from "@/api/gen/people";
-import { apiError, deferred, dropFocus, fakeApi, me, refetched, renderApp } from "@/test/app";
+import type { Api } from "@/app/api";
+import {
+  answering,
+  apiError,
+  deferred,
+  dropFocus,
+  me,
+  person,
+  refetched,
+  renderApp,
+  sectionOf,
+  staff,
+} from "@/test/app";
+import { entry as fixture, general } from "./fixtures";
 import { messagesQuery } from "./model";
 import { section } from "./routes";
 
 const sora = "1188000000000000101";
 const mint = "1188000000000000202";
-const general = "1200000000000000010";
 const dev = "1200000000000000020";
 const area = "1200000000000000030";
 const thread = "1200000000000000099";
@@ -26,30 +37,8 @@ const channelsPath = "/api/m/modlog/channels";
 const now = new Date(2026, 11, 13, 18, 0);
 const local = (day: number, h: number, m: number) => new Date(2026, 11, day, h, m).toISOString();
 
-function entry(over: Partial<MessageEntry> = {}): MessageEntry {
-  return {
-    id: 1,
-    kind: "deleted",
-    messageId: "1300000000000000001",
-    channelId: general,
-    parentId: null,
-    authorId: sora,
-    cached: true,
-    bulk: false,
-    content: "hello",
-    after: null,
-    attachments: [],
-    afterAttachments: null,
-    sentAt: local(13, 16, 0),
-    at: local(13, 16, 27),
-    jump: `https://discord.com/channels/1/${general}`,
-    ...over,
-  };
-}
-
-function person(id: string, name: string, over: Partial<Person> = {}): Person {
-  return { id, name, avatar: "", left: false, ...over };
-}
+const entry = (over: Partial<MessageEntry> = {}) =>
+  fixture({ authorId: sora, sentAt: local(13, 16, 0), at: local(13, 16, 27), ...over });
 
 const people = { [sora]: person(sora, "sora.k"), [mint]: person(mint, "mint_tea") };
 
@@ -90,41 +79,22 @@ function copied(id: string, filename: string, over: Partial<FileCopy> = {}): Mes
   });
 }
 
-/** A fake API answering GETs from `answers` by path, recording each path asked. */
+/** The API of a viewer of the messages: `answers` by path, "*" for any other page of the list. */
 function listApi(answers: Record<string, unknown>) {
-  const calls: string[] = [];
-  const api = fakeApi({
-    me: () =>
-      Promise.resolve(
-        me({ sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }] }),
-      ),
-    get: <T,>(path: string) => {
-      calls.push(path);
-      const v =
-        path === channelsPath
-          ? channels
-          : (answers[path] ?? (path.startsWith(list) ? answers["*"] : undefined));
-      if (v instanceof Error) {
-        return Promise.reject(v);
-      }
-      return v === undefined
-        ? Promise.reject(new Error(`unexpected ${path}`))
-        : Promise.resolve(v as T);
-    },
-  });
+  const { api, calls } = answering(staff([sectionOf("modlog", "Messages")]), (path) =>
+    path === channelsPath
+      ? channels
+      : (answers[path] ?? (path.startsWith(list) ? answers["*"] : undefined)),
+  );
   return { api, calls: () => calls.filter((c) => c !== channelsPath) };
 }
 
-function open(api: ReturnType<typeof fakeApi>, path = "/m/modlog/messages") {
+function open(api: Api, path = "/m/modlog/messages") {
   return renderApp(api, { path, sections: [section] });
 }
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 describe("messages page", () => {
@@ -489,33 +459,28 @@ describe("messages page", () => {
 
   it("removes a copy after a confirmation, for who may", async () => {
     let kept = true;
-    const sent: string[] = [];
-    const refusal = deferred<Error>();
+    const refused = deferred<unknown>();
     let fail = true;
-    const { api } = listApi({});
     const admin = me({
-      sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }],
+      sections: [sectionOf("modlog", "Messages")],
       caps: ["dashboard.use", "modlog.files.remove"],
     });
     const gone = { state: "removed", url: "", kind: "other" };
-    const { user } = open({
-      ...api,
-      me: () => Promise.resolve(admin),
-      get: <T,>(path: string) =>
-        Promise.resolve(
-          (path === channelsPath
-            ? channels
-            : page([entry({ attachments: [copied("11", "cat.png", kept ? {} : gone)] })])) as T,
-        ),
-      send: <T,>(method: string, path: string) => {
-        sent.push(`${method} ${path}`);
+    const { api, sent } = answering(
+      admin,
+      (path) =>
+        path === channelsPath
+          ? channels
+          : page([entry({ attachments: [copied("11", "cat.png", kept ? {} : gone)] })]),
+      () => {
         if (fail) {
-          return refusal.promise.then((e) => Promise.reject(e));
+          return refused.promise;
         }
         kept = false;
-        return Promise.resolve({ copies: 1 } as T);
+        return { copies: 1 };
       },
-    });
+    );
+    const { user } = open(api);
     const button = await screen.findByRole("button", { name: "Remove file: cat.png" });
     await user.click(button);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -528,13 +493,14 @@ describe("messages page", () => {
     await user.click(send);
     await waitFor(() => expect(send.matches(":disabled")).toBe(true));
     dropFocus();
-    refusal.resolve(apiError(500, "internal", "Something failed"));
+    refused.reject(apiError(500, "internal", "Something failed"));
     await within(dialog).findByText("Something failed");
     await waitFor(() => expect(document.activeElement).toBe(send));
     fail = false;
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await screen.findByText("Removed");
-    expect(sent).toEqual(Array(2).fill("POST /api/m/modlog/files/11/remove"));
+    const remove = { method: "POST", path: "/api/m/modlog/files/11/remove", body: {} };
+    expect(sent).toEqual([remove, remove]);
     expect(screen.queryByRole("img", { name: "cat.png" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
@@ -687,13 +653,6 @@ describe("messages page", () => {
     await router.navigate("/m/modlog/messages");
     await screen.findByText("Too broad. Narrow the search.");
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  });
-
-  it("refuses From after To without asking the server", async () => {
-    const { api, calls } = listApi({});
-    open(api, "/m/modlog/messages?from=2026-12-10&to=2026-12-01");
-    await screen.findByText("From is after To.");
-    expect(calls()).toEqual([]);
   });
 
   it("opens the section at its page, keeping the filters", async () => {

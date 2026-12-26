@@ -2,29 +2,34 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Section } from "@/api/gen/dashboard";
 import type { ResyncPreview, Rewards } from "@/api/gen/levels";
+import type { Api } from "@/app/api";
 import { ApiError } from "@/app/api";
-import { fakeApi, me, refetched, renderApp } from "@/test/app";
+import {
+  answering,
+  inTurn,
+  pass,
+  refetched,
+  refusal,
+  renderApp,
+  type Sent,
+  staff,
+} from "@/test/app";
 import { field, group, quiet } from "@/test/settings";
 import { levelsSection, reward, rewards, role, roleIds, settingsSection } from "./fixtures";
 import { outboxPollMs, resyncPath } from "./model";
 import { section } from "./routes";
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
 const base = "/api/m/levels/rewards";
 
 /**
- * A fake API for the page: GET /rewards answers each of `gets` in turn (the last one again), every
- * other call `answer`; both recorded. `caps` are the viewer's besides staff's.
+ * The API of the page: GET /rewards answers each of `gets` in turn (the last one again), the resync's
+ * count `preview`, every change `answer`. `caps` are the viewer's besides staff's; `calls` leaves out
+ * what every page asks.
  */
 function levelsApi(
   gets: (Rewards | Error)[],
   {
-    answer = () => new Error("unexpected send"),
+    answer,
     caps = ["levels.rewards"],
     sections = [levelsSection, settingsSection],
     preview = { members: 42, syncs: "on" },
@@ -36,37 +41,22 @@ function levelsApi(
   } = {},
 ) {
   const calls: string[] = [];
-  const sent: Sent[] = [];
-  const api = fakeApi({
-    me: () => {
-      const m = me({ sections });
-      return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
-    },
-    get: <T,>(path: string) => {
+  const next = inTurn(...gets);
+  const { api, sent } = answering(
+    staff(sections, [...caps, "settings.view"]),
+    (path) => {
       if (path in quiet) {
-        return Promise.resolve(quiet[path] as T);
+        return quiet[path];
       }
       calls.push(path);
-      const v = gets[Math.min(calls.length - 1, gets.length - 1)];
-      if (path === resyncPath) {
-        return preview instanceof Error ? Promise.reject(preview) : Promise.resolve(preview as T);
-      }
-      if (path !== base) {
-        return Promise.reject(new Error(`unexpected ${path}`));
-      }
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
+      return path === base ? next() : path === resyncPath ? preview : undefined;
     },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      const v = answer(s);
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
+    answer,
+  );
   return { api, calls, sent };
 }
 
-function render(api: ReturnType<typeof levelsApi>["api"], path = "/m/levels/rewards") {
+function render(api: Api, path = "/m/levels/rewards") {
   return renderApp(api, { path, sections: [section] });
 }
 
@@ -76,10 +66,6 @@ function rows(): HTMLElement[] {
 
 function syncs(): HTMLElement {
   return screen.getByRole("region", { name: "Role syncs" });
-}
-
-function refusal(status: number, code: string, message: string, field = "role"): ApiError {
-  return new ApiError(status, { code, message, fields: [{ field, code: "x", message }] });
 }
 
 describe("rewards page", () => {
@@ -199,7 +185,7 @@ describe("rewards page", () => {
       ),
     });
     const { api, calls } = levelsApi([rewards(), moved], {
-      answer: () => refusal(422, "validation", "Already the reward of level 7."),
+      answer: () => refusal(["role", "Already the reward of level 7."]),
     });
     const { user } = render(api);
     await user.type(await screen.findByRole("spinbutton", { name: "Level" }), "12");
@@ -391,23 +377,19 @@ describe("rewards page", () => {
 
   it("reloads while syncs wait, and stops once the outbox is empty", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const { api, calls } = levelsApi([
-        rewards({ outbox: { due: 120, retrying: 2 } }),
-        rewards({ outbox: { due: 20, retrying: 1 } }),
-        rewards({ outbox: { due: 0, retrying: 0 } }),
-      ]);
-      render(api);
-      await screen.findByText("120 waiting, 2 trying again");
-      await vi.advanceTimersByTimeAsync(outboxPollMs);
-      await screen.findByText("20 waiting, 1 trying again");
-      await vi.advanceTimersByTimeAsync(outboxPollMs);
-      await screen.findByText("None waiting");
-      await vi.advanceTimersByTimeAsync(outboxPollMs * 3);
-      expect(calls).toHaveLength(3);
-    } finally {
-      vi.useRealTimers();
-    }
+    const { api, calls } = levelsApi([
+      rewards({ outbox: { due: 120, retrying: 2 } }),
+      rewards({ outbox: { due: 20, retrying: 1 } }),
+      rewards({ outbox: { due: 0, retrying: 0 } }),
+    ]);
+    render(api);
+    await screen.findByText("120 waiting, 2 trying again");
+    await pass(outboxPollMs);
+    await screen.findByText("20 waiting, 1 trying again");
+    await pass(outboxPollMs);
+    await screen.findByText("None waiting");
+    await pass(outboxPollMs * 3);
+    expect(calls).toHaveLength(3);
   });
 
   it("offers no Resync until the count is in, nor with no member to resync", async () => {
@@ -436,14 +418,10 @@ describe("rewards page", () => {
 
   it("doesn't reload for retries alone", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const { api, calls } = levelsApi([rewards({ outbox: { due: 0, retrying: 4 } })]);
-      render(api);
-      await screen.findByText("Regular");
-      await vi.advanceTimersByTimeAsync(outboxPollMs * 3);
-      expect(calls).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-    }
+    const { api, calls } = levelsApi([rewards({ outbox: { due: 0, retrying: 4 } })]);
+    render(api);
+    await screen.findByText("Regular");
+    await pass(outboxPollMs * 3);
+    expect(calls).toHaveLength(1);
   });
 });

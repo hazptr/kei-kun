@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Fix } from "@/api/gen/github";
 import { sections } from "@/app/sections";
-import { apiError, renderApp } from "@/test/app";
+import { apiError, foundRows, renderApp } from "@/test/app";
 import { base, fix, githubApi } from "./fixtures";
 
 const page = (...items: Fix[]) => ({ items, next: "" });
@@ -11,10 +11,6 @@ function setup(gets: Record<string, unknown>, path = "/m/github/fixes") {
   const { api, calls } = githubApi(gets);
   return { ...renderApp(api, { path, sections }), calls };
 }
-
-afterEach(() => vi.unstubAllGlobals());
-
-const rows = async () => (await screen.findAllByRole("row")).slice(1);
 
 describe("the fixes", () => {
   it("show the issue, what it is out in, and where it was told", async () => {
@@ -45,7 +41,7 @@ describe("the fixes", () => {
         }),
       ),
     });
-    const [out, waiting] = (await rows()).map((r) => within(r)) as [
+    const [out, waiting] = (await foundRows()).map((r) => within(r)) as [
       ReturnType<typeof within>,
       ReturnType<typeof within>,
     ];
@@ -73,20 +69,20 @@ describe("the fixes", () => {
       [`${base}/fixes`]: page(fix()),
       [`${base}/fixes?status=by_hand`]: page(),
     });
-    await rows();
+    await foundRows();
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("radio", { name: "By hand" }));
     expect(await screen.findByText("No results.")).toBeDefined();
     expect(router.state.location.search).toBe("?status=by_hand");
     await user.click(screen.getByRole("button", { name: "Remove State: By hand" }));
-    await rows();
+    await foundRows();
     expect(router.state.location.search).toBe("");
     expect(calls).toContain(`${base}/fixes?status=by_hand`);
   });
 
   it("ignore a state there isn't", async () => {
     setup({ [`${base}/fixes`]: page(fix()) }, "/m/github/fixes?status=toString");
-    expect(await rows()).toHaveLength(1);
+    expect(await foundRows()).toHaveLength(1);
   });
 
   it("are cards on a phone", async () => {

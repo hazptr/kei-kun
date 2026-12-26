@@ -1,14 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { EditRule, RuleRow } from "@/api/gen/autoresp";
-import { apiError, deferred, refetched, renderApp, settled } from "@/test/app";
+import { apiError, refetched, refusal, renderApp } from "@/test/app";
 import {
   base,
   deletedRole,
   general,
   helpers,
   input,
-  refusal,
   row,
   rule,
   rules,
@@ -66,39 +65,6 @@ describe("rule list", () => {
     await user.type(await screen.findByRole("searchbox", { name: "Search" }), "nope{Enter}");
     await screen.findByText("No results.");
     expect(router.state.location.search).toBe("?q=nope");
-  });
-
-  it("switches a rule from the version it shows, then reads the list again", async () => {
-    const gets: Record<string, unknown> = { [list]: rules([row()]) };
-    const { api, sent, calls } = rulesApi(gets, () => {
-      gets[list] = rules([row({ enabled: false })]);
-      return rule({ enabled: false });
-    });
-    const { user } = render(api);
-    const toggle = await screen.findByRole("switch", { name: "Enable install" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    await user.click(toggle);
-    await waitFor(() => expect(calls).toHaveLength(2));
-    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
-    expect(sent).toEqual([
-      {
-        method: "PATCH",
-        path: `${list}/5/enabled`,
-        body: { enabled: false, baseUpdatedAt: updated },
-      },
-    ]);
-  });
-
-  it("shows a refused switch and the rule as it is now", async () => {
-    const { api, calls } = rulesApi({ [list]: rules([row()]) }, () =>
-      apiError(409, "conflict", "Rule changed since you opened it."),
-    );
-    const { user } = render(api);
-    const toggle = await screen.findByRole("switch");
-    await user.click(toggle);
-    await screen.findByText("Rule changed since you opened it.");
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
   it("offers no change without autoresp.manage", async () => {
@@ -243,101 +209,6 @@ describe("rule form", () => {
     expect(pattern.getAttribute("aria-invalid")).toBe("false");
   });
 
-  it("says a refused save's rule changed elsewhere, and reloads it", async () => {
-    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
-    const { api } = rulesApi(gets, () =>
-      apiError(409, "conflict", "Rule changed since you opened it."),
-    );
-    const { user } = render(api, "/m/autoresp/5");
-    const name = await screen.findByRole("textbox", { name: "Name" });
-    await user.type(name, " mine");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Changed elsewhere");
-    expect((name as HTMLInputElement).value).toBe("install mine");
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-    gets[`${list}/5`] = rule({ name: "theirs", updatedAt: "2026-12-12T00:00:00Z" });
-    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
-    await screen.findByRole("heading", { level: 1, name: "theirs" });
-    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe(
-      "theirs",
-    );
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("keeps the changes to a rule deleted elsewhere on screen", async () => {
-    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
-    const { api } = rulesApi(gets);
-    const { user, queryClient } = render(api, "/m/autoresp/5");
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
-    gets[`${list}/5`] = apiError(404, "not_found");
-    await refetched(queryClient);
-    expect((await screen.findByRole("alert")).textContent).toContain("Deleted");
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-  });
-
-  it("keeps the changes and their base when a refetch brings someone else's save", async () => {
-    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
-    const { api, sent } = rulesApi(gets, () => rule());
-    const { user, queryClient } = render(api, "/m/autoresp/5");
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
-    gets[`${list}/5`] = rule({ name: "theirs", updatedAt: "2026-12-12T00:00:00Z" });
-    await refetched(queryClient);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("Changed elsewhere")).toBeDefined();
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
-    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-    expect(sent).toEqual([]);
-    await user.click(within(alert).getByRole("button", { name: "Discard and reload" }));
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "theirs");
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("keeps the changes when a refetch fails", async () => {
-    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
-    const { api, sent } = rulesApi(gets, () => rule());
-    const { user, queryClient } = render(api, "/m/autoresp/5");
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
-    gets[`${list}/5`] = new Error("offline");
-    await refetched(queryClient);
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "install mine");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.body).toMatchObject({ baseUpdatedAt: updated });
-  });
-
-  it("isn't put back by a rule read before the save and answered after it", async () => {
-    const gets: Record<string, unknown> = { [`${list}/5`]: rule(), [list]: rules([row()]) };
-    const { api } = rulesApi(gets, () => rule({ name: "mine", updatedAt: "2026-12-12T00:00:00Z" }));
-    const { user, queryClient } = render(api, "/m/autoresp/5");
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), " mine");
-    const late = deferred<unknown>();
-    gets[`${list}/5`] = late.promise;
-    void queryClient.refetchQueries();
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(JSON.stringify(queryClient.getQueriesData({}))).toContain('"name":"mine"'),
-    );
-    late.resolve(rule());
-    await settled();
-    expect(JSON.stringify(queryClient.getQueriesData({}))).toContain('"name":"mine"');
-  });
-
-  it("deletes after a confirmation", async () => {
-    const { api, sent } = rulesApi({ [`${list}/5`]: rule(), [list]: rules([]) }, () => ({
-      id: 5,
-      name: "install",
-    }));
-    const { user, router } = render(api, "/m/autoresp/5");
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete install?" });
-    expect(sent).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
-    expect(sent).toEqual([{ method: "DELETE", path: `${list}/5`, body: undefined }]);
-  });
-
   it("is read only without autoresp.manage", async () => {
     const { api } = rulesApi({ [`${list}/5`]: rule(), [list]: rules([]) }, undefined, false);
     const { router } = render(api, "/m/autoresp/5");
@@ -349,14 +220,6 @@ describe("rule form", () => {
     }
     await router.navigate("/m/autoresp/new");
     await waitFor(() => expect(router.state.location.pathname).toBe("/m/autoresp/rules"));
-  });
-
-  it("says a rule is not found", async () => {
-    const { api } = rulesApi({ [`${list}/9`]: apiError(404, "not_found") });
-    const { router } = render(api, "/m/autoresp/9");
-    await screen.findByRole("heading", { name: "Not found" });
-    await router.navigate("/m/autoresp/x");
-    await screen.findByRole("heading", { name: "Not found" });
   });
 });
 

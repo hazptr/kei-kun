@@ -1,13 +1,13 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dayInputDelayMs } from "@/app/list";
 import { searchDelayMs } from "@/app/search";
 import { sections } from "@/app/sections";
-import { fakeApi, me, renderApp } from "@/test/app";
+import { ana, answering, bare, me, pass, renderApp, sectionOf } from "@/test/app";
 
 // What the address of each filtered list means: the request it makes, the chips it shows, and what
 // a change writes back. Addresses are shared and bookmarked, so they keep their meaning.
 
-const ana = "1188000000000000472";
 const bo = "1188000000000000101";
 const general = "1200000000000000010";
 
@@ -159,7 +159,6 @@ const names = ["antispam", "github", "mod", "modlog", "settings", "shadowlog", "
 
 /** The app at `path`, every list empty; what was asked of the list at `api`, by name. */
 function open(path: string, api: string) {
-  const calls: string[] = [];
   const answer = {
     items: [],
     next: "",
@@ -173,36 +172,28 @@ function open(path: string, api: string) {
     from: "2026-12-06T18:00:00Z",
   };
   const channels = [{ id: general, name: "general", type: 0, position: 0, parentId: null }];
-  const view = renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({
-            sections: names.map((name) => ({ name, title: name, cap: "dashboard.use" })),
-            caps: [
-              ...["dashboard.use", "dashboard.audit", "settings.view", "shadowlog.view"],
-              ...["antispam.hits", "github.filing", "mod.cases.view", "modlog.messages"],
-            ],
-          }),
-        ),
-      get: <T,>(asked: string) => {
-        const u = new URL(asked, "http://x");
-        if (u.pathname === api) {
-          calls.push(byName(u.search));
-        }
-        const answers: Record<string, unknown> = {
-          [api]: answer,
-          "/api/members": answer,
-          "/api/m/settings/groups": answer,
-          "/api/m/modlog/channels": { channels },
-        };
-        return u.pathname in answers
-          ? Promise.resolve(answers[u.pathname] as T)
-          : Promise.reject(new Error(`unexpected ${asked}`));
-      },
+  const asked = answering(
+    me({
+      sections: names.map((name) => sectionOf(name)),
+      caps: [
+        ...["dashboard.use", "dashboard.audit", "settings.view", "shadowlog.view"],
+        ...["antispam.hits", "github.filing", "mod.cases.view", "modlog.messages"],
+      ],
     }),
-    { path, sections },
+    (path) =>
+      ({
+        [api]: answer,
+        "/api/members": answer,
+        "/api/m/settings/groups": answer,
+        "/api/m/modlog/channels": { channels },
+      })[bare(path)],
   );
+  const view = renderApp(asked.api, { path, sections });
+  const calls = () =>
+    asked.calls
+      .map((path) => new URL(path, "http://x"))
+      .filter((u) => u.pathname === api)
+      .map((u) => byName(u.search));
   const search = () => view.router.state.location.search.replace(/^\?/, "");
   return { ...view, calls, search };
 }
@@ -216,20 +207,14 @@ beforeEach(() => {
   vi.useFakeTimers({
     shouldAdvanceTime: true,
     now: Date.parse("2026-12-13T18:00:00Z"),
-    toFake: ["Date"],
   });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllEnvs();
 });
 
 describe.each(lists)("the address of $path", (l) => {
   it("asks the API for what is valid in it, and shows it", async () => {
     const { calls, search } = open(`${l.path}?${l.given}`, l.api);
     await screen.findByText("No results.");
-    expect(calls).toEqual([byName(l.asked)]);
+    expect(calls()).toEqual([byName(l.asked)]);
     await waitFor(() => expect(chips()).toEqual(l.chips));
     // Opening it doesn't rewrite it.
     expect(search()).toBe(l.given);
@@ -238,7 +223,7 @@ describe.each(lists)("the address of $path", (l) => {
   it("asks for the whole list without filters", async () => {
     const { calls } = open(l.path, l.api);
     await screen.findByText("No results.");
-    expect(calls).toEqual([l.path === "/m/tags/shadowlog" ? "module=tags" : ""]);
+    expect(calls()).toEqual([l.path === "/m/tags/shadowlog" ? "module=tags" : ""]);
     expect(chips()).toEqual([]);
   });
 
@@ -267,15 +252,23 @@ describe.each(lists.filter((l) => l.days))("the days of $path", (l) => {
     expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe(day);
     expect(to.min).toBe(day);
     fireEvent.change(to, { target: { value: day } });
-    await waitFor(() => expect(search()).toBe(dates));
+    await pass(dayInputDelayMs);
+    expect(search()).toBe(dates);
     expect(router.state.historyAction).toBe("REPLACE");
-    await waitFor(() => expect(calls.at(-1)).toContain(`to=${end}`));
-    const before = calls.length;
+    await waitFor(() => expect(calls().at(-1)).toContain(`to=${end}`));
+    const before = calls().length;
     fireEvent.change(to, { target: { value: "2026-03-01" } });
-    await screen.findByText("From is after To.");
+    await pass(dayInputDelayMs);
+    expect(screen.getByText("From is after To.")).toBeDefined();
     expect(search()).toBe(`from=${day}&to=2026-03-01`);
     expect(to.getAttribute("aria-invalid")).toBe("true");
-    expect(calls).toHaveLength(before);
+    expect(calls()).toHaveLength(before);
+  });
+
+  it("ask nothing when they come in out of order", async () => {
+    const { calls } = open(`${l.path}?from=${day}&to=2026-03-01`, l.api);
+    await screen.findByText("From is after To.");
+    expect(calls()).toEqual([]);
   });
 });
 
@@ -287,7 +280,7 @@ describe("the search in the address", () => {
   ])("of %s holds 100 characters", async (path, api, asked) => {
     const { calls } = open(`${path}?q=${long}`, api);
     await screen.findByText("No results.");
-    expect(calls).toEqual([asked]);
+    expect(calls()).toEqual([asked]);
   });
 
   it.each([
@@ -298,11 +291,11 @@ describe("the search in the address", () => {
     await screen.findByText("No results.");
     const box = screen.getByRole("searchbox", { name });
     await user.type(box, "spam");
-    await new Promise((r) => setTimeout(r, 2 * searchDelayMs));
-    expect(calls).toEqual([""]);
+    await pass(2 * searchDelayMs);
+    expect(calls()).toEqual([""]);
     expect(search()).toBe("");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(calls).toEqual(["", "q=spam"]));
+    await waitFor(() => expect(calls()).toEqual(["", "q=spam"]));
     expect(router.state.historyAction).toBe("PUSH");
     await router.navigate(-1);
     await waitFor(() => expect((box as HTMLInputElement).value).toBe(""));

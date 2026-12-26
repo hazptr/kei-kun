@@ -1,57 +1,34 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DeleteResults, Edited, List } from "@/api/gen/emoji";
+import type { Api } from "@/app/api";
 import {
+  answering,
   apiError,
   deferred,
   dropFocus,
-  fakeApi,
   me,
   refetched,
   renderApp,
+  type Sent,
   settled,
 } from "@/test/app";
 import { emoji, emojiIds, emojiSection, list, managedList, roleIds, roles } from "./fixtures";
 import { deletePath, editPath, emojiPath, rolesPath } from "./model";
 import { section } from "./routes";
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
+/** The API of the page: GET /emoji answers `got` (read each time), GET /emoji/roles the roles, every
+ * change `answer`. */
+function manageApi(got: List | (() => unknown), answer?: (s: Sent) => unknown) {
+  const { api, calls, sent } = answering(
+    me({ sections: [emojiSection] }),
+    { [emojiPath]: got, [rolesPath]: roles() },
+    answer,
+  );
+  return { api, sent, lists: () => calls.filter((c) => c === emojiPath).length };
 }
 
-/** A fake API: GET /emoji answers `got` (read each time), GET /emoji/roles the roles, every send `answer`. */
-function manageApi(
-  got: List | (() => unknown),
-  answer: (s: Sent) => unknown = () => new Error("unexpected"),
-) {
-  const sent: Sent[] = [];
-  let lists = 0;
-  const api = fakeApi({
-    me: () => Promise.resolve(me({ sections: [emojiSection] })),
-    get: <T,>(path: string) => {
-      if (path === emojiPath) {
-        lists++;
-        const v = typeof got === "function" ? got() : got;
-        return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-      }
-      if (path === rolesPath) {
-        return Promise.resolve(roles() as T);
-      }
-      return Promise.reject(new Error(`unexpected ${path}`));
-    },
-    send: <T,>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      const v = answer(s);
-      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
-    },
-  });
-  return { api, sent, lists: () => lists };
-}
-
-function render(api: ReturnType<typeof manageApi>["api"]) {
+function render(api: Api) {
   return renderApp(api, { path: "/m/emoji", sections: [section] });
 }
 

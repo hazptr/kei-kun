@@ -12,6 +12,7 @@ import type {
   Rewards,
   XPChangeRow,
 } from "@/api/gen/levels";
+import { person } from "@/test/app";
 
 // The levels tests' data: a server with rewards in every state and roles the viewer can and
 // can't add.
@@ -121,7 +122,7 @@ export function memberLevels(over: Partial<MemberLevels> = {}): MemberLevels {
       xpChange(),
       xpChange({ id: 3, actor: null, via: "import", oldXp: 0, newXp: 1000, reason: "" }),
     ],
-    people: { [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false } },
+    people: { [rowan]: person(rowan, "Rowan") },
     ...over,
   };
 }

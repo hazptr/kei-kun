@@ -1,5 +1,5 @@
 import { act, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me, ModuleStatus, Status } from "@/api/gen/dashboard";
 import {
   apiError,
@@ -8,6 +8,7 @@ import {
   host,
   me,
   moduleRow,
+  pass,
   problem,
   refetched,
   renderApp,
@@ -105,11 +106,6 @@ const toggle = (module: string) =>
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse(now) });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
 const down = moduleRow({
@@ -268,7 +264,7 @@ describe("the verdict", () => {
     expect(within(row as HTMLElement).getByText(missingText)).toBeDefined();
     expect(within(row as HTMLElement).queryByRole("link")).toBeNull();
     modules = [moduleRow({ module: "permissions", label: "Permissions" })];
-    await act(() => vi.advanceTimersByTimeAsync(pollMs));
+    await pass(pollMs);
     expect((await verdict()).textContent).toBe("All OK");
   });
 
@@ -351,7 +347,7 @@ describe("a status that stops coming", () => {
     const { queryClient, answer, user } = changing([tags]);
     await screen.findByText("All OK");
     answer.now = () => Promise.reject(apiError(500, "internal", "Internal error"));
-    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    await pass(5 * 60_000);
     await refetched(queryClient, statusKey);
     expect((await verdict()).textContent).toBe("Internal error");
     expect(screen.queryByText("All OK")).toBeNull();
@@ -392,7 +388,7 @@ describe("a status that stops coming", () => {
     await screen.findByText("All OK");
     answer.now = () => new Promise(() => undefined);
     act(() => void queryClient.refetchQueries({ queryKey: statusKey }));
-    await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+    await pass(60 * 60_000);
     expect(queryClient.getQueryState(statusKey)?.fetchStatus).toBe("fetching");
     expect((await verdict()).textContent).toBe("Not updating");
   });

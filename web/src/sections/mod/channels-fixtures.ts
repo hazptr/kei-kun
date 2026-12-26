@@ -8,14 +8,13 @@ import type {
   Purge,
   PurgePreview,
 } from "@/api/gen/mod";
+import { ana, person, rowan } from "@/test/app";
 
 // The Channels page's test data: a category with two channels, one with threads, and a channel
 // outside it.
 
 export const general = "1200000000000000001";
 export const media = "1200000000000000002";
-export const rowan = "1100000000000000001";
-export const ana = "1188000000000000472";
 
 function channel(id: string, name: string, over: Partial<Channel> = {}): Channel {
   return {
@@ -83,8 +82,8 @@ export function history(...items: ChannelAction[]): ChannelActions {
     items,
     next: "",
     people: {
-      [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
-      [ana]: { id: ana, name: "ana", avatar: "", left: false },
+      [rowan]: person(rowan, "Rowan"),
+      [ana]: person(ana, "ana"),
     },
   };
 }

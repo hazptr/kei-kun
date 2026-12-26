@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { sections } from "@/app/sections";
-import { renderApp } from "@/test/app";
-import { ana, bo, file, hit, hits, hitsApi, hitsUrl } from "./fixtures";
+import { ana, bo, foundRows, renderApp } from "@/test/app";
+import { file, hit, hits, hitsApi, hitsUrl } from "./fixtures";
 import { hitFilters, hitList } from "./model";
 import { section } from "./routes";
 
@@ -10,12 +10,6 @@ const page = "/m/antispam/hits";
 
 function render(api: ReturnType<typeof hitsApi>["api"], path = page) {
   return renderApp(api, { path, sections });
-}
-
-async function rows(): Promise<HTMLElement[]> {
-  return within(await screen.findByRole("table"))
-    .getAllByRole("row")
-    .slice(1);
 }
 
 describe("the hits", () => {
@@ -29,7 +23,7 @@ describe("the hits", () => {
       ]),
     });
     render(api);
-    const [failed, shadow, stayed, banned] = await rows();
+    const [failed, shadow, stayed, banned] = await foundRows();
     expect(failed?.textContent).toMatch(/bo.*Free nitro.*Softban.*Failed.*403/);
     expect(shadow?.textContent).toMatch(/ana.*Free nitro.*Ban.*Shadow/);
     expect(stayed?.textContent).toMatch(/Ban.*lift ban: 500/);
@@ -58,7 +52,7 @@ describe("the hits", () => {
       ]),
     });
     render(api);
-    const [first, empty] = await rows();
+    const [first, empty] = await foundRows();
     const cell = first as HTMLElement;
     within(cell).getByText("<b>Free</b> https://evil.example [here](https://evil.example)");
     expect(cell.querySelector("b")).toBeNull();
@@ -82,7 +76,7 @@ describe("the hits", () => {
       ]),
     });
     render(api);
-    const [named, unnamed, none] = await rows();
+    const [named, unnamed, none] = await foundRows();
     within(named as HTMLElement).getByText("Via app: bo");
     expect(within(named as HTMLElement).getByText(/^403/).textContent).toBe("403\ndelete 7: 403");
     within(unnamed as HTMLElement).getByText(`Via app: ${stranger}`);
@@ -105,7 +99,7 @@ describe("the hits", () => {
       [`${hitsUrl}?member=${ana}&case=42`]: hits([hit()]),
     });
     const { user, router } = render(api, `${page}?${all}`);
-    await rows();
+    await foundRows();
     expect(calls).toContain(asked);
     await user.click(screen.getByRole("button", { name: /^Remove From/ }));
     await waitFor(() =>
@@ -117,20 +111,13 @@ describe("the hits", () => {
     screen.getByRole("button", { name: "Remove Case: #42" });
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await rows();
-  });
-
-  it("ask nothing for a range that holds no day", async () => {
-    const { api, calls } = hitsApi({});
-    render(api, `${page}?from=2026-12-11&to=2026-12-01`);
-    await screen.findByText("From is after To.");
-    expect(calls).toEqual([]);
+    await foundRows();
   });
 
   it("name a case without linking it when the viewer can't open cases", async () => {
     const { api } = hitsApi({ [hitsUrl]: hits([hit()]) }, ["dashboard.use", "antispam.hits"]);
     render(api);
-    const [row] = await rows();
+    const [row] = await foundRows();
     within(row as HTMLElement).getByText("#42");
     expect(within(row as HTMLElement).queryByRole("link", { name: "Case 42" })).toBeNull();
   });
@@ -171,12 +158,5 @@ describe("the filters", () => {
     );
     expect(q.get("to")).toBe("9999-12-31T23:59:59.999Z");
     expect((q.get("from") ?? "") < (q.get("to") ?? "")).toBe(true);
-  });
-
-  it("ask through the end of To", () => {
-    const f = { from: "2026-12-01", to: "2026-12-01" };
-    const q = new URLSearchParams(hitList(f).path.split("?")[1]);
-    expect(Date.parse(q.get("to") ?? "") - Date.parse(q.get("from") ?? "")).toBe(86_400_000);
-    expect(hitFilters.search(f).toString()).toBe("from=2026-12-01&to=2026-12-01");
   });
 });

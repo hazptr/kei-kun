@@ -15,8 +15,7 @@ import type {
 import type { Fix } from "@/api/gen/github";
 import type { Group } from "@/api/gen/settingsapi";
 import { accessDoc } from "@/app/access-fixtures";
-import type { Api } from "@/app/api";
-import { fakeApi, me } from "@/test/app";
+import { ana, answering, person, rowan, type Sent, sectionOf, staff } from "@/test/app";
 import { channels, field, group, item } from "@/test/settings";
 import { capFiling } from "./filings-model";
 import { capConnect, capForms, type FormRecord } from "./model";
@@ -25,7 +24,6 @@ import { capConnect, capForms, type FormRecord } from "./model";
 
 export const base = "/api/m/github";
 export const settingsGroups = "/api/m/settings/groups";
-export const rowan = "1100000000000000001";
 export const token = "github_pat_example";
 export const connectedAt = "2026-12-20T10:00:00Z";
 export const checkedAt = "2026-12-22T11:20:00Z";
@@ -68,7 +66,7 @@ export function account(over: Partial<Account> = {}): Account {
     connectedBy: rowan,
     checkedAt,
     targets: [target()],
-    people: { [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false } },
+    people: { [rowan]: person(rowan, "Rowan") },
     ...over,
   };
 }
@@ -174,20 +172,13 @@ export function filingGroup(
   });
 }
 
-export interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly body: unknown;
-}
-
-export const ana = "1188000000000000472";
 export const submittedAt = "2026-12-22T09:00:00Z";
 export const finishedAt = "2026-12-22T09:01:00Z";
 export const until = "2026-12-29T09:30:00Z";
 export const blockedAt = "2026-12-22T09:30:00Z";
 const people = {
-  [ana]: { id: ana, name: "ana", avatar: "", left: false },
-  [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+  [ana]: person(ana, "ana"),
+  [rowan]: person(rowan, "Rowan"),
 };
 
 /** A filed one in the list. */
@@ -265,53 +256,31 @@ function access(): Access {
       };
 }
 
-/** A fake API: GETs answered from `gets` by path (nothing connected, no forms, the filing group
- * unless it says otherwise), any other call by `answer`; both recorded. */
+/** The API of a viewer who holds `caps`: nothing connected, no forms and the filing group, unless
+ * `gets` says otherwise. */
 export function githubApi(
   gets: Record<string, unknown> = {},
-  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
+  answer?: (s: Sent) => unknown,
   caps: readonly string[] = allCaps,
-): { api: Api; calls: string[]; sent: Sent[] } {
-  const calls: string[] = [];
-  const sent: Sent[] = [];
-  const settle = <T>(v: unknown, what: string) => {
-    if (v instanceof Error) {
-      return Promise.reject(v);
-    }
-    return v === undefined
-      ? Promise.reject(new Error(`unexpected ${what}`))
-      : Promise.resolve(v as T);
-  };
-  const viewer = me({
-    sections: [
-      { name: "github", title: "GitHub", cap: "dashboard.use" },
-      { name: "settings", title: "Settings", cap: "settings.view" },
-    ],
-  });
-  const answers: Record<string, unknown> = {
-    [`${base}/account`]: none,
-    [`${base}/forms`]: { items: [], readAt: null, failed: [] },
-    [settingsGroups]: { groups: [filingGroup()] },
-    "/api/m/settings/guild/channels": { channels },
-    [PathAccess]: access(),
-    [filingsUrl]: filings(),
-    [blocksUrl]: blocks(),
-    [blockOfUrl]: blocks(),
-    ...gets,
-  };
-  const api = fakeApi({
-    me: () => Promise.resolve({ ...viewer, caps: [...viewer.caps, ...caps] }),
-    get: <T>(path: string) => {
-      calls.push(path);
-      return settle<T>(answers[path], path);
+) {
+  return answering(
+    staff(
+      [sectionOf("github", "GitHub"), sectionOf("settings", "Settings", "settings.view")],
+      caps,
+    ),
+    {
+      [`${base}/account`]: none,
+      [`${base}/forms`]: { items: [], readAt: null, failed: [] },
+      [settingsGroups]: { groups: [filingGroup()] },
+      "/api/m/settings/guild/channels": { channels },
+      [PathAccess]: access(),
+      [filingsUrl]: filings(),
+      [blocksUrl]: blocks(),
+      [blockOfUrl]: blocks(),
+      ...gets,
     },
-    send: <T>(method: string, path: string, body?: unknown) => {
-      const s = { method, path, body };
-      sent.push(s);
-      return settle<T>(answer(s), `${method} ${path}`);
-    },
-  });
-  return { api, calls, sent };
+    answer,
+  );
 }
 
 export const closedAt = "2026-12-22T10:00:00Z";

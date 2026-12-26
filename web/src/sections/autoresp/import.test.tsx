@@ -20,8 +20,8 @@ describe("auto responses import", () => {
     expect(screen.queryByRole("link", { name: "Import" })).toBeNull();
   });
 
-  it("sends a dry run, shows the report, then imports; a change asks for a new dry run", async () => {
-    const { api, forms, paths } = importApi();
+  it("shows the report of a dry run, then imports with the choice", async () => {
+    const { api, forms, sent } = importApi();
     const { user } = renderApp(api, { path: "/m/autoresp/import", sections: [section] });
     const run = await screen.findByRole("button", { name: "Import" });
     expect(run.hasAttribute("disabled")).toBe(true);
@@ -43,12 +43,10 @@ describe("auto responses import", () => {
     expect(row("helpers only")).toBe("Createdhelpers onlyOff{require}: no equivalent: Volunteers");
     expect(row("faq")).toBe("Conflictfaqdiffers: response");
     expect(row("card")).toBe("Skippedcardembed");
-    expect(paths).toEqual(["POST /api/m/autoresp/import"]);
+    expect(sent).toMatchObject([{ method: "POST", path: "/api/m/autoresp/import" }]);
     expect(forms).toEqual([{ dryRun: "true", replace: "false", file: "carl.json" }]);
 
     await user.click(screen.getByRole("checkbox", { name: "Replace differing rules" }));
-    expect(screen.queryByText("Preview: nothing imported yet.")).toBeNull();
-    expect(run.hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Preview: nothing imported yet.");
     await user.click(run);

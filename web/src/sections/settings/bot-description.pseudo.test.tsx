@@ -1,16 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Patch } from "@/api/gen/settingsapi";
-import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import { answering, apiError, renderApp, sectionOf, staff } from "@/test/app";
 import { pseudo } from "@/test/pseudo";
 import { profileGroup } from "@/test/settings";
 import { descriptionPath } from "./bot-description";
 import { groupsPath } from "./model";
 import { section } from "./routes";
-
-vi.mock("@/app/strings", async (importOriginal) =>
-  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
-);
 
 /** The shared group's page; `answer` gives Discord's description. */
 async function open(
@@ -20,29 +16,19 @@ async function open(
   const g = profileGroup(over);
   const sent: Patch[] = [];
   const asked = vi.fn(answer);
-  const view = renderApp(
-    fakeApi({
-      me: () =>
-        Promise.resolve(
-          me({ sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] }),
-        ),
-      get: async <T,>(path: string) => {
-        if (path === descriptionPath) {
-          return { description: await asked() } as T;
-        }
-        if (path === "/api/emoji") {
-          return { emoji: [{ id: "71", name: "partycat", animated: false }] } as T;
-        }
-        expect(path).toBe(groupsPath);
-        return { groups: [g] } as T;
-      },
-      send: <T,>(_method: string, _path: string, body?: unknown) => {
-        sent.push(body as Patch);
-        return Promise.resolve({ ...g, version: g.version + 1 } as T);
-      },
-    }),
-    { path: "/m/settings/shared", sections: [section] },
+  const { api } = answering(
+    staff([sectionOf("settings", "Settings")]),
+    {
+      [groupsPath]: { groups: [g] },
+      [descriptionPath]: async () => ({ description: await asked() }),
+      "/api/emoji": { emoji: [{ id: "71", name: "partycat", animated: false }] },
+    },
+    ({ body }) => {
+      sent.push(body as Patch);
+      return { ...g, version: g.version + 1 };
+    },
   );
+  const view = renderApp(api, { path: "/m/settings/shared", sections: [section] });
   await screen.findByRole("form", { name: "General" });
   return { ...view, asked, sent };
 }
