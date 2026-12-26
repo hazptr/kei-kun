@@ -189,6 +189,14 @@ func msgCmdSuggest() core.Msg {
 	}
 }
 
+// msgCmdTop: "Show the server's most used emoji"
+func msgCmdTop() core.Msg {
+	return core.Msg{
+		ID:      "emoji.cmd_top",
+		Pattern: "Show the server's most used emoji",
+	}
+}
+
 // msgDeleteConfirm: "Delete {emoji} {name}? This can't be undone."
 func msgDeleteConfirm(emoji, name string) core.Msg {
 	return core.Msg{
@@ -966,6 +974,49 @@ func msgTooMany(max int) core.Msg {
 		ID:      "emoji.too_many",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Over {max, number} emoji.",
+	}
+}
+
+// msgTopNone: "No emoji used yet."
+func msgTopNone() core.Msg {
+	return core.Msg{
+		ID:      "emoji.top_none",
+		Pattern: "No emoji used yet.",
+	}
+}
+
+// msgTopNote: "-# In {days} days, once per member a day"
+func msgTopNote(days int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.top_note",
+		Args:    []core.Arg{{Name: "days", Value: days}},
+		Pattern: "-# In {days} days, once per member a day",
+	}
+}
+
+// msgTopRow: "{place}. {emoji} {uses, number}"
+func msgTopRow(place int, emoji string, uses int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.top_row",
+		Args:    []core.Arg{{Name: "place", Value: place}, {Name: "emoji", Value: emoji}, {Name: "uses", Value: uses}},
+		Pattern: "{place}. {emoji} {uses, number}",
+	}
+}
+
+// msgTopSince: "-# Counted since {date}"
+func msgTopSince(date string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.top_since",
+		Args:    []core.Arg{{Name: "date", Value: date}},
+		Pattern: "-# Counted since {date}",
+	}
+}
+
+// msgTopTitle: "**Most used**"
+func msgTopTitle() core.Msg {
+	return core.Msg{
+		ID:      "emoji.top_title",
+		Pattern: "**Most used**",
 	}
 }
 

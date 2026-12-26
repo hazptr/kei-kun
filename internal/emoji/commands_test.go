@@ -222,9 +222,10 @@ func TestCommandsShape(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cmds := e.m.Commands()
-	if len(cmds) != 3 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 ||
+	if len(cmds) != 4 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 ||
 		cmds[1].Create.Name != cmdManage || cmds[1].Timeout != timeout || len(cmds[1].Caps) != 2 ||
-		cmds[2].Create.Name != cmdSuggest || cmds[2].Timeout != suggestTimeout || cmds[2].Caps["/suggest-emoji"] != core.Public {
+		cmds[2].Create.Name != cmdSuggest || cmds[2].Timeout != suggestTimeout || cmds[2].Caps["/suggest-emoji"] != core.Public ||
+		cmds[3].Create.Name != cmdTop || cmds[3].Caps["/emojis"] != core.Public {
 		t.Fatalf("commands %+v", cmds)
 	}
 	for path, c := range cmds[0].Caps {

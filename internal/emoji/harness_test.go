@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people/peopletest"
+	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
@@ -314,7 +315,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Settings: e.set,
 		Locales:  i18ntest.Fixed{Printer: p}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: &peopletest.Names{},
-		Log: slog.New(slog.DiscardHandler),
+		PostHere: postheretest.New(t, discordtest.Client(r), nil, now),
+		Log:      slog.New(slog.DiscardHandler),
 	})
 	if o.pool == nil {
 		e.m.useStore = &fakeUses{sums: map[useKey]int32{}}
@@ -327,7 +329,7 @@ type fakeUses struct {
 	mu   sync.Mutex
 	sums map[useKey]int32
 	adds int
-	err  error // of the next adds
+	err  error // of the next calls
 }
 
 func (f *fakeUses) add(_ context.Context, sums map[useKey]int32) error {
@@ -348,11 +350,16 @@ func (f *fakeUses) since(_ context.Context, now time.Time) (useSums, error) {
 	defer f.mu.Unlock()
 	out := useSums{byEmoji: map[snowflake.ID]int64{}, since: dayOf(now)}
 	for k, n := range f.sums {
-		if k.emoji != 0 && k.day >= firstUseDay(now) {
-			out.byEmoji[k.emoji] += int64(n)
+		if k.day < firstUseDay(now) {
+			continue
 		}
+		if k.emoji == 0 {
+			out.since = min(out.since, k.day)
+			continue
+		}
+		out.byEmoji[k.emoji] += int64(n)
 	}
-	return out, nil
+	return out, f.err
 }
 
 func (*fakeUses) deleteOld(context.Context, time.Time) (int64, error) { return 0, nil }

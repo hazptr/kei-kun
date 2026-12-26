@@ -213,7 +213,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 // feature's button starts the cooldown of the others' in that channel, and posts in another.
 func TestPostHereWired(t *testing.T) {
 	t.Parallel()
-	modes := map[string]core.Mode{"levels": core.ModeOn, "github": core.ModeOn, "extlookup": core.ModeOn, "tags": core.ModeOn}
+	modes := map[string]core.Mode{"levels": core.ModeOn, "github": core.ModeOn, "extlookup": core.ModeOn, "tags": core.ModeOn, "emoji": core.ModeOn}
 	s := startModesHost(t, modes, defaultSettings(), nil)
 	t.Cleanup(func() {
 		if err := s.h.Shutdown(context.WithoutCancel(t.Context())); err != nil {
@@ -245,13 +245,13 @@ func TestPostHereWired(t *testing.T) {
 	if text, err := postheretest.Refusal(press("levels", shadowMember, shadowChat)); err == nil {
 		t.Fatalf("first press refused: %q", text)
 	}
-	for i, module := range []string{"levels", "github", "extlookup", "tags"} {
+	for i, module := range []string{"levels", "github", "extlookup", "tags", "emoji"} {
 		text, err := postheretest.Refusal(press(module, shadowMember+snowflake.ID(1+i), shadowChat))
 		if err != nil || !strings.HasPrefix(text, "Too soon.") {
 			t.Errorf("%s in the same channel: %q, %v, want the cooldown", module, text, err)
 		}
 	}
-	for i, module := range []string{"github", "extlookup", "tags"} {
+	for i, module := range []string{"github", "extlookup", "tags", "emoji"} {
 		n := snowflake.ID(1 + i)
 		if text, err := postheretest.Refusal(press(module, shadowMember+n, shadowChat+n)); err == nil {
 			t.Errorf("%s elsewhere refused: %q", module, text)

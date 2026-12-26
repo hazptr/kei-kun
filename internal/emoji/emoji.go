@@ -7,7 +7,8 @@
 // list and the create under the module's lock through a client that never waits on or retries
 // a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
 // /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go), alone or by a vote, a
-// Discord poll (vote.go). The uses of the server's emoji are counted from members' messages and reactions (uses.go).
+// Discord poll (vote.go). The uses of the server's emoji are counted from members' messages and reactions (uses.go);
+// /emojis lists the most used ones (top.go).
 package emoji
 
 import (
@@ -29,14 +30,16 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/posthere"
 )
 
 // Name is the module's name.
 const Name = "emoji"
 
 // Permissions is what the module's own calls need: creating emoji (Create Expressions), and
-// renaming, restricting and deleting them (Manage Expressions), its own creations included; and a vote's.
-const Permissions = discord.PermissionCreateGuildExpressions | discord.PermissionManageGuildExpressions | votePermissions
+// renaming, restricting and deleting them (Manage Expressions), its own creations included; a vote's; and
+// Post here's.
+const Permissions = posthere.Permissions | discord.PermissionCreateGuildExpressions | discord.PermissionManageGuildExpressions | votePermissions
 
 // timeout bounds every interaction of the module: the commands, the message command and the
 // modals (§6): 4 adds at their worst, far more at their usual few seconds.
@@ -109,6 +112,8 @@ type Deps struct {
 	Locales  locales
 	Pool     *pgxpool.Pool // the suggestions and the uses
 	People   resolver
+	// PostHere puts /emojis' private answer in the channel.
+	PostHere *posthere.Service
 	// HTTP is the fetcher's client: NewHTTPClient in production.
 	HTTP    httpDoer
 	Version string
@@ -158,7 +163,8 @@ type Module struct {
 
 	uses     *uses
 	useStore useStorer
-	emojiRef *regexp.Regexp // emojiRef(), which every message with an emoji is read with
+	postHere *posthere.Poster // of /emojis
+	emojiRef *regexp.Regexp   // emojiRef(), which every message with an emoji is read with
 
 	mu     sync.Mutex
 	paused time.Time // the emoji writes' backoff end
@@ -191,6 +197,7 @@ func New(d Deps) *Module {
 		suggesting: semaphore.NewWeighted(1), tries: tries{last: map[snowflake.ID]time.Time{}},
 		voting: semaphore.NewWeighted(1), tidied: core.NewWake(),
 		uses: newUses(d.Now, maxUsers), useStore: useStore{pool: d.Pool, guild: d.GuildID}, emojiRef: emojiRef(),
+		postHere: d.PostHere.Poster(Name, "/post", posthere.Options{}),
 	}
 }
 

@@ -796,6 +796,52 @@
   "@health.writes_paused": {
     "description": "Health figure: Discord asked the bot to wait before the next emoji change."
   },
+  "cmd_top": "Show the server's most used emoji",
+  "@cmd_top": {
+    "description": "Discord command description of /emojis.",
+    "x-discord": "description"
+  },
+  "top_title": "**Most used**",
+  "@top_title": {
+    "description": "/emojis answer, first line: the server's emoji members used most, listed below. Bold in Discord: keep the asterisks."
+  },
+  "top_row": "{place}. {emoji} {uses, number}",
+  "@top_row": {
+    "description": "/emojis answer, one line of the list. emoji is the emoji itself, uses how often it was used. Keep '{place}. ' at the start: Discord makes a numbered list of it.",
+    "placeholders": {
+      "place": {
+        "type": "int"
+      },
+      "emoji": {
+        "type": "String"
+      },
+      "uses": {
+        "type": "int"
+      }
+    }
+  },
+  "top_note": "-# In {days} days, once per member a day",
+  "@top_note": {
+    "description": "/emojis answer, below the list: the uses of the last days, where a member's uses of an emoji on one day count once. '-# ' at the start makes the line small in Discord: keep it.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "top_since": "-# Counted since {date}",
+  "@top_since": {
+    "description": "/emojis answer, last line while uses have been counted for less than the days of the line above. date is Discord's date markup. '-# ' at the start makes the line small in Discord: keep it.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "top_none": "No emoji used yet.",
+  "@top_none": {
+    "description": "/emojis answer: no use of the server's emoji was counted in the last days."
+  },
   "health.uses_full": "Too many emoji uses today to count them all",
   "@health.uses_full": {
     "description": "Health problem: the bot counts how often members use each emoji, but at most so many uses a day."

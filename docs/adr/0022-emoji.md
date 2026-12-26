@@ -226,6 +226,9 @@ Staff want to know which emoji nobody would miss, without reading along with mem
   day with a restart: too little to change an order.
 - **A day that was counted is marked** by a row of emoji 0, so the page can say since when it counts, also on a quiet server.
 - **30 days**, a constant: long enough for an emoji of a monthly event, and for the same span an emoji is *New*.
+- **`/emojis` shows members the most used ones**, privately with *Post here* ([ADR 0033](0033-post-here.md)), without a setting. It leaves
+  out emoji restricted to roles, which would advertise what most can't use, and has no list of unused ones: that is for staff, on
+  the page.
 
 ## Consequences
 

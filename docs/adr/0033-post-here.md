@@ -35,7 +35,7 @@ else can open; the bot's own message needs its permissions and stands alone.
    `levels.rank_answers`, `levels.leaderboard_answers`, `github.search_answers`, `extlookup.answers` (a new group).
    Default Private.
    The other answers with the button are always private: the card from a leaderboard's *Member* menu, `/tags info`,
-   `/tags list`, and `/tag` when it couldn't post. Never on a refusal, an empty answer, an error, a moderation or a staff
+   `/tags list`, `/emojis`, and `/tag` when it couldn't post. Never on a refusal, an empty answer, an error, a moderation or a staff
    answer, or a tag with allowed roles.
 2. **Public falls back to private**, with the button and no error, while the member or the bot can't write in the channel
    or the cooldown runs.

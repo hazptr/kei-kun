@@ -326,6 +326,14 @@ that staff see which ones nobody would miss: sort by *Least used*, then **Select
 - A renamed emoji keeps its uses. A deleted one's go with their days.
 - In the first 30 days the page says since when it counts. Days the module was Off have no uses, which the page doesn't say.
 
+### Most used
+
+**`/emojis`**, for everyone, lists the 15 most used emoji with their uses, and in the first 30 days since when they are counted.
+Only the member sees the answer, with [*Post here*](commands.md#post-here).
+
+- An emoji restricted to roles isn't listed, nor one Discord has disabled since the server lost boosts: not everyone, or nobody, can use it.
+- Without any use: `No emoji used yet.`
+
 ## Dashboard
 
 Section "Emoji" (`emoji`), viewed under `dashboard.use`:
@@ -402,12 +410,12 @@ Expressions, `/emoji-manage` only to those holding Manage Expressions. Discord l
 Create Expressions edit the emoji they created; through the bot every emoji is the bot's creation,
 so that isn't offered here. See [access.md](access.md).
 
-`/suggest-emoji` is for everyone; seeing and declining the suggestions, the votes and adding from one are `emoji.add`.
+`/suggest-emoji` and `/emojis` are for everyone; seeing and declining the suggestions, the votes and adding from one are `emoji.add`.
 
 The bot needs **Create Expressions** and **Manage Expressions** (both in the invite); every rename,
 roles change and delete needs Manage Expressions, the bot's own emoji included. In the vote channel it needs
 **View Channel**, **Send Messages**, **Read Message History** and **Create Polls** (in the invite too; a server that has the bot
-already grants Create Polls to its role).
+already grants Create Polls to its role). [*Post here*](commands.md#post-here) needs what it needs everywhere.
 
 ## Settings and modes
 

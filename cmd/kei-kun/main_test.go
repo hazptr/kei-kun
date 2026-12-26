@@ -167,7 +167,7 @@ func TestBuildHost(t *testing.T) {
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "suggest-emoji", "Add emoji", "report", "Report to staff", "quotes", "Quote", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "xp", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "lock", "unlock", "lockdown", "Purge to here", "emoji", "emoji-manage", "suggest-emoji", "emojis", "Add emoji", "report", "Report to staff", "quotes", "Quote", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())

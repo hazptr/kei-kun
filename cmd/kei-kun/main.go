@@ -731,7 +731,8 @@ func emojiModule(fb *featureBuild, d featureDeps) built {
 		return emoji.New(emoji.Deps{
 			GuildID: d.guild, AppID: d.client.ApplicationID, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
 			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, Pool: d.pool, People: d.ppl, HTTP: emoji.NewHTTPClient(),
-			Version: version, Now: time.Now, Log: d.log,
+			PostHere: d.postHere,
+			Version:  version, Now: time.Now, Log: d.log,
 		})
 	})
 }

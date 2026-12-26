@@ -8,7 +8,7 @@ Expressions): the bot sets their
 `default_member_permissions` to the permission their capability requires ([ADR 0018](adr/0018-access-control.md)
 §6). Server admins can widen or narrow that under Server Settings → Integrations; widening grants
 nothing, the bot still checks the capability. Everyone sees the other commands. Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
-`/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank`, `/leaderboard`, `/report`, *Report to staff*, `/quotes` and *Quote* answer everyone. A member
+`/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank`, `/leaderboard`, `/emojis`, `/report`, *Report to staff*, `/quotes` and *Quote* answer everyone. A member
 without the capability gets `Not allowed.`, or `Missing: <permission>.` when they hold it but lack
 its required Discord permission (`Missing: Ban Members.`). Answers are ephemeral: only the member
 who ran the command sees them, except `/tag` and an answer
@@ -51,6 +51,7 @@ set to be public or posted with [*Post here*](#post-here).
 | `/emoji-manage rename <emoji> <name>` | Renames one of the server's emoji (autocomplete). | `emoji.manage` | [emoji.md](emoji.md#managing) |
 | `/emoji-manage delete <emoji>` | Deletes one of the server's emoji after a Delete button. | `emoji.manage` | [emoji.md](emoji.md#managing) |
 | `/suggest-emoji [emoji] [file] [name]` | Suggests an emoji to staff: a custom emoji, an emoji link or an image file. | public | [emoji.md](emoji.md#suggestions) |
+| `/emojis` | Lists the server's 15 most used emoji. | public | [emoji.md](emoji.md#most-used) |
 | `/report <member> <reason>` | Reports a member to staff. | public | [reports.md](reports.md#reporting) |
 | *Report to staff* (message) | Reports a message to staff, with a copy of it. | public | [reports.md](reports.md#reporting) |
 | *Quote* (message) | Posts a message as a picture, in its channel. | public | [quotes.md](quotes.md#quoting) |
@@ -70,6 +71,7 @@ leaderboard keeps its page buttons and menu.
 | `/ext` | `extlookup` `answers` | on an extension or a list |
 | `/tags info` | always private | not for a tag with allowed roles |
 | `/tags list` | always private | posts the tags everyone may use, whoever presses |
+| `/emojis` | always private | on a list |
 | `/tag` | posted when it can be | when it couldn't be posted; not for a tag with allowed roles |
 
 - **The setting**, *Answers*: `private` (default) or `public`, used from the next command on. A public answer is posted at
