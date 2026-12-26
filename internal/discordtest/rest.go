@@ -418,6 +418,9 @@ func readFiles(files []*discord.File) ([]File, error) {
 // enforced nonce is answered with the first one's message, as Discord does.
 func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
+	if err := checkIDs(mc); err != nil {
+		return nil, err
+	}
 	c := Call{Method: MethodCreateMessage, ChannelID: channelID, Message: &mc}
 	var err error
 	if c.Files, err = readFiles(mc.Files); err != nil {
@@ -492,6 +495,9 @@ var ErrInvalidForm = &rest.Error{
 // with content into a component layout without emptying the content is refused, as Discord does.
 func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
+	if err := checkIDs(mu); err != nil {
+		return nil, err
+	}
 	c := Call{Method: MethodUpdateMessage, ChannelID: channelID, MessageID: messageID}
 	var err error
 	if c.Files, err = readFiles(mu.Files); err != nil {
@@ -932,6 +938,9 @@ func (r *Rest) DeleteInteractionResponse(_ snowflake.ID, token string, opts ...r
 func (r *Rest) UpdateInteractionResponse(_ snowflake.ID, token string, mu discord.MessageUpdate,
 	opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
+	if err := checkIDs(mu); err != nil {
+		return nil, err
+	}
 	if err := r.record(Call{Method: MethodUpdateInteractionResponse}, opts); err != nil {
 		return nil, err
 	}
@@ -950,6 +959,9 @@ func (r *Rest) UpdateInteractionResponse(_ snowflake.ID, token string, mu discor
 func (r *Rest) CreateFollowupMessage(_ snowflake.ID, _ string, mc discord.MessageCreate,
 	opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
+	if err := checkIDs(mc); err != nil {
+		return nil, err
+	}
 	if err := r.record(Call{Method: MethodCreateFollowupMessage, Message: &mc}, opts); err != nil {
 		return nil, err
 	}

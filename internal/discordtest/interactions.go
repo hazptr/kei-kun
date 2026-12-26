@@ -34,7 +34,7 @@ func (r *Responses) Fail(err error) {
 	r.fail = err
 }
 
-// All returns the recorded responses in order, failed ones included.
+// All returns the recorded responses in order, failed ones included, without those Discord refuses.
 func (r *Responses) All() []Response {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -46,6 +46,12 @@ func (r *Responses) All() []Response {
 func (r *Responses) respond(t discord.InteractionResponseType, data discord.InteractionResponseData,
 	opts ...rest.RequestOpt,
 ) error {
+	switch data.(type) {
+	case discord.MessageCreate, discord.MessageUpdate, discord.ModalCreate:
+		if err := checkIDs(data); err != nil {
+			return err
+		}
+	}
 	var hasDeadline, ctxDone bool
 	if _, ctx := inspect(opts); ctx != nil {
 		_, hasDeadline = ctx.Deadline()

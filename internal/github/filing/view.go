@@ -148,11 +148,12 @@ func cardView(pr *i18n.Printer, sh *sheet, d *draft, note core.Msg) view {
 		}
 		lines = append(lines, pr.Text(state))
 		if next < 0 && !st.done() {
-			next = i
+			next = i // Continue opens it; Discord refuses two buttons with one ID
+			continue
 		}
 		buttons = append(buttons, discord.NewSecondaryButton(pr.Text(msgButtonPage(n)), idPrefix+pathOpen+d.id+"/"+strconv.Itoa(i)))
 	}
-	first := discord.NewPrimaryButton(pr.Text(msgButtonContinue()), idPrefix+pathOpen+d.id+"/"+strconv.Itoa(max(next, 0)))
+	first := discord.NewPrimaryButton(pr.Text(msgButtonContinue()), idPrefix+pathOpen+d.id+"/"+strconv.Itoa(next))
 	if next < 0 {
 		first = discord.NewPrimaryButton(pr.Text(msgButtonPreview()), idPrefix+pathNext+d.id)
 	}
