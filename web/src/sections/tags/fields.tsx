@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { type ComponentProps, useId } from "react";
+import type { ComponentProps } from "react";
 import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import type { People } from "@/app/people";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { t } from "@/app/strings";
-import { Markdown, type MentionNames, useMentionNames } from "@/components/discord-markdown";
+import type { MentionNames } from "@/components/discord-markdown";
 import { mentionedIds } from "@/components/discord-markdown-model";
 import { EmbedEditor, EmbedPreview } from "@/components/embed";
 import { embedTexts, newEmbed, trimEmbed } from "@/components/embed-model";
@@ -16,6 +16,7 @@ import { tagFills, useCaller } from "@/components/fill-ins";
 import { Check, Counter, describe, Labelled } from "@/components/form";
 import { ListField, type ListFieldProps } from "@/components/list-field";
 import { listStatus, RoleDot, roleName, rolesKind } from "@/components/picker";
+import { PostPreview } from "@/components/post-preview";
 import { useChannelNames } from "@/components/post-text/mentions";
 import { type Offers, PostText } from "@/components/post-text/post-text";
 import { describedBy, ProblemText } from "@/components/problem-text";
@@ -225,7 +226,7 @@ export function TagEmbed({
   return <EmbedPreview embed={shown} names={useTagNames(embedTexts(shown), people)} />;
 }
 
-/** The message a tag's body and embed make once saved; nothing while both are blank. */
+/** The message a tag's body and embed make once saved, the placeholders filled as for the viewer. */
 function TagPreview({
   content,
   embed,
@@ -235,26 +236,12 @@ function TagPreview({
   readonly embed: Embed | null;
   readonly people?: People;
 }) {
-  const shown = embed === null ? null : trimEmbed(embed);
-  const text = fillPlaceholders(content, useCaller(), true);
-  const names = useMentionNames([text], useTagNames([text], people));
-  const labelId = useId();
-  if (content.trim() === "" && shown === null) {
-    return null;
-  }
-  return (
-    <section aria-labelledby={labelId} className="flex min-w-0 flex-col gap-1.5">
-      <span id={labelId} className="font-medium text-sm">
-        {t("tags.preview")}
-      </span>
-      {content.trim() !== "" && (
-        <div className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">
-          <Markdown text={text} names={names} />
-        </div>
-      )}
-      {shown !== null && <TagEmbed embed={shown} {...(people !== undefined && { people })} />}
-    </section>
-  );
+  const caller = useCaller();
+  const trimmed = embed === null ? null : trimEmbed(embed);
+  const shown = trimmed === null ? null : fillEmbed(trimmed, caller, true);
+  const text = content.trim() === "" ? "" : fillPlaceholders(content, caller, true);
+  const names = useTagNames([text, ...(shown === null ? [] : embedTexts(shown))], people);
+  return <PostPreview text={text} embed={shown} names={names} />;
 }
 
 /** The roles a tag's allowed roles may name (GET /roles), highest first; asked only once

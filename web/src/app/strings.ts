@@ -655,6 +655,8 @@ const messages = {
   "fill.match": "the whole match",
   "fill.group": "group {n}",
 
+  "post.preview": "Preview",
+
   "embed.add": "Add embed",
   "embed.remove": "Remove embed",
   "embed.preview": "Embed preview",
@@ -778,7 +780,6 @@ const messages = {
   "tags.alias": "Alias",
   "tags.aliases": "Aliases",
   "tags.body": "Text",
-  "tags.preview": "Preview",
   "tags.owner": "Owner",
   "tags.uses": "Uses",
   "tags.usesCount": "Uses: {count}",

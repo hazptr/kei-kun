@@ -1,6 +1,7 @@
 // Package reply is what the modules that answer a member's message in its channel share (ADR
 // 0023): which messages are a member's own text, the name a member shows, whether text brings in
-// a link, the cooldowns and channel pauses, and throttled log lines. It holds no feature's rules.
+// a link, the cooldowns and channel pauses, and throttled log lines; and the posts staff write: the
+// embed, and the text and embed of one message. It holds no feature's rules.
 package reply
 
 import (

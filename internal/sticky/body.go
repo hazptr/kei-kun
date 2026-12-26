@@ -1,10 +1,6 @@
 package sticky
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"net/url"
 	"strings"
 	"time"
 
@@ -25,111 +21,30 @@ const (
 	maxQuiet = 10 * time.Minute
 )
 
-// maxPreview is how many characters of a body a list row carries.
-const maxPreview = 200
-
 // body is what a sticky posts: a text, or an embed (Content "").
-type body struct {
-	Content string       `json:"content,omitempty"`
-	Embed   *reply.Embed `json:"embed,omitempty"`
-}
+type body reply.Body
 
-// sum identifies the body: two bodies with the same sum post the same.
-func (b body) sum() string {
-	raw, err := json.Marshal(b)
-	if err != nil { // strings, numbers and booleans always encode
-		return ""
-	}
-	return hash(string(raw))
-}
+func (b body) sum() string             { return reply.Body(b).Sum() }
+func (b body) embeds() []discord.Embed { return reply.Body(b).Embeds() }
+func (b body) match() string           { return reply.Body(b).Match() }
+func (b body) preview() string         { return reply.Body(b).Preview() }
 
-func hash(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:16])
-}
-
-// embeds are the body's embeds as sent; empty for a text. No placeholder is filled: a sticky
-// answers nobody.
-func (b body) embeds() []discord.Embed {
-	same := func(s string) string { return s }
-	e := reply.Render(b.Embed, reply.Fill{Text: same, Plain: same, Link: same})
-	if e == nil {
-		return []discord.Embed{}
-	}
-	return []discord.Embed{*e}
-}
-
-// create is the body's post: it pings nobody and notifies nobody, and Discord answers a second
-// post with the same nonce within its window with the first one's message.
+// create is the body's post: it notifies nobody.
 func (b body) create(nonce string) discord.MessageCreate {
-	return discord.MessageCreate{
-		Content: b.Content, Embeds: b.embeds(), AllowedMentions: &discord.AllowedMentions{},
-		Flags: discord.MessageFlagSuppressNotifications, Nonce: nonce, EnforceNonce: true,
-	}
+	m := reply.Body(b).Create(nonce)
+	m.Flags = discord.MessageFlagSuppressNotifications
+	return m
 }
 
 // update is the edit that makes a copy show the body, whichever kind it showed before.
-func (b body) update() discord.MessageUpdate {
-	content, embeds := b.Content, b.embeds()
-	return discord.MessageUpdate{Content: &content, Embeds: &embeds, AllowedMentions: &discord.AllowedMentions{}}
-}
-
-// match identifies a posted body by what Discord gives back: a text by itself, as its embeds are
-// its links' previews, some of them of the type rich; an embed by its texts and its pictures'
-// links without their query, which Discord signs anew. White space, which Discord trims, is left
-// out.
-func match(content string, embeds []discord.Embed) string {
-	var parts []string
-	add := func(s ...string) {
-		for _, s := range s {
-			parts = append(parts, strings.Join(strings.Fields(s), ""))
-		}
-	}
-	add(content)
-	if content != "" {
-		embeds = nil
-	}
-	for i := range embeds {
-		e := &embeds[i]
-		if e.Type != discord.EmbedTypeRich && e.Type != "" {
-			continue // none of the body's: those are rich
-		}
-		add(e.Title, e.Description)
-		for _, f := range e.Fields {
-			add(f.Name, f.Value)
-		}
-		if e.Author != nil {
-			add(e.Author.Name)
-		}
-		if e.Footer != nil {
-			add(e.Footer.Text)
-		}
-		for _, r := range []*discord.EmbedResource{e.Image, e.Thumbnail} {
-			if r != nil {
-				add(withoutQuery(r.URL))
-			}
-		}
-	}
-	return hash(strings.Join(parts, "\x00"))
-}
-
-func withoutQuery(link string) string {
-	u, err := url.Parse(link)
-	if err != nil {
-		return link
-	}
-	return u.Host + u.Path
-}
-
-func (b body) match() string { return match(b.Content, b.embeds()) }
+func (b body) update() discord.MessageUpdate { return reply.Body(b).Update() }
 
 // isCopy reports whether m is a post of the bot's (self) that the body hashed as want made, and no
 // other message with the same text: an answer to a message or an interaction, or another feature's
 // post, which isn't silent.
 func isCopy(m *discord.Message, self snowflake.ID, want string) bool {
-	return m.Author.ID == self && m.Type == discord.MessageTypeDefault && m.MessageReference == nil &&
-		m.WebhookID == nil && m.InteractionMetadata == nil && m.Flags.Has(discord.MessageFlagSuppressNotifications) &&
-		match(m.Content, m.Embeds) == want
+	return reply.IsPost(m, self) && m.Flags.Has(discord.MessageFlagSuppressNotifications) &&
+		reply.Match(m.Content, m.Embeds) == want
 }
 
 // kind is what the body posts.
@@ -138,35 +53,6 @@ func (b body) kind() Kind {
 		return KindEmbed
 	}
 	return KindText
-}
-
-// preview is the body's first text on one line, the title aside: the content, else the
-// description, the first field, the author, the footer or a picture's link.
-func (b body) preview() string {
-	texts := []string{b.Content}
-	if e := b.Embed; e != nil {
-		texts = []string{e.Description}
-		for _, f := range e.Fields {
-			texts = append(texts, f.Name+": "+f.Value)
-		}
-		if e.Author != nil {
-			texts = append(texts, e.Author.Name)
-		}
-		if e.Footer != nil {
-			texts = append(texts, e.Footer.Text)
-		}
-		for _, img := range []*reply.EmbedImage{e.Image, e.Thumbnail} {
-			if img != nil {
-				texts = append(texts, img.URL)
-			}
-		}
-	}
-	for _, s := range texts {
-		if s = strings.Join(strings.Fields(s), " "); s != "" {
-			return discordfmt.Truncate(s, maxPreview)
-		}
-	}
-	return ""
 }
 
 // fields are what an editor sets on a sticky.
