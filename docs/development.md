@@ -491,11 +491,26 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
   `500`. An empty list is `[]`, never `null`. Unknown fields in a body are refused.
 - A handler that changes something calls `webapi.SetAuditSummary` with one line for its audit row.
 - A request has 15 s; `r.Need(cap).Within(limit)` gives routes another limit.
+- `GetPlain` is `Get` for a read without query parameters: it refuses any.
 - `Raw` is for files, uploads and streams, with its own body limit and time limit (`RawOpts`). It writes its own answer, or
   returns an error before it wrote anything, which is answered like any other route's. Its writer supports `Flush`. A panic after part of an answer is
   out drops the connection, so a client never takes half an answer for a whole one.
 - The types go in the package's `api.go`, listed in `tygo.yaml`. `make generate` writes them for the web app to
   `web/src/api/gen/`. Their comments are the reference for the API.
+
+**Commands.** The section's [commands](configuration.md#commands-of-the-running-bot) come from its routes (`internal/apicli`); no code is written for them.
+
+- `r.Home("/rules")` names the path the section is about, so that it is `autoresp add` and not `autoresp rules add`.
+- `default:"10s"` on a field of a create request is what a command sends when it isn't given. It is the form's default on the dashboard.
+- The comment of a field in `api.go` is its flag's help, that of a `Path…` constant the command's.
+- An edit is filled from the `GET` of its path, or of the record it is under: by the field of the same name and type, else the only one
+  of its type. It is answered with the same type. A field with no such source, a type without a form on the command line and a `Raw` route
+  that isn't in `Skipped` fail the table.
+- `channel:rules` is looked up in the section's own `/channels`, `role:Mods` in its `/roles`, else in the first section's that has one. A field takes
+  roles if its name has "role" in it, else channels.
+- A change's answer is compared with what was sent, by the same source; `TestEveryRouteHasCommand` lists the fields it can't be done for.
+- A route is refused by `TestEveryRouteHasCommand` until it has a command or stands in `Skipped` with a reason. A new section starts there or in
+  `Open`, the list of sections whose commands are still to come. `TestEveryEditByValue` checks that no edit loses a field.
 
 **Lists** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3) answer a `webapi.Page`, newest first.
 

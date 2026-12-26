@@ -35,13 +35,14 @@ func (*Module) Cap() core.CapID { return webapi.CapUse }
 // API implements webapi.Provider: reading under dashboard.use, the changes under sticky.manage.
 func (m *Module) API(r *webapi.Router) {
 	all, w := r.Need(webapi.CapUse), r.Need(CapManage)
-	webapi.Get(all, PathStickies, m.listStickies)
+	r.Home(PathStickies)
+	webapi.GetPlain(all, PathStickies, m.listStickies)
 	webapi.Post(w, PathStickies, m.createSticky)
-	webapi.Get(all, PathSticky, m.getSticky)
+	webapi.GetPlain(all, PathSticky, m.getSticky)
 	webapi.Patch(w, PathSticky, m.editSticky)
 	webapi.Delete(w, PathSticky, m.deleteSticky)
 	webapi.Patch(w, PathEnabled, m.switchSticky)
-	webapi.Get(all, PathChannels, m.channels)
+	webapi.GetPlain(all, PathChannels, m.channels)
 }
 
 // The refusals of a change that aren't a field's.

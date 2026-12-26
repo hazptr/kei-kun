@@ -75,6 +75,8 @@ the changes and offers [**Discard and reload**](dashboard.md#changed-elsewhere))
 `503` `discord_unavailable` while the server isn't cached and the channel, or one of the list's, is
 missing.
 
+Text on an embed sticky, or an embed on a text one, is refused.
+
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `sticky #rules: edit`.
 
 ## Modes

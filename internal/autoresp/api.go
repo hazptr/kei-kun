@@ -127,9 +127,9 @@ type RuleRow struct {
 // RuleInput is a rule's fields as the form sends them: POST /rules.
 type RuleInput struct {
 	Name       string `json:"name"`
-	MatchType  Match  `json:"matchType"`
+	MatchType  Match  `json:"matchType" default:"contains"`
 	Pattern    string `json:"pattern"`
-	IgnoreCase bool   `json:"ignoreCase"`
+	IgnoreCase bool   `json:"ignoreCase" default:"true"`
 	Response   string `json:"response"` // "" with TagID
 	// TagID is the tag it answers with in place of Response; null for none. Exactly one is set.
 	TagID  *int64         `json:"tagId" tstype:"number | null,required"`
@@ -138,12 +138,12 @@ type RuleInput struct {
 	// NotForRoles are the roles whose holders the rule passes over; a later one may answer them.
 	NotForRoles []snowflake.ID `json:"notForRoles"`
 	// Reply answers as a reply to the message.
-	Reply bool `json:"reply"`
+	Reply bool `json:"reply" default:"true"`
 	// DeleteMessage deletes the matched message once the response was sent.
 	DeleteMessage bool `json:"deleteMessage"`
 	// Cooldown is the rule's quiet time per channel, "0s" to "1d", as the settings write durations.
-	Cooldown string `json:"cooldown"`
-	Enabled  bool   `json:"enabled"`
+	Cooldown string `json:"cooldown" default:"10s"`
+	Enabled  bool   `json:"enabled" default:"true"`
 	// ImagesIn are the channels whose images the rule reads too, whatever OnlyIn and NotIn say;
 	// empty: none. Not for exact and starts_with.
 	ImagesIn []snowflake.ID `json:"imagesIn"`
@@ -204,9 +204,9 @@ type Deleted struct {
 // Test is POST /test: the parts of an unsaved rule that decide a match and its response, and the
 // sample message.
 type Test struct {
-	MatchType     Match  `json:"matchType"`
+	MatchType     Match  `json:"matchType" default:"contains"`
 	Pattern       string `json:"pattern"`
-	IgnoreCase    bool   `json:"ignoreCase"`
+	IgnoreCase    bool   `json:"ignoreCase" default:"true"`
 	Response      string `json:"response"`
 	TagID         *int64 `json:"tagId" tstype:"number | null,required"` // as RuleInput's
 	ShowExtension bool   `json:"showExtension"`

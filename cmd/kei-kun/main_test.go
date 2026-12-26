@@ -61,7 +61,7 @@ func TestCommand(t *testing.T) {
 		{"stale", []string{"healthcheck"}, `{"at":"2026-12-11T11:58:00Z","gateway":"Ready"}`, 1, "unhealthy: health report stale: 2m0s old\n"},
 		{"gateway down", []string{"healthcheck"}, `{"at":"2026-12-11T11:59:50Z","gateway":"Disconnected"}`, 1, "unhealthy: gateway: Disconnected\n"},
 		{"relative health file", []string{"healthcheck"}, "", 1, "unhealthy: HEALTH_FILE: want an absolute path\n"},
-		{"unknown", []string{"serve"}, "", 2, "unknown command \"serve\" (commands: access, bind, healthcheck, invite, levels, settings, tags, unbind)\n"},
+		{"unknown, without a bot", []string{"serve"}, "", 1, "kei-kun: bot not running; without it: access check, bind, healthcheck, invite, levels import-amari, levels resync, settings, tags import, unbind\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,9 +78,9 @@ func TestCommand(t *testing.T) {
 			}
 			code := command(t.Context(), tt.args, env(map[string]string{"HEALTH_FILE": path}), &out, &errOut, now)
 			// healthcheck answers on stdout, failures included (the probe's output is what Docker
-			// keeps); an unknown command is a usage error on stderr.
+			// keeps); any other command fails on stderr.
 			wantOut, wantErr := tt.out, ""
-			if tt.code == 2 {
+			if tt.args[0] == "serve" {
 				wantOut, wantErr = "", tt.out
 			}
 			if code != tt.code || out.String() != wantOut || errOut.String() != wantErr {

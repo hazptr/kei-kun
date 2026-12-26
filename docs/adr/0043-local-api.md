@@ -36,6 +36,13 @@ The CLI is for the maintainer and scripts of theirs. It needs no stable interfac
 7. **`kei-kun settings` still writes the database itself**, so it works without the bot. Then it asks the bot to put the group in use:
    `Group.Set` with an empty change on version 0, which always conflicts, installs the stored row and writes nothing. The
    answer is the settings page's: applied, or a restart is needed. The history says `cli`; there is no audit row.
+8. **Commands come from the routes.** The running bot makes a table of commands of the sections it mounted, their request and
+   answer types and the comments in `api.go`, and serves it on the socket only. The command line knows no feature: it reads the
+   table, sends the request as raw JSON and prints the answer. A feature gives at most the path its section is about
+   (`Router.Home`) and the defaults of a new record (`default:` tags), and a test fails for a route without a command. An edit
+   reads the record first and sends every field back with the version it read, so nothing is lost and a stale one is refused. A
+   number, ID or time that isn't given is refused instead of becoming 0, and deleting takes `--yes`. After a change the answer is
+   compared with what was sent: a value that is gone is named and the exit status 1. An empty value clears a text only, never a list.
 
 This amends [ADR 0004](0004-settings-in-database.md) §8 (a CLI write applied at the next start), [ADR
 0006](0006-dashboard-web-foundation.md) (one gate, and an API only with the dashboard on) and [ADR 0019](0019-dashboard-first.md) §1 (the CLI is for
@@ -46,6 +53,9 @@ emergencies and scripts). The dashboard stays first: a feature is done when its 
 - **Loopback TCP with a secret**: a way in from the network, for the tunnel's container first of all.
 - **The public address with a session made up in the database**: a forged session, however good the reason.
 - **Features that write the database from the command's process**: nothing applies until a restart, and checks and audit exist twice.
+- **A command written for each feature**: a second editor to keep level with every page.
+- **The types compiled into the command**: it would need the modules' setup to know the routes, and could disagree with the bot
+  that runs.
 - **Full rights, with the member's name as a label**: it blames people for what they couldn't have done.
 
 ## Consequences

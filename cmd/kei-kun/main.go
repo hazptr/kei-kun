@@ -139,10 +139,14 @@ func main() {
 }
 
 // command runs the subcommand args name and returns the exit status: 0 done, 1 failed, 2 a
-// command line that doesn't parse. healthcheck writes its result to out, failures included (the
-// probe's output is what Docker keeps); the others write failures to errOut.
+// command line that doesn't parse. What isn't the binary's own is a command of the running bot's
+// (apiCommand). healthcheck writes its result to out, failures included (the probe's output is what
+// Docker keeps); the others write failures to errOut.
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
+	if len(args) > 1 && args[0] == "tags" && args[1] == "import" {
+		return tagsCommand(ctx, args[1:], get, out, errOut)
+	}
 	switch args[0] {
 	case "access":
 		return accessCommand(ctx, args[1:], get, out, errOut)
@@ -154,8 +158,6 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
 		return inviteCommand(ctx, args[1:], get, out, errOut)
-	case "tags":
-		return tagsCommand(ctx, args[1:], get, out, errOut)
 	case "levels":
 		return levelsCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
@@ -172,8 +174,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: access, bind, healthcheck, invite, levels, settings, tags, unbind)\n", args[0]) // the exit status is the result
-		return exitUsage
+		return apiCommand(ctx, args, get, os.Stdin, out, errOut)
 	}
 }
 

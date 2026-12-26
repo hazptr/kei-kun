@@ -3,6 +3,7 @@ package webapi_test
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,5 +121,27 @@ func TestChanger(t *testing.T) {
 	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: 7}))
 	if v, err := webapi.Changer(r); err != nil || v.UserID != 7 {
 		t.Errorf("viewer %+v, %v", v, err)
+	}
+}
+
+// TestGetPlain: a read without parameters refuses any, and the section keeps its Home and types.
+func TestGetPlain(t *testing.T) {
+	t.Parallel()
+	s, err := webapi.Collect(provider{name: "cases", title: "Cases", api: func(r *webapi.Router) {
+		r.Home("/cases")
+		webapi.GetPlain(r.Need(webapi.CapUse), "/cases", ok)
+		webapi.Patch(r.Need(webapi.CapUse), "/cases", okBody)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Home != "/cases" || s.Endpoints[0].Req != nil || s.Endpoints[1].Req == nil || s.Endpoints[1].Resp == nil {
+		t.Errorf("section %+v", s)
+	}
+	for target, fails := range map[string]bool{"/cases": false, "/cases?x=1": true, "/cases?x": true} {
+		err := s.Endpoints[0].Serve(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
+		if e, refused := errors.AsType[*webapi.Error](err); refused != fails || refused && e.Status != http.StatusBadRequest {
+			t.Errorf("%s: %v", target, err)
+		}
 	}
 }

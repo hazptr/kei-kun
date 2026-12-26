@@ -44,6 +44,8 @@ func TestClean(t *testing.T) {
 		{"too quiet", textInput("a"), func(in *Input) { in.Quiet = "11m" }, []string{fieldQuiet}},
 		{"part of a second", textInput("a"), func(in *Input) { in.Quiet = "5500ms" }, []string{fieldQuiet}},
 		{"no duration", textInput("a"), func(in *Input) { in.Quiet = "soon" }, []string{fieldQuiet}},
+		{"text on an embed", embedInput("Rules"), func(in *Input) { in.Content = "x" }, []string{fieldContent}},
+		{"embed on a text", textInput("a"), func(in *Input) { in.Embed = &reply.Embed{} }, []string{fieldEmbed}},
 		{"too many", textInput("a"), func(in *Input) { in.Every = MaxEvery + 1 }, []string{fieldEvery}},
 	} {
 		if tt.set != nil {
@@ -59,7 +61,6 @@ func TestClean(t *testing.T) {
 		}
 	}
 	in := embedInput("Rules")
-	in.Content = "left from the other kind"
 	f, _ := clean(&in)
 	if f.body.Content != "" || f.quiet != 30*time.Second || f.every != 3 || !f.enabled {
 		t.Errorf("fields %+v", f)

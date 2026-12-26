@@ -11,7 +11,9 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/apicli"
 	"github.com/hazptr/kei-kun/internal/clisock"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -21,7 +23,7 @@ import (
 // ByHeader names the member a request over the socket acts as, by user ID; without it the bot acts. An empty
 // one is refused: a command whose member came out empty must not get the bot's rights.
 // The web server's gate reads no such header.
-const ByHeader = "Kei-Kun-By"
+const ByHeader = apicli.ByHeader
 
 // PathInstall answers POST with Installed: the group's stored settings are put in use. Only the
 // socket has it.
@@ -44,6 +46,8 @@ func (d *Dashboard) mountLocal(secs []*webapi.Section) (http.Handler, error) {
 	})
 	own = append(own, ownRoute{e: webapi.Endpoint{
 		Method: http.MethodPost, Path: PathInstall, Kind: webapi.KindQuery, Cap: webapi.SessionOnly, Serve: d.installSettings,
+	}}, ownRoute{e: webapi.Endpoint{
+		Method: http.MethodGet, Path: apicli.PathCommands, Kind: webapi.KindRead, Cap: webapi.SessionOnly, Serve: d.commands,
 	}})
 	local := func() gate { return d.localGate }
 	api, err := d.mountAPI(own, secs, func(ownRoute) func() gate { return local }, local, d.notFound)
@@ -110,6 +114,23 @@ func (d *Dashboard) installSettings(w http.ResponseWriter, r *http.Request) erro
 		return fmt.Errorf("install settings: %w", err)
 	}
 	return writeJSON(w, Installed{Restart: restart})
+}
+
+// commands answers GET apicli.PathCommands.
+func (d *Dashboard) commands(w http.ResponseWriter, _ *http.Request) error {
+	t, err := d.Commands()
+	if err != nil {
+		return fmt.Errorf("command table: %w", err)
+	}
+	return writeJSON(w, t)
+}
+
+// Commands are the CLI's: those of the mounted sections.
+func (d *Dashboard) Commands() (apicli.Table, error) {
+	return apicli.NewTable(d.sections, func(c core.CapID) bool { //nolint:wrapcheck // it names the route
+		declared, ok := d.caps.Capability(c)
+		return !ok || declared.Dangerous
+	})
 }
 
 // serveLocal is the job cli: serve the local API on the socket until ctx ends. A failure, another bot

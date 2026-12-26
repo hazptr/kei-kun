@@ -42,17 +42,18 @@ func (m *Module) API(r *webapi.Router) {
 		panic("tags: listed as a dashboard section without People") //nolint:forbidigo // a wiring bug, see above
 	}
 	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
+	r.Home(PathTags)
 	webapi.Raw(imp, http.MethodPost, PathImport, m.importTags,
 		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
 	webapi.Raw(w, http.MethodGet, PathExport, m.exportTags, webapi.RawOpts{Timeout: importTimeout})
 	webapi.Get(all, PathTags, m.listTags)
 	webapi.Post(w, PathTags, m.createTag)
-	webapi.Get(all, PathTag, m.getTag)
+	webapi.GetPlain(all, PathTag, m.getTag)
 	webapi.Patch(w, PathTag, m.editTag)
 	webapi.Delete(w, PathTag, m.deleteTag)
 	webapi.Post(w, PathAliases, m.addAlias)
 	webapi.Delete(w, PathAlias, m.removeAlias)
-	webapi.Get(all, PathRoles, m.roles)
+	webapi.GetPlain(all, PathRoles, m.roles)
 }
 
 // roles answers GET /roles: the cached roles but @everyone (every member: no allowed roles

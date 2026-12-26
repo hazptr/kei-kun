@@ -164,6 +164,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `actionq` | A bounded queue with workers, for a module's Discord calls. |
 | `addrfilter` | Refuses connections to private and reserved IP addresses. |
 | `answer` | Answers an interaction with a message only its user sees. |
+| `apicli` | The CLI over the dashboard's API: the table of commands made from the routes, and the client that runs them. |
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
 | `carl` | Reads Carl-bot's exports, for the imports. |
 | `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |
@@ -282,6 +283,8 @@ a capability. A problem of the dashboard never makes the bot unhealthy, and mode
 **The CLI's socket** ([ADR 0043](adr/0043-local-api.md)). The module serves the same routes on a Unix socket too, with or without
 `DASHBOARD_BASE_URL`, for commands run in the bot's container. They have a mux of their own (`dashboard/local.go`), which only the
 socket's listener serves. Its gate wants no session: the bot acts, or the member the header `Kei-Kun-By` names, with their rights now.
+The [commands](configuration.md#commands-of-the-running-bot) are made from the mounted routes (`apicli`): the bot serves their table, and the command line,
+which knows no feature, turns arguments into a request by it.
 
 ## Permissions
 

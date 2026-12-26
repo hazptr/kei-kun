@@ -154,11 +154,11 @@ export interface Post {
 export interface Input {
   kind: Kind;
   /**
-   * Content is a text sticky's text; ignored for an embed.
+   * Content is a text sticky's text; an embed sticky's is empty.
    */
   content: string;
   /**
-   * Embed is an embed sticky's embed; ignored for a text.
+   * Embed is an embed sticky's embed; a text sticky has none.
    */
   embed?: reply.Embed;
   /**

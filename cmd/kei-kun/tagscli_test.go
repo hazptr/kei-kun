@@ -55,8 +55,8 @@ func TestParseImportArgs(t *testing.T) {
 func TestTagsCommandOffline(t *testing.T) {
 	t.Parallel()
 	get := env(map[string]string{})
-	if code, _, errOut := tagsCLI(t, get); code != exitUsage || !strings.Contains(errOut, tagsUsage) {
-		t.Errorf("no args: %d %q", code, errOut)
+	if code, _, errOut := tagsCLI(t, get, "import"); code != exitUsage || !strings.Contains(errOut, tagsUsage) {
+		t.Errorf("no file: %d %q", code, errOut)
 	}
 	if code, _, errOut := tagsCLI(t, get, "import", filepath.Join(t.TempDir(), "missing.json")); code != exitFailed ||
 		!strings.Contains(errOut, "kei-kun tags: open:") {

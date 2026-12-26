@@ -77,25 +77,7 @@ const (
 func clean(in *Input) (fields, webapi.Refusals) {
 	f := fields{every: in.Every, enabled: in.Enabled}
 	var bad webapi.Refusals
-	switch in.Kind {
-	case KindText:
-		f.body.Content = reply.CleanText(in.Content)
-		switch {
-		case strings.TrimSpace(f.body.Content) == "":
-			bad.Add(fieldContent, msgContentEmpty())
-		case discordfmt.Units(f.body.Content) > MaxContent:
-			bad.Add(fieldContent, msgContentLong(MaxContent))
-		}
-	case KindEmbed:
-		e, msg := reply.CleanEmbed(in.Embed)
-		bad.Add(fieldEmbed, msg)
-		// A link CleanEmbed takes can still be one Render drops, leaving nothing to post.
-		if f.body.Embed = e; len(bad) == 0 && len(f.body.embeds()) == 0 {
-			bad.Add(fieldEmbed, msgEmbedEmpty())
-		}
-	default:
-		bad.Add(fieldKind, msgKindInvalid())
-	}
+	f.body = cleanBody(in, &bad)
 	d, err := duration.Parse(strings.TrimSpace(in.Quiet))
 	if err != nil || d < minQuiet || d > maxQuiet || d%time.Second != 0 {
 		bad.Add(fieldQuiet, msgQuietInvalid(minQuiet, maxQuiet))
@@ -105,4 +87,35 @@ func clean(in *Input) (fields, webapi.Refusals) {
 		bad.Add(fieldEvery, msgEveryInvalid(MinEvery, MaxEvery))
 	}
 	return f, bad
+}
+
+// cleanBody is what in posts; the other kind's field is refused rather than dropped.
+func cleanBody(in *Input, bad *webapi.Refusals) body {
+	var b body
+	switch in.Kind {
+	case KindText:
+		b.Content = reply.CleanText(in.Content)
+		switch {
+		case strings.TrimSpace(b.Content) == "":
+			bad.Add(fieldContent, msgContentEmpty())
+		case discordfmt.Units(b.Content) > MaxContent:
+			bad.Add(fieldContent, msgContentLong(MaxContent))
+		}
+		if in.Embed != nil {
+			bad.Add(fieldEmbed, msgEmbedUnused())
+		}
+	case KindEmbed:
+		if in.Content != "" {
+			bad.Add(fieldContent, msgContentUnused())
+		}
+		e, msg := reply.CleanEmbed(in.Embed)
+		bad.Add(fieldEmbed, msg)
+		// A link CleanEmbed takes can still be one Render drops, leaving nothing to post.
+		if b.Embed = e; len(*bad) == 0 && len(b.embeds()) == 0 {
+			bad.Add(fieldEmbed, msgEmbedEmpty())
+		}
+	default:
+		bad.Add(fieldKind, msgKindInvalid())
+	}
+	return b
 }

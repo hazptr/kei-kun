@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -124,6 +125,9 @@ type Endpoint struct {
 	Files bool
 	// Multipart takes a multipart/form-data body besides JSON (RawOpts.Multipart).
 	Multipart bool
+	// Req and Resp are the types of the request's body and the answer, from which the CLI's commands
+	// come (internal/apicli); nil without a body, and for a Raw endpoint.
+	Req, Resp reflect.Type
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).
 	// A Raw endpoint writes its own response, and fails the same way. Serve itself checks nothing:
@@ -146,7 +150,19 @@ type registry struct {
 	mu        sync.Mutex
 	open      bool
 	endpoints []Endpoint
+	home      string
 	errs      []error
+}
+
+// Home names the path the section is about ("/rules"): the CLI's commands leave its word out, so that
+// adding a rule is `autoresp add`, not `autoresp rules add`.
+func (r *Router) Home(path string) {
+	if r.reg == nil {
+		return
+	}
+	r.reg.mu.Lock()
+	defer r.reg.mu.Unlock()
+	r.reg.home = path
 }
 
 // Need returns a router whose routes require c, besides the section's capability; the
@@ -249,7 +265,9 @@ type Section struct {
 	// Cap is the section's view capability (Provider.Cap).
 	Cap       core.CapID
 	Endpoints []Endpoint
-	reg       *registry
+	// Home is the path the section is about (Router.Home); "" for none.
+	Home string
+	reg  *registry
 }
 
 // Err reports what was wrong with the section's registrations, including ones made on its
@@ -290,7 +308,7 @@ func Collect(p Provider) (*Section, error) {
 	}
 	s.reg.mu.Lock()
 	s.reg.open = false
-	s.Endpoints = s.reg.endpoints
+	s.Endpoints, s.Home = s.reg.endpoints, s.reg.home
 	s.reg.mu.Unlock()
 	if err := s.Err(); err != nil {
 		return nil, err

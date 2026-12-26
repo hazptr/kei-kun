@@ -51,6 +51,14 @@
   "@embed_empty": {
     "description": "Refusal: an embed sticky with nothing to show."
   },
+  "content_unused": "Text only with type Text.",
+  "@content_unused": {
+    "description": "Refusal: an embed sticky was sent with a text of its own too, as only the command line can."
+  },
+  "embed_unused": "Embed only with type Embed.",
+  "@embed_unused": {
+    "description": "Refusal: a text sticky was sent with an embed too, as only the command line can."
+  },
   "kind_invalid": "Type unknown.",
   "@kind_invalid": {
     "description": "Refusal: the sticky is neither an embed nor a text."

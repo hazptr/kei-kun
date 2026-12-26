@@ -49,9 +49,10 @@ func (*Module) Cap() core.CapID { return webapi.CapUse }
 // autoresp.manage, the import under autoresp.import.
 func (m *Module) API(r *webapi.Router) {
 	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
+	r.Home(PathRules)
 	webapi.Get(all, PathRules, m.listRules)
 	webapi.Post(w, PathRules, m.createRule)
-	webapi.Get(all, PathRule, m.getRule)
+	webapi.GetPlain(all, PathRule, m.getRule)
 	webapi.Patch(w, PathRule, m.editRule)
 	webapi.Delete(w, PathRule, m.deleteRule)
 	webapi.Patch(w, PathEnabled, m.switchRule)
@@ -59,10 +60,10 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Raw(w, http.MethodPost, PathTestImage, m.testImage, webapi.RawOpts{
 		BodyLimit: imagetext.MaxBytes + 1<<20, Timeout: imageTestTimeout, Multipart: true, Query: true,
 	})
-	webapi.Get(all, PathImageReader, m.imageReader)
-	webapi.Get(all, PathChannels, m.channels)
-	webapi.Get(all, PathRoles, m.roles)
-	webapi.Get(all, PathTags, m.pickTags)
+	webapi.GetPlain(all, PathImageReader, m.imageReader)
+	webapi.GetPlain(all, PathChannels, m.channels)
+	webapi.GetPlain(all, PathRoles, m.roles)
+	webapi.GetPlain(all, PathTags, m.pickTags)
 	webapi.Raw(imp, http.MethodPost, PathImport, m.importTriggers,
 		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
 }

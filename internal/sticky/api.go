@@ -110,17 +110,17 @@ type Post struct {
 
 // Input is a sticky's fields as the form sends them.
 type Input struct {
-	Kind Kind `json:"kind"`
-	// Content is a text sticky's text; ignored for an embed.
+	Kind Kind `json:"kind" default:"embed"`
+	// Content is a text sticky's text; an embed sticky's is empty.
 	Content string `json:"content"`
-	// Embed is an embed sticky's embed; ignored for a text.
+	// Embed is an embed sticky's embed; a text sticky has none.
 	Embed *reply.Embed `json:"embed,omitempty"`
 	// Quiet is how long the channel must be quiet before the sticky is posted again, "5s" to
 	// "10m", as the settings write durations.
-	Quiet string `json:"quiet"`
+	Quiet string `json:"quiet" default:"30s"`
 	// Every is after how many messages it is posted again without waiting for quiet.
-	Every   int  `json:"every"`
-	Enabled bool `json:"enabled"`
+	Every   int  `json:"every" default:"10"`
+	Enabled bool `json:"enabled" default:"true"`
 }
 
 // CreateSticky is POST /stickies.

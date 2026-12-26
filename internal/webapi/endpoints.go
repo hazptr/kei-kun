@@ -2,34 +2,46 @@ package webapi
 
 import (
 	"net/http"
+	"reflect"
 )
 
 // Get registers a GET endpoint at path, relative to the section ("/cases/{id}"); the result
 // is sent as JSON.
 func Get[Resp any](r *Router, path string, h func(r *http.Request) (Resp, error)) {
-	r.add(Endpoint{Method: http.MethodGet, Path: path, Kind: KindRead, Serve: noBody(h)})
+	r.add(Endpoint{Method: http.MethodGet, Path: path, Kind: KindRead, Resp: reflect.TypeFor[Resp](), Serve: noBody(h)})
+}
+
+// GetPlain is Get for an endpoint that reads no query parameter: any is 400 bad_request.
+func GetPlain[Resp any](r *Router, path string, h func(r *http.Request) (Resp, error)) {
+	Get(r, path, func(r *http.Request) (Resp, error) {
+		if err := Params(r); err != nil {
+			var none Resp
+			return none, err
+		}
+		return h(r)
+	})
 }
 
 // Query registers a POST that changes nothing (a search, a validation preview): CSRF-checked,
 // not audited, no forced access recheck. The body is decoded into Req, unknown members refused.
 func Query[Req, Resp any](r *Router, path string, h func(r *http.Request, req Req) (Resp, error)) {
-	r.add(Endpoint{Method: http.MethodPost, Path: path, Kind: KindQuery, Serve: withBody(h)})
+	r.add(Endpoint{Method: http.MethodPost, Path: path, Kind: KindQuery, Req: reflect.TypeFor[Req](), Resp: reflect.TypeFor[Resp](), Serve: withBody(h)})
 }
 
 // Post registers a POST that changes state: CSRF-checked, access rechecked if older than
 // 30 s, audited. The body is decoded into Req, unknown members refused.
 func Post[Req, Resp any](r *Router, path string, h func(r *http.Request, req Req) (Resp, error)) {
-	r.add(Endpoint{Method: http.MethodPost, Path: path, Kind: KindChange, Serve: withBody(h)})
+	r.add(Endpoint{Method: http.MethodPost, Path: path, Kind: KindChange, Req: reflect.TypeFor[Req](), Resp: reflect.TypeFor[Resp](), Serve: withBody(h)})
 }
 
 // Patch registers a PATCH, with Post's rules.
 func Patch[Req, Resp any](r *Router, path string, h func(r *http.Request, req Req) (Resp, error)) {
-	r.add(Endpoint{Method: http.MethodPatch, Path: path, Kind: KindChange, Serve: withBody(h)})
+	r.add(Endpoint{Method: http.MethodPatch, Path: path, Kind: KindChange, Req: reflect.TypeFor[Req](), Resp: reflect.TypeFor[Resp](), Serve: withBody(h)})
 }
 
 // Delete registers a DELETE, with Post's rules; it takes no body.
 func Delete[Resp any](r *Router, path string, h func(r *http.Request) (Resp, error)) {
-	r.add(Endpoint{Method: http.MethodDelete, Path: path, Kind: KindChange, Serve: noBody(h)})
+	r.add(Endpoint{Method: http.MethodDelete, Path: path, Kind: KindChange, Resp: reflect.TypeFor[Resp](), Serve: noBody(h)})
 }
 
 // Raw registers a handler for what JSON can't carry (a download, a file import) or another status

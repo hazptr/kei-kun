@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/apicli"
 	"github.com/hazptr/kei-kun/internal/clisock"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -367,6 +368,11 @@ func TestWebNeverLocal(t *testing.T) {
 			}
 		}
 	}
+	for _, c := range []*http.Cookie{nil, ck} {
+		if status, body := ask("GET", testHost, apicli.PathCommands, headers[1], c); status < 300 || strings.Contains(body, `"commands"`) {
+			t.Errorf("GET %s: %d %s", apicli.PathCommands, status, body)
+		}
+	}
 	if len(*l.installed) != 0 {
 		t.Errorf("installed %v", *l.installed)
 	}
@@ -415,7 +421,8 @@ func TestLocalOnly(t *testing.T) {
 	l := localHarness{harness: &harness{t: t, d: d}, socket: deps.Socket}
 	for path, want := range map[string]int{
 		"/api/m/things/things/1": 200, dashboard.PathStatus: 200,
-		dashboard.PathMe: 404, dashboard.PathLogout: 404, dashboard.PathSetup: 404, dashboard.PathBrand: 404,
+		apicli.PathCommands: 500, // there, but things has a raw route, of which no command can be made
+		dashboard.PathMe:    404, dashboard.PathLogout: 404, dashboard.PathSetup: 404, dashboard.PathBrand: 404,
 		"/": 404, "/auth/login": 404, "/auth/callback": 404, "/privacy": 404, "/api/m/things/nothing": 404, "/api": 404,
 	} {
 		if status, body := l.cli("GET", path, ""); status != want {

@@ -60,6 +60,7 @@ type capChecker interface {
 	Caps(m core.Member) []core.CapID
 	Declared(c core.CapID) bool
 	Label(c core.CapID) (core.Msg, bool)
+	Capability(c core.CapID) (core.Capability, bool)
 }
 
 // ErrRefused is an access check's refusal.

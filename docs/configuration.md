@@ -152,6 +152,43 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   (unknown subcommand or group, missing arguments, a bad option), with the usage. Results go to
   stdout, failures to stderr.
 
+## Commands of the running bot
+
+Every other command is one of the dashboard's API, sent to the running bot over its socket
+([ADR 0043](adr/0043-local-api.md)): the same checks, applied at once, and marked `CLI` in the
+[audit trail](dashboard.md#audit-trail). It works without `DASHBOARD_BASE_URL`. So far there are commands for `autoresp`, `sticky` and
+`tags`; imports and exports are still the dashboard's (tags also have [`tags import`](tags.md#import)).
+
+```sh
+docker compose exec kei-kun /kei-kun --help
+docker compose exec kei-kun /kei-kun autoresp --help
+docker compose exec kei-kun /kei-kun autoresp add --name hello --pattern hello --response 'Hi!' --only-in channel:general
+docker compose exec kei-kun /kei-kun sticky edit channel:rules --every 20
+docker compose exec -T kei-kun /kei-kun tags edit faq --content - < faq.md
+docker compose exec kei-kun /kei-kun tags delete faq --yes
+```
+
+- **What there is.** `--help` lists the commands, after a feature's name that feature's, and after a command its flags.
+- **What it is about** is an ID or a name: a rule's or tag's name as it is written, a channel as `channel:rules`, a role as
+  `role:Mods`. A name several have is refused with their IDs, and so is a number that is one record's ID and another's name.
+- **Flags** are the API's fields. The start of a name does while only one fits (`--resp`), and a field in an object also goes by its
+  own name (`--title` or `--embed-title`); one in an object in an object keeps the inner one's (`--footer-text`). The API's defaults fill
+  what a new record isn't given; a missing number is refused.
+- **An edit** changes the fields it is given, keeps the rest and prints what changed, the old values with `-` and the new with `+`. If the
+  record changed in the meantime, nothing is written.
+- **Values.** Lists have commas (`--only-in 1,2`), a switch is `--reply` or `--reply=false`, a colour may be `0xff8800`. An object is JSON
+  (`--embed '{"title": "…"}'`) and takes flags for fields it doesn't have itself. `-` reads standard input (`exec -T`, or
+  `docker exec -i`). A value that starts with `--` is written `--content=--…`.
+- **To clear** a text give `''`; a list, an object or a number `null`. The other way round is refused, so that a variable that isn't set never
+  opens a list to everyone. The word `null` is `--content=null`.
+- **IDs.** A role's ID where a channel goes is refused, and the reverse; a channel or role the bot doesn't list is taken.
+- **What isn't kept.** The bot tidies texts (white space at the end, `60m` as `1h`) and drops parts that show nothing, such as a footer's
+  picture without its text. If something that was given is gone, the rest is saved, the command says `not kept: --embed-footer-icon-url` and exits `1`.
+- **`--yes`** confirms a delete. **`--json`** prints the answer as it came. **`--by <user ID>`** acts as that member, with what they may do now;
+  without it the bot acts as an administrator.
+- Exit status: `0` done as typed; `1` refused, failed, not all kept, or no bot running; `2` a wrong command line, nothing changed. When the answer is lost after a
+  change was sent, the message says that it may have been done.
+
 ## Required
 
 | Variable | Description |
@@ -186,7 +223,7 @@ Each start logs `binding: server` with its `guild_id`.
 | `LOG_LEVEL` | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
-| `CLI_SOCKET` | `kei-kun/cli.sock` in the temporary directory (`/tmp` in the image) | The Unix socket `kei-kun settings` reaches the running bot on ([ADR 0043](adr/0043-local-api.md)). An absolute path; anything else is an error. Its directory is created if missing and must be the bot's own with mode `0700`, or the socket isn't served and health says so. |
+| `CLI_SOCKET` | `kei-kun/cli.sock` in the temporary directory (`/tmp` in the image) | The Unix socket commands ([settings](#settings-cli), [the others](#commands-of-the-running-bot)) reach the running bot on ([ADR 0043](adr/0043-local-api.md)). An absolute path; anything else is an error. Its directory is created if missing and must be the bot's own with mode `0700`, or the socket isn't served and health says so. |
 | `OCR_SOCKET` | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
 
 ## Dashboard

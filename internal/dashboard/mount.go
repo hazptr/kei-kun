@@ -39,11 +39,12 @@ func (d *Dashboard) mountAPI(own []ownRoute, secs []*webapi.Section, ownGate fun
 		}
 		p.byMethod[e.Method] = d.endpoint(s, e, g)
 	}
-	for _, o := range own {
+	for i := range own {
+		o := &own[i]
 		if err := d.checkOwnCap(o.e); err != nil {
 			errs = append(errs, err)
 		}
-		add(o.e.Path, nil, o.e, ownGate(o))
+		add(o.e.Path, nil, o.e, ownGate(*o))
 	}
 	for _, s := range secs {
 		errs = append(errs, d.checkSection(s))
@@ -115,8 +116,9 @@ func (d *Dashboard) Routes() []RouteGate {
 		{Method: http.MethodGet, Path: callbackRoute, Cap: CapUse}, // admitSignIn
 		{Method: http.MethodGet, Path: privacyRoute, Cap: webapi.Public},
 	}
-	for _, o := range d.ownRoutes() {
-		out = append(out, RouteGate{Method: o.e.Method, Path: o.e.Path, Cap: o.e.Cap})
+	own := d.ownRoutes()
+	for i := range own {
+		out = append(out, RouteGate{Method: own[i].e.Method, Path: own[i].e.Path, Cap: own[i].e.Cap})
 	}
 	for _, s := range d.sections {
 		for _, e := range s.Endpoints {

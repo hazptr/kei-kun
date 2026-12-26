@@ -102,6 +102,14 @@ func msgContentLong(max int) core.Msg {
 	}
 }
 
+// msgContentUnused: "Text only with type Text."
+func msgContentUnused() core.Msg {
+	return core.Msg{
+		ID:      "sticky.content_unused",
+		Pattern: "Text only with type Text.",
+	}
+}
+
 // msgEditStale: "Sticky changed since you opened it."
 func msgEditStale() core.Msg {
 	return core.Msg{
@@ -115,6 +123,14 @@ func msgEmbedEmpty() core.Msg {
 	return core.Msg{
 		ID:      "sticky.embed_empty",
 		Pattern: "Embed empty.",
+	}
+}
+
+// msgEmbedUnused: "Embed only with type Embed."
+func msgEmbedUnused() core.Msg {
+	return core.Msg{
+		ID:      "sticky.embed_unused",
+		Pattern: "Embed only with type Embed.",
 	}
 }
 
