@@ -501,6 +501,9 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
 **Commands.** The section's [commands](configuration.md#commands-of-the-running-bot) come from its routes (`internal/apicli`); no code is written for them.
 
 - `r.Home("/rules")` names the path the section is about, so that it is `autoresp add` and not `autoresp rules add`.
+- A `webapi.Raw` route names its types in `RawOpts`: `Resp` its answer, `Req` the form's fields besides the file. A GET without `Resp` answers a file.
+- `cli:"left out"` on a field of a change's answer marks what wasn't done though the rest was (an import's conflicts), `cli:"nothing done"` why
+  nothing was: the command says so with the field and fails.
 - `default:"10s"` on a field of a create request is what a command sends when it isn't given. It is the form's default on the dashboard.
 - The comment of a field in `api.go` is its flag's help, that of a `Path…` constant the command's.
 - An edit is filled from the `GET` of its path, or of the record it is under: by the field of the same name and type, else the only one

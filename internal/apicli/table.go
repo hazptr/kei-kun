@@ -35,7 +35,7 @@ func NewTable(secs []*webapi.Section, dangerous func(core.CapID) bool) (Table, e
 		for i := range s.Endpoints {
 			e := &s.Endpoints[i]
 			route := e.Method + " " + b.full(e.Path)
-			if Skipped()[route] != "" || slices.Contains(t.Open, s.Name) {
+			if Skipped()[route] != "" || isOpen(s.Name, e.Path) {
 				continue
 			}
 			c, err := b.command(e)
@@ -79,8 +79,14 @@ func (b *builder) command(e *webapi.Endpoint) (*Command, error) {
 		Confirm: e.Method == http.MethodDelete || e.Kind == webapi.KindChange && b.dangerous(e.Cap),
 	}
 	c.Words, c.Args = b.name(e)
-	if e.Resp == nil {
+	c.Download = e.Resp == nil && e.Kind == webapi.KindRead
+	if e.Resp == nil && !c.Download {
 		return c, errors.New("a raw route without a type")
+	}
+	if c.Upload = e.BodyLimit; !e.Multipart {
+		c.Upload = 0
+	} else if c.Upload == 0 {
+		return c, errors.New("an upload without a limit")
 	}
 	if e.Req == nil {
 		return c, nil
@@ -93,10 +99,22 @@ func (b *builder) command(e *webapi.Endpoint) (*Command, error) {
 	if e.Method != http.MethodPatch && !slices.ContainsFunc(fields, func(f Field) bool { return f.Base && !f.Optional }) {
 		if e.Kind == webapi.KindChange {
 			_ = fill(c.Fields, e.Req, e.Resp, false) // a field the answer hasn't goes unchecked
+			c.Undone, c.Says = undoneOf(e.Resp)
 		}
 		return c, nil
 	}
 	return c, b.edit(c, e)
+}
+
+// undoneOf are the fields of the answer t that say what a change didn't do, and their tag's words.
+func undoneOf(t reflect.Type) (fields []string, says string) {
+	for f := range t.Fields() {
+		if words := f.Tag.Get("cli"); words != "" {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			fields, says = append(fields, name), words
+		}
+	}
+	return fields, says
 }
 
 // edit makes c one that reads first, and fills its fields from that.

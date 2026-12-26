@@ -104,6 +104,9 @@ type RawOpts struct {
 	// Multipart lets an unsafe request's body be multipart/form-data (an upload) as well as
 	// JSON; the cross-origin and token checks still apply (ADR 0006 §11). Not on a GET or HEAD.
 	Multipart bool
+	// Req and Resp are Endpoint's, for the CLI: a form's fields besides its "file", nil for none, and the
+	// JSON it answers. A GET without Resp answers a file.
+	Req, Resp reflect.Type
 }
 
 // Endpoint is one registered route, as the dashboard mounts it.
@@ -126,7 +129,7 @@ type Endpoint struct {
 	// Multipart takes a multipart/form-data body besides JSON (RawOpts.Multipart).
 	Multipart bool
 	// Req and Resp are the types of the request's body and the answer, from which the CLI's commands
-	// come (internal/apicli); nil without a body, and for a Raw endpoint.
+	// come (internal/apicli); nil without a body; a Raw endpoint names them itself (RawOpts).
 	Req, Resp reflect.Type
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).

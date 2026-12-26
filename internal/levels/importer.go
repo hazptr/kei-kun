@@ -29,7 +29,7 @@ type ImportOptions struct {
 	AllowIncomplete bool
 	// Map is MapLevels ("" too) or MapRaw.
 	Map string
-	// Actor is who imports, recorded on each xp_changes row; 0 for none (the CLI without --by).
+	// Actor is who imports, recorded on each xp_changes row; 0 for none.
 	Actor snowflake.ID
 	// Reason is the xp_changes rows' reason, rendered for the server; "" is the English one.
 	Reason string

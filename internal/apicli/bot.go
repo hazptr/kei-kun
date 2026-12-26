@@ -49,11 +49,14 @@ type Bot struct {
 	By     string // the member to act as, by user ID; "": the bot
 }
 
-// Call sends a request to target with body as JSON (nil: none) and returns the answer. The
+// Call sends a request to target with body, a form as it is, else as JSON (nil: none), and returns the answer. The
 // error is a *Refused for an answer that refuses, and clisock.ErrNotRunning when no bot runs.
 func (b Bot) Call(ctx context.Context, method, target string, body any) ([]byte, error) {
 	var in io.Reader = http.NoBody
-	if body != nil {
+	kind := "application/json"
+	if f, ok := body.(form); ok {
+		in, kind = bytes.NewReader(f.data), f.kind
+	} else if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
 			return nil, fmt.Errorf("request: %w", err)
@@ -64,7 +67,7 @@ func (b Bot) Call(ctx context.Context, method, target string, body any) ([]byte,
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", kind)
 	if b.By != "" {
 		req.Header.Set(ByHeader, b.By)
 	}

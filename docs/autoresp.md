@@ -240,7 +240,7 @@ An import is one entry with its counts (`auto responses import: 12 created, …`
 
 ## Import
 
-The Import page reads Carl-bot's triggers, through `internal/carl`: a dashboard snapshot
+The Import page and `kei-kun autoresp import` ([commands of the running bot](configuration.md#commands-of-the-running-bot)) read Carl-bot's triggers, through `internal/carl`: a dashboard snapshot
 (`{"endpoints": {"triggers": {"status", "body"}}}`) or the triggers endpoint's body
 (`{"triggers": [...], "guild_roles": [...], "channels": [...]}`). TagScript is not run.
 

@@ -43,6 +43,13 @@ const (
 	ImportReplace = "replace" // "true": a stored tag whose body, embed or options differ gets the file's
 )
 
+// ImportForm is the import's form besides the file.
+type ImportForm struct {
+	Format  string `json:"format" default:"auto"` // carl, kei, or auto to tell them apart
+	DryRun  bool   `json:"dryRun"`                // write nothing, answer what would happen
+	Replace bool   `json:"replace"`               // a stored tag whose body, embed or options differ gets the file's
+}
+
 // Formats a file to import may have.
 const (
 	FormatKei  = "kei"  // the import shape (docs/tags.md#import), what an export writes
@@ -166,14 +173,15 @@ type ImportReport struct {
 	Lines  []ImportLine `json:"lines"`
 	// Warnings are the file's entries and settings the import couldn't carry (an entry without a
 	// name, a Carl restriction kei-kun has no equivalent for, an owner ID that lost precision).
-	Warnings []string `json:"warnings"`
+	Warnings []string `json:"warnings" cli:"left out"`
 	// The counts of Lines by action.
 	Created   int `json:"created"`
 	Replaced  int `json:"replaced"`
 	Unchanged int `json:"unchanged"`
-	Conflicts int `json:"conflicts"`
-	Skipped   int `json:"skipped"`
+	Conflicts int `json:"conflicts" cli:"left out"`
+	Skipped   int `json:"skipped" cli:"left out"`
 	Aliases   int `json:"aliases"`
+	NoAliases int `json:"noAliases" cli:"left out"` // aliases skipped
 }
 
 // ImportLine is one tag or alias of an ImportReport.

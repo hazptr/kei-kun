@@ -43,6 +43,8 @@ The CLI is for the maintainer and scripts of theirs. It needs no stable interfac
    reads the record first and sends every field back with the version it read, so nothing is lost and a stale one is refused. A
    number, ID or time that isn't given is refused instead of becoming 0, and deleting takes `--yes`. After a change the answer is
    compared with what was sent: a value that is gone is named and the exit status 1. An empty value clears a text only, never a list.
+   A file comes through standard input, is read whole before anything is sent, and goes out as the web's form. An import says in its
+   answer what it left out, and then the command fails; without a dry run it takes `--yes`. An export is written as it came.
 
 This amends [ADR 0004](0004-settings-in-database.md) §8 (a CLI write applied at the next start), [ADR
 0006](0006-dashboard-web-foundation.md) (one gate, and an API only with the dashboard on) and [ADR 0019](0019-dashboard-first.md) §1 (the CLI is for

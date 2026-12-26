@@ -12,9 +12,8 @@ import (
 // role set".
 const CapManage core.CapID = "tags.manage"
 
-// CapImport imports a tags file on the dashboard (ADR 0016 §8, ADR 0018's catalog): owner and
-// Administrators only, dangerous, since a replacing import overwrites bodies. The CLI import needs
-// no capability: it runs with the database's credentials.
+// CapImport imports a tags file (ADR 0016 §8, ADR 0018's catalog): owner and
+// Administrators only, dangerous, since a replacing import overwrites bodies.
 const CapImport core.CapID = "tags.import"
 
 // Capabilities are the module's capabilities.

@@ -253,7 +253,7 @@ Discord (the session's roles; every tag for `tags.manage` holders); every change
 | `POST /api/m/tags/{id}/aliases` | Adds an alias (`{"alias"}`). |
 | `DELETE /api/m/tags/{id}/aliases/{name}` | Removes an alias. |
 | `GET /api/m/tags/export` | Every tag as `tags.json` in the [import shape](#import), a download. `tags.manage`. |
-| `POST /api/m/tags/import` | Multipart: `file` (at most 32 MiB), `format` (`auto`, the default, `carl` or `kei`), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "review"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "aliases"}`. Tags the file names no owner for are the viewer's. `tags.import`. `400` for a missing file or an unknown or repeated part; `409` `refused` for an unknown format, a file too big or one that doesn't read. |
+| `POST /api/m/tags/import` | Multipart: `file` (at most 32 MiB), `format` (`auto`, the default, `carl` or `kei`), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "review"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "aliases", "noAliases"}`, `noAliases` being the aliases skipped. Tags the file names no owner for are the viewer's. `tags.import`. `400` for a missing file or an unknown or repeated part; `409` `refused` for an unknown format, a file too big or one that doesn't read. |
 | `GET /api/m/tags/roles` | The roles allowed roles may name: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
 
 Errors on a change:
@@ -299,11 +299,15 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
 
 ## Import
 
-The dashboard's Import page ([above](#dashboard)) and, for operators,
-`kei-kun tags import [--format auto|carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE` import a
-tags file for the bound server through the same code. The command reads `DATABASE_URL`. It doesn't
-migrate, so the bot must have started once. A tag the file names no owner for goes to `--owner`
-(on the dashboard: the importing member).
+The dashboard's Import page ([above](#dashboard)) and the command
+
+```sh
+docker compose exec -T kei-kun /kei-kun tags import [--format carl|kei] [--replace] --dry-run|--yes < tags.json
+```
+
+run the same import ([commands of the running bot](configuration.md#commands-of-the-running-bot)). A tag the file names no owner for goes to the
+importing member: on the command line the one `--by` names, else the bot. `kei-kun tags export > tags.json` writes the
+file `/tags export` does.
 
 The documented shape (`--format kei`, also what `/tags export` writes):
 
@@ -374,7 +378,7 @@ One transaction, under the same name and length rules as the commands:
 | Stored under that name with the same body, embed, options and "Needs review" | **unchanged**; missing aliases are added |
 | Stored with one of them different | **conflict** (`text differs`, `embed differs`, `options differ`, `review differs`), skipped. With `--replace` the tag is **replaced** (`review differs` says when only the flag was). |
 | The name is another tag's alias | **conflict** |
-| Invalid (options included), named twice in the file, no owner (pass `--owner`), or past the tag limit | **skipped** |
+| Invalid (options included), named twice in the file, or past the tag limit | **skipped** |
 | An alias that is invalid (a control character, NUL included, or only dots) | **alias skipped**, the rest imports |
 
 Running the same file twice changes nothing the second time. `--dry-run` runs the whole import and
@@ -384,9 +388,8 @@ In a file without `version`, a body or embed with brace blocks other than the fi
 TagScript. It is stored as written, marked `(review: …)` in the report with the reasons (or `template syntax`), and flagged
 "Needs review" until edited.
 
-The command prints a line per tag and alias, then a summary such as `tags import: 58 created, 0
-replaced, 0 unchanged, 0 conflicts, 2 skipped, 31 aliases added`. A running bot picks the import up
-within 30 s.
+The report has a line per tag and alias, and the counts. Imported tags answer at once. The command exits 1 when a conflict, a skipped tag or
+alias, or a warning left something out.
 
 ## Failure behaviour
 

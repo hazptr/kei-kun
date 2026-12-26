@@ -157,7 +157,7 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
 Every other command is one of the dashboard's API, sent to the running bot over its socket
 ([ADR 0043](adr/0043-local-api.md)): the same checks, applied at once, and marked `CLI` in the
 [audit trail](dashboard.md#audit-trail). It works without `DASHBOARD_BASE_URL`. So far there are commands for `autoresp`, `sticky` and
-`tags`; imports and exports are still the dashboard's (tags also have [`tags import`](tags.md#import)).
+`tags`, and in `levels` for the [resync](levels.md#resync) and the [import](levels.md#importing-from-amari).
 
 ```sh
 docker compose exec kei-kun /kei-kun --help
@@ -166,6 +166,8 @@ docker compose exec kei-kun /kei-kun autoresp add --name hello --pattern hello -
 docker compose exec kei-kun /kei-kun sticky edit channel:rules --every 20
 docker compose exec -T kei-kun /kei-kun tags edit faq --content - < faq.md
 docker compose exec kei-kun /kei-kun tags delete faq --yes
+docker compose exec -T kei-kun /kei-kun tags export > tags.json
+docker compose exec -T kei-kun /kei-kun tags import --dry-run < tags.json
 ```
 
 - **What there is.** `--help` lists the commands, after a feature's name that feature's, and after a command its flags.
@@ -184,10 +186,15 @@ docker compose exec kei-kun /kei-kun tags delete faq --yes
 - **IDs.** A role's ID where a channel goes is refused, and the reverse; a channel or role the bot doesn't list is taken.
 - **What isn't kept.** The bot tidies texts (white space at the end, `60m` as `1h`) and drops parts that show nothing, such as a footer's
   picture without its text. If something that was given is gone, the rest is saved, the command says `not kept: --embed-footer-icon-url` and exits `1`.
-- **`--yes`** confirms a delete. **`--json`** prints the answer as it came. **`--by <user ID>`** acts as that member, with what they may do now;
+- **Files.** A command that takes a file (`< file` in its usage) reads it from standard input, `-T` or `-i` again. Nothing is sent before all of
+  it is read, and JSON that isn't one whole object, as when the stream ended early, is refused. An export is written byte for byte.
+- **Imports.** `--dry-run` reports and writes nothing. If an import leaves something out (a conflict, a skipped entry, a warning, a refusal), the
+  command prints the report, says `left out: conflicts: 2; skipped: 1 (the rest is done)` and exits `1`. `nothing done: refusals: imported` is a refused
+  import, which wrote nothing.
+- **`--yes`** confirms a delete and a change under a dangerous [capability](access.md#catalog), so every import but a dry run. **`--json`** prints the answer as it came. **`--by <user ID>`** acts as that member, with what they may do now;
   without it the bot acts as an administrator.
-- Exit status: `0` done as typed; `1` refused, failed, not all kept, or no bot running; `2` a wrong command line, nothing changed. When the answer is lost after a
-  change was sent, the message says that it may have been done.
+- Exit status: `0` done as typed; `1` refused, failed, not all kept or imported, or no bot running; `2` a wrong command line, nothing changed. When the answer is lost after a
+  change was sent, or the bot failed at it, the message says that it may have been done.
 
 ## Required
 

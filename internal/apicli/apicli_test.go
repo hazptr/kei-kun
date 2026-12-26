@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -51,6 +54,16 @@ type (
 	jars struct {
 		Items []jar  `json:"items"`
 		Next  string `json:"next"`
+	}
+	fillForm struct {
+		Kind    string `json:"kind" default:"any"`
+		DryRun  bool   `json:"dryRun"`
+		Replace bool   `json:"replace"`
+	}
+	filled struct {
+		DryRun  bool     `json:"dryRun"`
+		Skipped int      `json:"skipped" cli:"left out"`
+		Notes   []string `json:"notes" cli:"left out"`
 	}
 	addJar struct {
 		Name   string         `json:"name"`
@@ -100,6 +113,11 @@ type bot struct {
 	by   []string // each request's ByHeader
 	// lose drops the answers of changes, drop all that a new jar was sent but its name.
 	lose, drop bool
+	// fail is the status of every answer but the table, failWith its body; 0 for the bot's own.
+	fail     int
+	failWith string
+	left     int    // what an import says it skipped
+	form     string // the last import's parts, "size=1 file=..."
 }
 
 func (b *bot) jars(r *webapi.Router) {
@@ -133,11 +151,37 @@ func (b *bot) jars(r *webapi.Router) {
 	})
 	webapi.Delete(r, "/jars/{id}", func(*http.Request) (struct{}, error) { return struct{}{}, nil })
 	webapi.Delete(r, "/jars/{id}/labels/{name}", func(*http.Request) (struct{}, error) { return struct{}{}, nil })
+	webapi.Raw(r.Need("jars.fill"), http.MethodPost, "/fill", b.fill, webapi.RawOpts{
+		BodyLimit: 2 << 20, Multipart: true, Req: reflect.TypeFor[fillForm](), Resp: reflect.TypeFor[filled](),
+	})
+	webapi.Raw(r, http.MethodGet, "/photo", func(w http.ResponseWriter, _ *http.Request) error {
+		_, err := io.WriteString(w, photo)
+		return err
+	}, webapi.RawOpts{Files: true})
 	webapi.Delete(r, "/shake", func(*http.Request) (struct{}, error) { return struct{}{}, nil })
 	webapi.Get(r, "/some", func(*http.Request) (pickers.Channels, error) { return pickers.Channels{}, nil })
 	webapi.Get(r, "/channels", func(*http.Request) (pickers.Channels, error) {
 		return pickers.Channels{Channels: []pickers.Channel{{ID: 21, Name: "rules"}, {ID: 22, Name: "both"}, {ID: 23, Name: "both"}}}, nil
 	})
+}
+
+// photo is a file no text output leaves as it is.
+const photo = "\x89PNG\x00\x1b[2J\r\n\xff\u202e"
+
+// fill takes a file as the imports do.
+func (b *bot) fill(w http.ResponseWriter, r *http.Request) error {
+	b.form = ""
+	out := filled{Skipped: b.left, Notes: []string{}}
+	err := webapi.ReadForm(r, func(p *multipart.Part) error {
+		v, err := io.ReadAll(p)
+		b.form += p.FormName() + "=" + string(v) + " "
+		out.DryRun = out.DryRun || p.FormName() == "dryRun" && string(v) == "true" && !b.drop
+		return err
+	}, "file")
+	if err != nil {
+		return err
+	}
+	return webapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // RoundTrip implements http.RoundTripper.
@@ -146,7 +190,7 @@ func (b *bot) RoundTrip(r *http.Request) (*http.Response, error) {
 	s := section(b.t, "jars", b.jars)
 	w := httptest.NewRecorder()
 	if r.URL.Path == apicli.PathCommands {
-		table, err := apicli.NewTable([]*webapi.Section{s}, none)
+		table, err := apicli.NewTable([]*webapi.Section{s}, func(c core.CapID) bool { return c == "jars.fill" })
 		if err != nil {
 			b.t.Fatal(err)
 		}
@@ -164,6 +208,11 @@ func (b *bot) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	b.sent = append(b.sent, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+string(body)))
 	b.by = append(b.by, r.Header.Values(apicli.ByHeader)...)
+	if b.fail != 0 {
+		w.WriteHeader(b.fail)
+		_, _ = w.WriteString(b.failWith) // a recorder takes everything
+		return w.Result(), nil
+	}
 	mux := http.NewServeMux()
 	for _, e := range s.Endpoints {
 		mux.HandleFunc(e.Method+" "+webapi.SectionPrefix+s.Name+e.Path, func(w http.ResponseWriter, r *http.Request) {
@@ -428,6 +477,9 @@ func TestTableRefuses(t *testing.T) {
 			webapi.Get(r, "/x", get)
 			webapi.Patch(r, "/x", func(*http.Request, patch) (lid, error) { return lid{}, nil })
 		}, "answered with something else than its read"},
+		"no limit": {func(r *webapi.Router) {
+			webapi.Raw(r, http.MethodPost, "/x", nil, webapi.RawOpts{Multipart: true, Resp: reflect.TypeFor[jar]()})
+		}, "an upload without a limit"},
 		"no name":     {func(r *webapi.Router) { webapi.Post(r, "/x", to[unnamed]) }, "no JSON name"},
 		"no read":     {func(r *webapi.Router) { webapi.Patch(r, "/x/{id}", to[editJar]) }, "an edit without a read"},
 		"list's read": {func(r *webapi.Router) { webapi.Get(r, "/x", get); webapi.Patch(r, "/x/{id}", to[editJar]) }, "an edit without a read"},
@@ -513,6 +565,31 @@ func TestAnyStatus(t *testing.T) {
 	}
 }
 
+// TestUnsureFailure: after a change the bot failed at, the outcome is open; after one it refused, or a read,
+// it isn't.
+func TestUnsureFailure(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		status int
+		body   string
+		args   []string
+		unsure bool
+	}{
+		{500, `{"error":{"code":"internal","message":"Internal error.","fields":[]}}`, []string{"add", "--size", "1"}, true},
+		{503, `{"error":{"code":"timeout","message":"Took too long.","fields":[]}}`, []string{"add", "--size", "1"}, true},
+		{502, "", []string{"add", "--size", "1"}, true},
+		{503, `{"error":{"code":"busy","message":"Busy.","fields":[]}}`, []string{"add", "--size", "1"}, false},
+		{409, `{"error":{"code":"conflict","message":"Changed.","fields":[]}}`, []string{"add", "--size", "1"}, false},
+		{500, `{"error":{"code":"internal","message":"Internal error.","fields":[]}}`, []string{"list"}, false},
+	} {
+		b := &bot{t: t, fail: tt.status, failWith: tt.body}
+		code, _, errOut := b.run("", append([]string{"jars"}, tt.args...)...)
+		if code != 1 || strings.Contains(errOut, "it may have been done") != tt.unsure {
+			t.Errorf("%d %s to %q = %d, %s", tt.status, tt.body, tt.args, code, errOut)
+		}
+	}
+}
+
 type answered struct{ w *httptest.ResponseRecorder }
 
 func (a answered) RoundTrip(*http.Request) (*http.Response, error) { return a.w.Result(), nil }
@@ -534,5 +611,81 @@ func TestOwnPicker(t *testing.T) {
 		if got := table.Commands[i].Channels; got != "/api/m/"+want+"/channels" {
 			t.Errorf("%q looks in %s", table.Commands[i].Words, got)
 		}
+	}
+}
+
+// TestUpload: a file goes out whole or not at all, after the fields that say what to do with it; only a dry
+// run needs no --yes; and what the import left out fails the command.
+func TestUpload(t *testing.T) {
+	t.Parallel()
+	const file = "{\"jars\": [\"\u00e4\", \"\\ud83d\", {\"a\": 1}]}\n"
+	big := `{"a":"` + strings.Repeat("x", 2<<20) + `"}`
+	for _, tt := range []struct {
+		line, in string
+		left     int
+		drop     bool
+		code     int
+		form     string // what the bot read; "" for nothing sent
+		errOut   string
+	}{
+		{line: "jars|fill|--yes", in: file, form: "kind=any file=" + file + " "},
+		{line: "jars|fill|--dry-run", in: file, left: 2, form: "kind=any dryRun=true file=" + file + " "},
+		{line: "jars|fill|--dry|--replace|--kind|x", in: photo, form: "kind=x dryRun=true replace=true file=" + photo + " "},
+		{line: "jars|fill|--yes", in: file, left: 2, code: 1, form: "kind=any file=" + file + " ", errOut: "kei-kun: left out: skipped: 2 (the rest is done)\n"},
+		{line: "jars|fill|--dry-run", in: file, drop: true, code: 1, form: "kind=any dryRun=true file=" + file + " ", errOut: "not kept: --dry-run"},
+		{line: "jars|fill", in: file, code: 2, errOut: "jars fill needs --yes"},
+		{line: "jars|fill|--replace", in: file, code: 2, errOut: "jars fill needs --yes"},
+		{line: "jars|fill|--dry-run=false", in: file, code: 2, errOut: "jars fill needs --yes"},
+		{line: "jars|fill|--dry-run|false", in: file, code: 2, errOut: "write --dry-run=false"},
+		{line: "jars|fill|--dry-run=yes|--yes", in: file, code: 2, errOut: "neither true nor false"},
+		{line: "jars|fill|--yes|jars.json", in: file, code: 2, errOut: `unexpected "jars.json"`},
+		{line: "jars|fill|--yes|--kind|-", in: file, code: 2, errOut: "reads standard input, once a command"},
+		{line: "jars|fill|--yes", code: 2, errOut: "nothing on standard input (docker exec needs -i)"},
+		{line: "jars|fill|--yes", in: file + file, code: 2, errOut: "no whole JSON file"},
+		{line: "jars|fill|--yes", in: `{"a":1,"a":2}`, code: 2, errOut: "no whole JSON file"},
+		{line: "jars|fill|--yes", in: "{\"a\":\"\xff\"}", code: 2, errOut: "no whole JSON file"},
+		{line: "jars|fill|--yes", in: big, code: 1, errOut: "standard input over 2 MiB"},
+		{line: "jars|fill|--yes", in: big[:2<<20-1] + `"}`, code: 1, errOut: "standard input over 2 MiB"},
+	} {
+		b := &bot{t: t, left: tt.left, drop: tt.drop}
+		code, _, errOut := b.run(tt.in, strings.Split(tt.line, "|")...)
+		if code != tt.code || b.form != tt.form || !strings.Contains(errOut, tt.errOut) || (tt.errOut == "") != (errOut == "") {
+			t.Errorf("%s = %d, %s; sent %.200q", tt.line, code, errOut, b.form)
+		}
+		if (tt.form == "") != (len(b.sent) == 0) {
+			t.Errorf("%s sent %d requests", tt.line, len(b.sent))
+		}
+	}
+	for n := range strings.TrimSpace(file) { // a stream that ends early, wherever
+		b := &bot{t: t}
+		if code, _, errOut := b.run(file[:n], "jars", "fill", "--yes"); code != 2 || len(b.sent) != 0 {
+			t.Errorf("cut at %d = %d, %s", n, code, errOut)
+		}
+	}
+	b := &bot{t: t}
+	var errOut strings.Builder
+	in := io.MultiReader(strings.NewReader(file), iotest.ErrReader(errors.New("gone")))
+	if code := apicli.Run(t.Context(), []string{"jars", "fill", "--yes"}, apicli.Bot{Client: &http.Client{Transport: b}}, nil, in, io.Discard, &errOut); code != 1 ||
+		len(b.sent) != 0 || !strings.Contains(errOut.String(), "read standard input: gone") {
+		t.Errorf("a failing stream = %d, %s", code, errOut.String())
+	}
+}
+
+type full struct{}
+
+func (full) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+// TestDownload: a file is written byte for byte, and one that can't be written whole fails the command.
+func TestDownload(t *testing.T) {
+	t.Parallel()
+	for _, line := range [][]string{{"jars", "photo"}, {"jars", "photo", "--json"}} {
+		if code, out, errOut := (&bot{t: t}).run("", line...); code != 0 || out != photo || errOut != "" {
+			t.Errorf("%q = %d, %q, %s", line, code, out, errOut)
+		}
+	}
+	var errOut strings.Builder
+	b := apicli.Bot{Client: &http.Client{Transport: &bot{t: t}}}
+	if code := apicli.Run(t.Context(), []string{"jars", "photo"}, b, nil, strings.NewReader(""), full{}, &errOut); code != 1 || errOut.String() != "kei-kun: write the answer: no space left\n" {
+		t.Errorf("a full disk = %d, %s", code, errOut.String())
 	}
 }

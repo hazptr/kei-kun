@@ -20,8 +20,7 @@ import (
 // (@everyone, managed, not below the bot's highest role) or the viewer couldn't give by hand (not
 // below their highest role), a role already rewarded, and past MaxRewards. Every change answers
 // the rewards as they now are. A change queues no role sync: members who reached the level
-// before get the reward at their next full sync, which POST /resync queues for every member as
-// `levels resync` does.
+// before get the reward at their next full sync, which POST /resync queues for every member.
 
 var _ webapi.Provider = (*Module)(nil)
 
@@ -270,8 +269,8 @@ func (m *Module) resyncPreview(r *http.Request) (ResyncPreview, error) {
 }
 
 // resync answers POST /resync: a full sync queued for every member in the server whose XP reaches
-// the lowest reward, or for req.Member alone whatever their XP, as `levels resync [--member]`
-// (Resync) does, rolesync woken to take them; the count and the outbox after. Allowed while levels
+// the lowest reward, or for req.Member alone whatever their XP (Resync),
+// rolesync woken to take them; the count and the outbox after. Allowed while levels
 // is in Shadow, where the rows are logged; refused with reward_roles off, where they'd be deleted,
 // and while levels is Off.
 func (m *Module) resync(r *http.Request, req ResyncRequest) (Resynced, error) {

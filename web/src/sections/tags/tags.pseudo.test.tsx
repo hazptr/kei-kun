@@ -174,6 +174,7 @@ describe("tags section in en-XA", () => {
       conflicts: 1,
       skipped: 0,
       aliases: 0,
+      noAliases: 0,
     };
     const { api } = answering(
       staff([sectionOf("tags", "Tags")], ["tags.manage", "tags.import"]),

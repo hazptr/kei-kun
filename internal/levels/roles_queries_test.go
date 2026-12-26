@@ -349,7 +349,7 @@ func TestReconcileQueuesSync(t *testing.T) {
 	}
 }
 
-// TestResync: `levels resync` queues a full sync for every member in the server whose XP reaches
+// TestResync: a resync queues a full sync for every member in the server whose XP reaches
 // the lowest reward, across pages, merging into rows already there; with a member, that member
 // alone whatever their XP; nothing without rewards.
 func TestResync(t *testing.T) {

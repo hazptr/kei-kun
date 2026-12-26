@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -75,6 +76,19 @@ func TestReadForm(t *testing.T) {
 				t.Errorf("%q, %v; want %d", file, err, tt.status)
 			}
 		})
+	}
+	whole, err := io.ReadAll(formRequest(t, room, "flag", "true", "file", "abcd").Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range len(whole) - len("--\r\n") { // a connection that ends early, wherever: never a form without its last parts
+		r := formRequest(t, room)
+		_, boundary, _ := bytes.Cut(whole[:bytes.IndexByte(whole, '\r')], []byte("--"))
+		r.Header.Set("Content-Type", "multipart/form-data; boundary="+string(boundary))
+		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(whole[:n]), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		if err := webapi.ReadForm(r, func(p *multipart.Part) error { _, err := io.ReadAll(p); return err }); !refusedAs(err, 400) {
+			t.Errorf("cut at %d of %d: %v", n, len(whole), err)
+		}
 	}
 	json := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/x", strings.NewReader("{}"))
 	json.Header.Set("Content-Type", "application/json")

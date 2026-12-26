@@ -213,7 +213,7 @@ func TestImportOwnerAndLimits(t *testing.T) {
 	ctx := t.Context()
 	g := discordtest.GuildID
 	rep, err := Import(ctx, e.pool, g, &File{Tags: []FileTag{{Name: "orphan", Content: "x"}}}, ImportOptions{})
-	if err != nil || rep.Lines[0].Action != ActSkipped || !strings.Contains(rep.Lines[0].Detail, "--owner") {
+	if err != nil || rep.Lines[0].Action != ActSkipped || !strings.Contains(rep.Lines[0].Detail, "no owner") {
 		t.Errorf("no owner: %+v, %v", rep, err)
 	}
 	aliases := make([]string, MaxAliases+1)

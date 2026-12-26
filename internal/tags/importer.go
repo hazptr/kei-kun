@@ -73,6 +73,9 @@ func ReadFile(data []byte, format string) (File, []string, error) {
 		if f.Version < 0 || f.Version > fileVersion {
 			return File{}, nil, fmt.Errorf("read tags file: unknown version %d", f.Version)
 		}
+		if f.Tags == nil {
+			return File{}, nil, errors.New("read tags file: no tags list")
+		}
 		return f, nil, nil
 	case FormatCarl:
 		ts, warnings, err := carltags.Parse(data)
@@ -454,7 +457,7 @@ func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *File
 	owner := cmp.Or(ft.OwnerID, o.Owner)
 	switch {
 	case owner == 0:
-		line.Action, line.Detail = ActSkipped, "no owner: pass --owner"
+		line.Action, line.Detail = ActSkipped, "no owner"
 		return 0, nil
 	case count >= MaxTags:
 		line.Action, line.Detail = ActSkipped, fmt.Sprintf("tag limit (%d) reached", MaxTags)

@@ -4,7 +4,7 @@ Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for 
 levels on a fixed curve. The package counts XP, gives reward roles, announces
 level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the dashboard: the
 chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
-reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
+reward roles of the levels members reach (with a [resync](#resync)), the level-up
 announcements, the Rewards page, health and the notices of dropped XP; and it keeps track of
 members who leave and rejoin; it imports Amari's XP from its leaderboard export; and staff change a
 member's XP with `/xp` or on their page.
@@ -266,7 +266,7 @@ quick off and on, not deleted yet, still gives its role.
 **In Shadow**, whatever `reward_roles` says, the module computes each change, logs `would sync roles` at
 info with the member, the level and the roles, counts it in health with the last 5 members, makes
 no call and deletes the row. Nothing is posted to the mod log. What it skipped is caught up by
-`levels resync` once the module runs On with `reward_roles` on.
+a [resync](#resync) once the module runs On with `reward_roles` on.
 
 **The queue**: 2 workers, 1,000 items, 30 s per item, never expiring, paused while a global rate
 limit reset is pending and on route `roles` after 5 transient failures within a minute (5 s,
@@ -276,7 +276,7 @@ runs what waits beside the last flush, inside the host's budget; the rest keep t
 next start.
 
 **Rewards added later** reach the members already past their level at their next full sync; a
-resync (the Rewards page's **Sync roles**, or `levels resync`) gives them to everyone now.
+resync (the Rewards page's **Sync roles**, or `levels resync set`) gives them to everyone now.
 
 ### Resync
 
@@ -284,22 +284,18 @@ The Rewards page's **Sync roles**, the member page's **Sync roles** for one memb
 `levels.rewards`) and the command
 
 ```sh
-docker compose exec kei-kun /kei-kun levels resync [--member USER_ID]
+docker compose exec kei-kun /kei-kun levels resync set [--member USER_ID]
 ```
 
-queue the same rows. The command queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
+do the same ([commands of the running bot](configuration.md#commands-of-the-running-bot); `levels resync show` counts first). A resync queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
 the lowest rewarded level, in pages of 1,000 by member, or for the one member given whatever their
-XP (below the lowest reward it removes reward roles), merging into syncs already queued, and prints
-`levels resync: <n> members queued`. It reads `DATABASE_URL` (one attempt) and the binding, never
-migrates, and calls nothing on Discord: the running bot's `rolesync` takes the rows within 30 s.
+XP (below the lowest reward it removes reward roles), merging into syncs already queued. `rolesync` takes the rows at once.
 Members already right cost no call, so a resync of the whole server costs Discord only the
 changes. Run it after adding a reward that members already passed, and after
 turning on `reward_roles`.
 
-While `reward_roles` is off (except in Shadow) a resync is refused and queues nothing: the dashboard's
-confirmation says *Give reward roles: off*, and the command prints `levels.reward_roles is off,
-nothing queued` and exits 1. While the module is Off the dashboard has no *Sync roles*. The command reads the stored settings: when `settings set levels
-reward_roles true` didn't print `applied`, restart the bot before the resync, or it deletes the rows.
+While `reward_roles` is off (except in Shadow) a resync is refused and queues nothing: *Give reward roles: off*. So is one while the module is
+Off, when the dashboard has no *Sync roles*.
 
 ## Importing from Amari
 
@@ -308,11 +304,11 @@ file the server's admin saves from Amari's website. kei-kun never calls Amari. T
 **Import** page (`levels.import`) and the command
 
 ```sh
-docker compose exec kei-kun /kei-kun levels import-amari [--dry-run] [--replace] [--allow-incomplete] [--map levels|raw] [--by USER_ID] FILE
+docker compose exec -T kei-kun /kei-kun levels import dry-run [--replace] [--allow-incomplete] [--map raw] < amari.json
+docker compose exec -T kei-kun /kei-kun levels import set --yes [--replace] [--allow-incomplete] [--map raw] < amari.json
 ```
 
-run the same import (the command reads `DATABASE_URL` and the binding, never migrates; the file is
-inside the container, for example in a mounted directory).
+run the same import, the first as a dry run ([commands of the running bot](configuration.md#commands-of-the-running-bot)).
 
 **The file**: at most 20 MiB and 200,000 members. Read: `guild` (the server), `guild_name`,
 `taken_at`, `rewards` (`roleID`, `level`), `roles` (`name`, `color`), and `leaderboard`: `members`
@@ -341,20 +337,19 @@ change with the curve. Both are capped at 1,000,000,000.
 - an earlier import wrote XP (`xp_changes` rows `via 'import'`), unless `--replace`.
 
 **The run** is one transaction. It takes the import lock first: a second import while one runs,
-from the dashboard or the command, is refused (`409` `import_running`; the command exits 1 with
-`import running`). The dashboard also reads one upload at a time: another upload while one is read
+from the dashboard or the command, is refused (`409` `import_running`). The bot also reads one upload at a time: another upload while one is read
 is `409` `import_running` too. A write then takes the flush's lock, so a flush waits and adds its XP on top, and
 locks the members' rows in user order. Every member whose XP differs from the mapping's gets it
 (a member without a row gets one, in the server until reconcile says otherwise; messages, this week's XP and
-`left_at` of a held row are kept; a written dashboard import runs reconcile at once, the command's
-waits for the hourly run, and one while the module is Off for the next start in Shadow or On), with one `xp_changes` row each (`via 'import'`, the actor:
-the dashboard's viewer or `--by`, reason `Amari import`). Members kept here that the file lacks are
+`left_at` of a held row are kept; a written import runs reconcile at once, one while the
+module is Off at the next start in Shadow or On), with one `xp_changes` row each (`via 'import'`, the actor:
+the viewer, on the command line `--by` or the bot, reason `Amari import`). Members kept here that the file lacks are
 left alone. No role sync is queued and nothing is announced. A second run with `--replace` and the
-same file writes nothing. Once the file is read, a dashboard import runs on when its page is closed;
+same file writes nothing. Once the file is read, an import runs on when its page is closed or the command stopped;
 a shutdown of the bot ends it, with nothing written.
 
 **Its state** (`GET /import`) stays on the page, also after leaving it: that an import runs, else when the
-last one was written, by either way, and what it added and changed; then, until reconcile ran through,
+last one was written, and what it added and changed; then, until reconcile ran through,
 *Marking members who left*; then *Sync roles*, until every member's sync was queued since, or a link to
 *Rewards* while *Give reward roles* is off. While the module is Off it says *Not synced: Levels is Off* in place of these, until every sync was queued.
 
@@ -363,9 +358,8 @@ refusals and warnings; members to add, to change and unchanged; earlier imported
 mismatches (the first 100 listed); members per level at Amari, after the mapping and here now;
 the 20 members with the most Amari XP with their XP before and after; and Amari's rewards beside
 the configured ones (by role: Amari's level, ours, and whether they match). Rewards are never
-written: configure them on the Rewards page. The dry run runs in a `READ ONLY` transaction and
-exits 0 whatever it would refuse; a refused import exits 1. The command prints the report; the
-page shows it, and the dashboard's import is in the audit trail (`Amari import: 12,000 members,
+written: configure them on the Rewards page. The dry run runs in a `READ ONLY` transaction; its
+command exits 0 whatever it would refuse, a refused import's 1. An import is in the audit trail (`Amari import: 12,000 members,
 9,000 added, 2,500 changed`, or `Amari import refused: imported`).
 
 ### Cutover
@@ -378,9 +372,8 @@ In this order:
    giving roles (both give the same roles for a few minutes);
 3. Amari's levelling stopped;
 4. the leaderboard exported, then a dry run and the import;
-5. reconcile run, so imported members who have left are marked left: a minute or two after a
-   dashboard import (it runs reconcile at once), up to an hour after the command's; of one while the
-   module is Off, about 2 minutes after the next start in Shadow or On;
+5. reconcile run, so imported members who have left are marked left: a minute or two after the
+   import; of one while the module is Off, about 2 minutes after the next start in Shadow or On;
 6. **Sync roles** on the Rewards page: every member's roles matched to their imported level.
 
 XP kei-kun counted before the import is replaced (Amari counted the same messages); XP earned
@@ -610,8 +603,8 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs make their changes: `on`, `off` (`reward_roles` off: dropped), `shadow` (logged, no role changed: the module in Shadow) or `feature_off` (none made: the module Off). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
 | `POST /api/m/levels/rewards` | Adds a reward (`{"level", "role"}`) and answers the rewards as `GET` does. |
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
-| `GET /api/m/levels/resync` | `{"members", "syncs"}`: how many members a resync would queue now (`syncs` as in the rewards), counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
-| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged; `422` `validation`, nothing queued, while they are `off` or `feature_off`. |
+| `GET /api/m/levels/resync` | `{"members", "syncs"}`: how many members a resync would queue now (`syncs` as in the rewards), counted page by page through the resync's own query; `?member=<id>`: `1`, the one member. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
+| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP. Answers `{"queued", "outbox"}`. Allowed while syncs are `shadow`, where the rows are logged; `422` `validation`, nothing queued, while they are `off` or `feature_off`. |
 | `GET /api/m/levels/leaderboard` | `{"items": [row…], "next", "people"}`: the members in the server with saved XP, most first, ties by ID. A row is `rank` (equal XP, equal rank), `user`, `level`, `xp` and `messages` (`null` after an import); `people` names them. `?limit=` 1 to 100 (50), `?before=` the last page's `next`, `?q=` only members whose name contains it or whose ID (or mention) it is, still at their place among all. The cursor carries the last row's place, so the next page doesn't count. A page reads its own rows through `xp_rank_idx`; a search passes over the ranked members once (50,000 members, a name matching all: under 0.1 s). |
 | `GET /api/m/levels/members/{user}` | `{"xp", "week", "level", "into", "need", "rank", "messages", "changes", "people"}`: XP, `week` (this week's) and messages with what is unsaved, `into` of `need` XP through the level, `rank` as `/rank`'s (`0`: not ranked), `messages` `null` after an import. All zero for someone without XP. `changes`, only for `levels.xp`: the newest 10, each `id`, `actor` (`null`: nobody named), `via` (`command`, `dashboard`, `import`, `cli`), `oldXp`, `newXp`, `reason`, `at`; `people` names their actors. `404` when `{user}` isn't an ID. |
 | `POST /api/m/levels/members/{user}/xp` | Changes the member's XP for `levels.xp`: `{"op", "amount", "reason", "once", "base"}`, `op` `set`, `add` or `remove`, `once` an ID made up per change (at most 64 characters; the same one again changes nothing more), `base` for `set` the `id` of the newest change shown (`0` none). Answers `{"oldXp", "newXp", "oldLevel", "newLevel"}`. `422` `validation` for `amount`, `reason`, a bot or a `once` used for another change, and while the module is Off; `409` `conflict` for a `set` when a newer change exists; `404` for an ID no account has; `503` `discord_unavailable`, or `xp_unsaved` when the database takes no writes (nothing changed). Audited. |

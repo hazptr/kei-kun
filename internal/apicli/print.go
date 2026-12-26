@@ -219,6 +219,9 @@ func usageOf(cmd *Command) string {
 	if cmd.Confirm {
 		text += " --yes"
 	}
+	if cmd.Upload > 0 {
+		text += " < file"
+	}
 	return text
 }
 

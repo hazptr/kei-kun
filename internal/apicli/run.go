@@ -37,8 +37,10 @@ func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(forma
 func Run(ctx context.Context, args []string, bot Bot, builtin []string, in io.Reader, out, errOut io.Writer) int {
 	c := client{bot: bot, builtin: builtin, in: in, lists: map[string][]thing{}}
 	err := c.run(ctx, args)
-	// The exit status is the result: a failed write has nowhere to go.
-	_, _ = io.WriteString(out, c.out.String())
+	if _, werr := io.WriteString(out, c.out.String()); werr != nil && err == nil {
+		err = fmt.Errorf("write the answer: %w", werr) // half a file must not look whole
+	}
+	// The exit status is the result: a failed write there has nowhere to go.
 	_, _ = io.WriteString(errOut, c.note)
 	if err == nil {
 		return exitOK
@@ -153,20 +155,20 @@ func (c *client) do(ctx context.Context, cmd *Command, l *line) error {
 			return err
 		}
 	}
-	var body any // none for a request without one
-	if cmd.Fields != nil {
-		if body, err = c.body(ctx, cmd, l, before); err != nil {
-			return err
-		}
-	}
-	answer, err := c.bot.Call(ctx, cmd.Method, target, body)
+	body, send, err := c.request(ctx, cmd, l, before)
 	if err != nil {
-		if _, refused := errors.AsType[*Refused](err); !refused && cmd.Method != http.MethodGet {
+		return err
+	}
+	answer, err := c.bot.Call(ctx, cmd.Method, target, send)
+	if err != nil {
+		if cmd.Method != http.MethodGet && unsure(err) {
 			return fmt.Errorf("%w; it may have been done", err)
 		}
 		return err
 	}
 	switch {
+	case cmd.Download:
+		c.out.Write(answer)
 	case l.json:
 		c.out.WriteString(visible(string(answer)) + "\n") // JSON still: what it writes out is in strings
 	case cmd.Method == http.MethodDelete:
@@ -176,10 +178,13 @@ func (c *client) do(ctx context.Context, cmd *Command, l *line) error {
 			return err
 		}
 	}
-	if lost := notKept(cmd.Fields, body, answer); len(lost) > 0 {
-		return fmt.Errorf("not kept: --%s (the rest is saved)", strings.Join(lost, ", --"))
-	}
-	return nil
+	return whole(cmd, l, body, answer)
+}
+
+// unsure reports whether the bot may have done what err is the failure of: no answer came, or it failed at it.
+func unsure(err error) bool {
+	r, refused := errors.AsType[*Refused](err)
+	return !refused || slices.Contains([]string{"", webapi.CodeInternal, webapi.CodeTimeout}, r.Code)
 }
 
 // params replaces the path's parameters by args: an ID as it is, a row's name by its ID.
@@ -260,7 +265,7 @@ func (c *client) named(ctx context.Context, p, name string) (string, error) {
 // anything else as it is. An ID of the other kind is refused.
 func (c *client) id(ctx context.Context, want, v string) (string, error) {
 	kind, name, _ := strings.Cut(v, ":")
-	lists := map[string]string{"channel": c.cmd.Channels, "role": c.cmd.Roles}
+	lists := map[string]string{"channel": c.cmd.Channels, "role": c.cmd.Roles, "member": ""}
 	p, known := lists[want]
 	if _, err := strconv.ParseUint(v, 10, 64); known && err == nil {
 		return v, c.notOther(ctx, want, v, lists)

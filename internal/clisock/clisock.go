@@ -79,8 +79,9 @@ func removeLeftover(path string) error {
 // as the kernel also takes connects for a bot that is paused.
 func Client(path string, limit time.Duration) *http.Client {
 	return &http.Client{Timeout: limit, Transport: &http.Transport{
-		DisableKeepAlives: true, // one command, one request
-		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, path) },
+		// Not DisableKeepAlives: a server told to close does so at once when it refuses an upload half read, and
+		// the refusal is lost with the connection.
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, path) },
 	}}
 }
 

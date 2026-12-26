@@ -929,6 +929,7 @@ describe("tag import", () => {
     conflicts: 1,
     skipped: 0,
     aliases: 0,
+    noAliases: 0,
   };
   function importApi() {
     const forms: Record<string, string>[] = [];

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -32,7 +31,7 @@ func (c *client) body(ctx context.Context, cmd *Command, l *line, before []byte)
 	}
 	// An object before the fields in it, whichever was written first.
 	slices.SortStableFunc(l.set, func(a, b given) int { return len(a.path) - len(b.path) })
-	stdin := false
+	stdin := cmd.Upload > 0 // it is the file
 	for _, g := range l.set {
 		if g.value == "-" && stdin {
 			return nil, usagef("- reads standard input, once a command")
@@ -165,16 +164,25 @@ const maxInput = 1 << 20
 
 // stdin is the text on standard input, without the line end a file ends with.
 func (c *client) stdin() (string, error) {
-	b, err := io.ReadAll(io.LimitReader(c.in, maxInput+1))
-	switch {
-	case err != nil:
-		return "", fmt.Errorf("read standard input: %w", err)
-	case len(b) > maxInput:
-		return "", errors.New("standard input over 1 MiB")
-	case len(bytes.TrimSpace(b)) == 0:
-		return "", usagef("nothing on standard input (docker exec needs -i); for an empty text give ''")
+	b, err := c.input(maxInput)
+	if err != nil {
+		return "", err
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"), nil
+}
+
+// input is all of standard input, at most limit bytes; none is an error.
+func (c *client) input(limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(c.in, limit+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("read standard input: %w", err)
+	case int64(len(b)) > limit:
+		return nil, fmt.Errorf("standard input over %d MiB", limit>>20)
+	case len(bytes.TrimSpace(b)) == 0:
+		return nil, usagef("nothing on standard input (docker exec needs -i); for an empty text give ''")
+	}
+	return b, nil
 }
 
 // value is s as f's JSON value, names of channels and roles looked up.
@@ -186,9 +194,12 @@ func (c *client) value(ctx context.Context, f *Field, s string) (any, error) {
 	if f.List {
 		words = strings.Split(s, ",")
 	}
-	kind := "channel"
-	if strings.Contains(strings.ToLower(f.Name), "role") {
+	kind, name := "channel", strings.ToLower(f.Name)
+	switch {
+	case strings.Contains(name, "role"):
 		kind = "role"
+	case strings.Contains(name, "member"), strings.Contains(name, "user"):
+		kind = "member"
 	}
 	for i, item := range words {
 		id, err := c.id(ctx, kind, strings.TrimSpace(item))

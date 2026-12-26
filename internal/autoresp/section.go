@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,7 +66,10 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.GetPlain(all, PathRoles, m.roles)
 	webapi.GetPlain(all, PathTags, m.pickTags)
 	webapi.Raw(imp, http.MethodPost, PathImport, m.importTriggers,
-		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
+		webapi.RawOpts{
+			BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true,
+			Req: reflect.TypeFor[ImportForm](), Resp: reflect.TypeFor[ImportReport](),
+		})
 }
 
 // listRules answers GET /rules: a page in match order.

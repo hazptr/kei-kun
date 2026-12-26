@@ -57,6 +57,14 @@ export const ImportDryRun = "dryRun"; // "true": write nothing, answer what woul
  */
 export const ImportReplace = "replace"; // "true": a stored tag whose body, embed or options differ gets the file's
 /**
+ * ImportForm is the import's form besides the file.
+ */
+export interface ImportForm {
+  format: string; // carl, kei, or auto to tell them apart
+  dryRun: boolean; // write nothing, answer what would happen
+  replace: boolean; // a stored tag whose body, embed or options differ gets the file's
+}
+/**
  * Formats a file to import may have.
  */
 export const FormatKei = "kei"; // the import shape (docs/tags.md#import), what an export writes
@@ -234,6 +242,7 @@ export interface ImportReport {
   conflicts: number /* int */;
   skipped: number /* int */;
   aliases: number /* int */;
+  noAliases: number /* int */; // aliases skipped
 }
 /**
  * ImportLine is one tag or alias of an ImportReport.

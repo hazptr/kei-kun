@@ -145,7 +145,7 @@ SET attempts = attempts + 1, next_at = now() + make_interval(secs => sqlc.arg(de
 WHERE guild_id = $1 AND user_id = $2 AND gen = sqlc.arg(gen)::bigint;
 
 -- name: ResyncCandidates :many
--- A resync's members (`levels resync`, the dashboard's resync and its count): up to page_size
+-- A resync's members (Resync and its count): up to page_size
 -- members in the server after user_id after, in user order, whose XP reaches the lowest rewarded
 -- level.
 SELECT x.user_id
@@ -164,7 +164,7 @@ ON CONFLICT (guild_id, user_id) DO UPDATE
 SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;
 
 -- name: ResyncMember :exec
--- `levels resync --member`: the member gets a full sync, merged into a row already there, whatever
+-- A resync of one member: they get a full sync, merged into a row already there, whatever
 -- their XP (below the lowest reward it removes reward roles).
 INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
 VALUES ($1, $2, NULL, now(), 0)

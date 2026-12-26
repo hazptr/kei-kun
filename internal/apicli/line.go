@@ -27,6 +27,9 @@ type given struct {
 	inline bool // written --name=value
 }
 
+// dryRun reports whether g has the command change nothing.
+func (g given) dryRun() bool { return g.field.Name == "dryRun" && g.value == "true" }
+
 // flag is a field that can be given, and the way to it in the request.
 type flag struct {
 	field *Field
@@ -213,17 +216,18 @@ func (p *words) finish() error {
 		return usagef("empty argument\nusage: %s", usageOf(p.cmd))
 	case p.cmd.Read != "" && !slices.ContainsFunc(p.l.set, func(g given) bool { return !g.field.Base }):
 		return usagef("nothing to change; --help lists the flags")
-	case p.cmd.Confirm && !p.l.yes:
+	case p.cmd.Confirm && !p.l.yes && !slices.ContainsFunc(p.l.set, given.dryRun):
 		return usagef("%s needs --yes", strings.Join(p.cmd.Words, " "))
 	}
 	p.l.args = p.args
 	return nil
 }
 
-// loneField is the only field flags have besides a version; nil for more or none.
+// loneField is the only field flags have besides a version, if it has to be given; nil for more or none. One that
+// may be left out takes its flag: without it the command means something else.
 func loneField(flags []flag) *flag {
 	flags = slices.DeleteFunc(slices.Clone(flags), func(f flag) bool { return f.field.Base })
-	if len(flags) != 1 {
+	if len(flags) != 1 || flags[0].field.Optional {
 		return nil
 	}
 	return &flags[0]

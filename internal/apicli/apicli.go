@@ -4,6 +4,11 @@
 // turns the command line into a request and prints the answer.
 package apicli
 
+import (
+	"slices"
+	"strings"
+)
+
 // PathCommands answers GET with the Table. Only the socket has it.
 const PathCommands = "/api/cli/commands"
 
@@ -23,7 +28,15 @@ type Command struct {
 	Read    string  `json:"read"`
 	Fields  []Field `json:"fields,omitzero"` // the request's; nil for one without a body
 	Confirm bool    `json:"confirm"`
-	Help    string  `json:"help"`
+	// Upload is the most bytes the form of a command that sends a file may have; 0 for any other command.
+	Upload int64 `json:"upload"`
+	// Download is an answer that is a file, written as it came.
+	Download bool `json:"download"`
+	// Undone are the answer's fields that say what a change didn't do, and Says is what they mean: the words of
+	// their tag, cli:"left out" or cli:"nothing done".
+	Undone []string `json:"undone"`
+	Says   string   `json:"says"`
+	Help   string   `json:"help"`
 	// Channels and Roles are the paths that list the server's, to look up "channel:rules" and "role:Mods".
 	Channels string `json:"channels"`
 	Roles    string `json:"roles"`
@@ -74,19 +87,23 @@ func (f *Field) needed() bool {
 	return !f.List && !f.Null && !f.Optional && (f.Kind == KindNumber || f.Kind == KindID || f.Kind == KindTime)
 }
 
-// Open are the sections whose routes have no commands yet; "dashboard" stands for its own routes.
+// Open are the sections, and the paths in one, whose routes have no commands yet; "dashboard" stands for its
+// own routes.
 func Open() []string {
 	return []string{
-		"antispam", "botmsg", "dashboard", "emoji", "github", "levels", "mod", "modlog", "settings", "shadowlog", "starboard",
+		"antispam", "botmsg", "dashboard", "emoji", "github", "levels/cards", "levels/leaderboard", "levels/members",
+		"levels/rewards", "mod", "modlog", "settings", "shadowlog", "starboard",
 	}
+}
+
+// isOpen reports whether the route at p in section has no command yet.
+func isOpen(section, p string) bool {
+	return slices.ContainsFunc(Open(), func(o string) bool { return strings.HasPrefix(section+p+"/", o+"/") })
 }
 
 // Skipped are the routes without a command in the other sections, each with the reason.
 func Skipped() map[string]string {
 	return map[string]string{
-		"POST /api/m/autoresp/import":     "no uploads yet",
 		"POST /api/m/autoresp/test-image": "only tries an unsaved form",
-		"POST /api/m/tags/tags/import":    "no uploads yet",
-		"GET /api/m/tags/tags/export":     "no downloads yet",
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -28,7 +29,10 @@ const (
 
 // importRoutes registers the import's state, the dry run and the import on r (levels.import).
 func (m *Module) importRoutes(r *webapi.Router) {
-	o := webapi.RawOpts{BodyLimit: MaxImportFile + formSlack, Timeout: importTimeout, Multipart: true}
+	o := webapi.RawOpts{
+		BodyLimit: MaxImportFile + formSlack, Timeout: importTimeout, Multipart: true,
+		Req: reflect.TypeFor[ImportForm](), Resp: reflect.TypeFor[ImportReport](),
+	}
 	dry := o
 	dry.Query = true
 	webapi.Raw(r, http.MethodPost, PathImportDryRun, m.postImportDryRun, dry)
@@ -64,7 +68,7 @@ func (m *Module) postImport(w http.ResponseWriter, r *http.Request) error {
 // runImport reads the form, runs the import as the viewer and writes the report, the reward
 // roles named from the cache where it has them; a write's summary goes to the audit trail.
 // One upload is read at a time (importBusy, 409 import_running), so parallel uploads don't each
-// hold a decoded file; the advisory lock then orders it against the CLI's. A written import wakes
+// hold a decoded file; the advisory lock then orders it against another bot's. A written import wakes
 // reconcile, which marks the imported members who have left. Once the file is read a write no longer
 // depends on the request: closing the page doesn't stop it, and GET /import tells how it went. The
 // module's jobs ending do, so no shutdown waits for it.

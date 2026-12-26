@@ -17,8 +17,8 @@ export const PathRewards = "/rewards";
 export const PathReward = "/rewards/{role}";
 /**
  * PathResync queues a full role sync for every member in the server whose XP reaches the
- * lowest reward, as `kei-kun levels resync` does (POST: ResyncRequest, answered with
- * Resynced); with a member, that member alone whatever their XP, as `levels resync --member`.
+ * lowest reward (POST: ResyncRequest, answered with
+ * Resynced); with a member, that member alone whatever their XP.
  * GET counts them through the same code (ResyncPreview), for the confirmation; ?member=<id>
  * counts the one member.
  */
@@ -472,6 +472,14 @@ export const PathImportDryRun = "/import/dry-run";
  */
 export const PathImport = "/import";
 /**
+ * ImportForm is the import's form, and its dry run's, besides the file.
+ */
+export interface ImportForm {
+  map: string; // levels keeps each member's Amari level, raw their XP
+  replace: boolean; // import although an earlier import wrote XP
+  allowIncomplete: boolean; // import an export that missed pages
+}
+/**
  * ImportState is GET /import: the import that runs and the last one that wrote.
  */
 export interface ImportState {
@@ -480,7 +488,7 @@ export interface ImportState {
    */
   running: ImportRun | null;
   /**
-   * Last is the last written import, the CLI's too; null: none yet.
+   * Last is the last written import; null: none yet.
    */
   last: LastImport | null;
   /**
@@ -517,7 +525,7 @@ export const MapRaw = "raw";
  */
 export const MaxImportFile = 20 << 20;
 /**
- * CodeImportRunning is another import (the CLI's or the dashboard's) holding the lock: 409.
+ * CodeImportRunning is another import holding the lock: 409.
  */
 export const CodeImportRunning = "import_running";
 /**

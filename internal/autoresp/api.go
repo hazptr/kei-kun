@@ -52,6 +52,12 @@ const (
 	ImportReplace = "replace" // "true": a stored rule that differs gets the file's fields
 )
 
+// ImportForm is the import's form besides the file.
+type ImportForm struct {
+	DryRun  bool `json:"dryRun"`  // write nothing, answer what would happen
+	Replace bool `json:"replace"` // a stored rule that differs gets the file's fields
+}
+
 // The image test's parts (PathTestImage).
 const (
 	ImageTestRule = "rule" // a Test as JSON, its message not read
@@ -307,15 +313,15 @@ type ImportReport struct {
 	DryRun bool         `json:"dryRun"`
 	Lines  []ImportLine `json:"lines"`
 	// Warnings are the file's entries without a trigger text, left out.
-	Warnings []string `json:"warnings"`
+	Warnings []string `json:"warnings" cli:"left out"`
 	// The counts of Lines by action.
 	Created   int `json:"created"`
 	Replaced  int `json:"replaced"`
 	Unchanged int `json:"unchanged"`
-	Conflicts int `json:"conflicts"`
-	Skipped   int `json:"skipped"`
+	Conflicts int `json:"conflicts" cli:"left out"`
+	Skipped   int `json:"skipped" cli:"left out"`
 	// Off is how many of the created and replaced rules came switched off.
-	Off int `json:"off"`
+	Off int `json:"off" cli:"left out"`
 }
 
 // ImportLine is one trigger of an ImportReport.

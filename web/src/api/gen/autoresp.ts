@@ -67,6 +67,13 @@ export const ImportReplace = "replace"; // "true": a stored rule that differs ge
  * The import form's parts (PathImport).
  */
 export type Import = typeof ImportFile | typeof ImportDryRun | typeof ImportReplace;
+/**
+ * ImportForm is the import's form besides the file.
+ */
+export interface ImportForm {
+  dryRun: boolean; // write nothing, answer what would happen
+  replace: boolean; // a stored rule that differs gets the file's fields
+}
 export const ImageTestRule = "rule"; // a Test as JSON, its message not read
 export const ImageTestFile = "file"; // the image, at most 8 MiB: a PNG, JPEG or WebP
 /**

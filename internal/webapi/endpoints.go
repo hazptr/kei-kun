@@ -63,7 +63,7 @@ func Raw(r *Router, method, path string, h func(w http.ResponseWriter, r *http.R
 	}
 	r.add(Endpoint{
 		Method: method, Path: path, Kind: kind, BodyLimit: o.BodyLimit, Timeout: o.Timeout, Files: o.Files,
-		Multipart: o.Multipart, Serve: h,
+		Multipart: o.Multipart, Req: o.Req, Resp: o.Resp, Serve: h,
 	})
 }
 

@@ -12,8 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The dashboard's import and export (ADR 0016 §8): the import reads the same formats as the
-// CLI through the same core (Import), the export is /tags export's file.
+// The dashboard's import and export (ADR 0016 §8): the import is Import's, the export /tags export's file.
 
 // importTimeout bounds an import or export request: one transaction over at most 1,000 tags.
 const importTimeout = time.Minute
@@ -88,6 +87,9 @@ func importRefused(msg core.Msg) error {
 
 // exportTags answers GET /tags/export: every tag as /tags export's file, a download.
 func (m *Module) exportTags(w http.ResponseWriter, r *http.Request) error {
+	if err := webapi.Params(r); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
 	body, _, err := m.export(r.Context())
 	if err != nil {
 		return err
@@ -122,6 +124,7 @@ func (r *Report) Wire(dryRun bool, warnings []string) ImportReport {
 		DryRun: dryRun, Lines: make([]ImportLine, len(r.Lines)), Warnings: warnings,
 		Created: r.Count(ActCreated), Replaced: r.Count(ActReplaced), Unchanged: r.Count(ActUnchanged),
 		Conflicts: r.Count(ActConflict), Skipped: r.Count(ActSkipped), Aliases: r.Count(ActAlias),
+		NoAliases: r.Count(ActNoAlias),
 	}
 	if out.Warnings == nil {
 		out.Warnings = []string{}

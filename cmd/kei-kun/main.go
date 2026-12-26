@@ -4,10 +4,8 @@
 // (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
 // (settingscli.go), `kei-kun invite` prints the link that adds the bot with the permissions
-// its modules need (invite.go), `kei-kun tags import` imports tags (tagscli.go), `kei-kun
-// levels resync` queues role syncs and `kei-kun levels import-amari` imports Amari's XP
-// (levelscli.go), and `kei-kun access check` explains a member's
-// access (accesscli.go).
+// its modules need (invite.go), and `kei-kun access check` explains a member's access
+// (accesscli.go). Any other command is the running bot's (apicli.go).
 package main
 
 import (
@@ -144,9 +142,6 @@ func main() {
 // Docker keeps); the others write failures to errOut.
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
-	if len(args) > 1 && args[0] == "tags" && args[1] == "import" {
-		return tagsCommand(ctx, args[1:], get, out, errOut)
-	}
 	switch args[0] {
 	case "access":
 		return accessCommand(ctx, args[1:], get, out, errOut)
@@ -158,8 +153,6 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
 		return inviteCommand(ctx, args[1:], get, out, errOut)
-	case "levels":
-		return levelsCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
 		r := &envReader{get: get}
 		path := r.healthFile()

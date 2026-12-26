@@ -1239,7 +1239,7 @@ type ResyncCandidatesParams struct {
 	PageSize int32
 }
 
-// A resync's members (`levels resync`, the dashboard's resync and its count): up to page_size
+// A resync's members (Resync and its count): up to page_size
 // members in the server after user_id after, in user order, whose XP reaches the lowest rewarded
 // level.
 func (q *Queries) ResyncCandidates(ctx context.Context, db DBTX, arg ResyncCandidatesParams) ([]int64, error) {
@@ -1274,7 +1274,7 @@ type ResyncMemberParams struct {
 	UserID  int64
 }
 
-// `levels resync --member`: the member gets a full sync, merged into a row already there, whatever
+// A resync of one member: they get a full sync, merged into a row already there, whatever
 // their XP (below the lowest reward it removes reward roles).
 func (q *Queries) ResyncMember(ctx context.Context, db DBTX, arg ResyncMemberParams) error {
 	_, err := db.Exec(ctx, resyncMember, arg.GuildID, arg.UserID)

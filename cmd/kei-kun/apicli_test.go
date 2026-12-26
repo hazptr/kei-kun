@@ -95,7 +95,7 @@ func TestCLICommands(t *testing.T) {
 		{[]string{"tags", "list", "--by", ""}, "", 2, "--by: want one user ID"},
 		{[]string{"mod", "warn", "1"}, "", 2, "mod: no commands yet, dashboard only"},
 		{[]string{"serve"}, "", 2, "no command \"serve\""},
-		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, access check"},
+		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, levels, access check"},
 	} {
 		if code, out, errOut := k.run(tt.stdin, tt.args...); code != tt.code || !strings.Contains(out+errOut, tt.want) || (code == 0) != (errOut == "") {
 			t.Errorf("%q = %d\n%s%s\nwant %d, %q", tt.args, code, out, errOut, tt.code, tt.want)
@@ -460,15 +460,15 @@ func TestEveryRouteHasCommand(t *testing.T) {
 		if !strings.HasPrefix(r.Path, "/api/") {
 			continue // sign-in and the privacy page
 		}
-		section := "dashboard"
-		if rest, ok := strings.CutPrefix(r.Path, webapi.SectionPrefix); ok {
-			section, _, _ = strings.Cut(rest, "/")
+		at, ok := strings.CutPrefix(r.Path, webapi.SectionPrefix)
+		if !ok {
+			at = "dashboard"
 		}
 		route := r.Method + " " + r.Path
-		if slices.Contains(apicli.Open(), section) {
-			open[section] = true
+		if i := slices.IndexFunc(apicli.Open(), func(o string) bool { return strings.HasPrefix(at+"/", o+"/") }); i >= 0 {
+			open[apicli.Open()[i]] = true
 			if commands[route] != nil {
-				t.Errorf("%s: a command in an open section", route)
+				t.Errorf("%s: a command, and on the open list", route)
 			}
 			continue
 		}
@@ -497,12 +497,18 @@ func TestEveryRouteHasCommand(t *testing.T) {
 			}
 		}
 		check(c.Fields)
-		if route := c.Method + " " + c.Path; c.Method != http.MethodGet && !strings.HasSuffix(c.Path, "/test") {
+		if route := c.Method + " " + c.Path; c.Method != http.MethodGet && !strings.HasSuffix(c.Path, "/test") && !strings.HasSuffix(c.Path, "/dry-run") {
 			for _, name := range unchecked(c.Fields) {
 				if !slices.Contains([]string{
 					"POST /api/m/sticky/stickies channelId",                  // answered in post
 					"PATCH /api/m/sticky/stickies/{channel}/enabled enabled", // answered in input
 					"POST /api/m/tags/tags/{id}/aliases alias",               // answered in aliases
+					"POST /api/m/tags/tags/import format",                    // how to read the file
+					"POST /api/m/tags/tags/import replace",                   // what isn't replaced is a conflict
+					"POST /api/m/autoresp/import replace",                    // the same
+					"POST /api/m/levels/import replace",                      // the same, a refusal
+					"POST /api/m/levels/import allowIncomplete",              // the same
+					"POST /api/m/levels/resync member",                       // one is queued instead of all
 				}, route+" "+name) {
 					t.Errorf("%s: %s isn't compared with the answer", route, name)
 				}

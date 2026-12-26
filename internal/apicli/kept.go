@@ -1,7 +1,10 @@
 package apicli
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -52,6 +55,36 @@ func lost(at string, sent, got any) []string {
 		return nil
 	}
 	return []string{at}
+}
+
+// whole is the error of a change that isn't done as it was given, though the bot took it.
+func whole(cmd *Command, l *line, body any, answer []byte) error {
+	if lost := notKept(cmd.Fields, body, answer); len(lost) > 0 {
+		return fmt.Errorf("not kept: --%s (the rest is saved)", strings.Join(lost, ", --"))
+	}
+	if left := undone(cmd, answer); len(left) > 0 && !slices.ContainsFunc(l.set, given.dryRun) {
+		text := cmd.Says + ": " + strings.Join(left, "; ")
+		if cmd.Says == "left out" {
+			text += " (the rest is done)"
+		}
+		return errors.New(text)
+	}
+	return nil
+}
+
+// undone is what the answer says a change didn't do, "conflicts: 2".
+func undone(cmd *Command, answer []byte) []string {
+	var got map[string]jsontext.Value
+	if len(cmd.Undone) == 0 || json.Unmarshal(answer, &got) != nil {
+		return nil // the answer was read before
+	}
+	var out []string
+	for _, name := range cmd.Undone {
+		if text := textOf(got[name]); text != "0" && text != "-" { // a count or a list
+			out = append(out, name+": "+oneLine(text))
+		}
+	}
+	return out
 }
 
 func empty(v any) bool {

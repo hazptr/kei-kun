@@ -21,8 +21,8 @@ const (
 	// when the role has none. Members keep the role.
 	PathReward = "/rewards/{role}"
 	// PathResync queues a full role sync for every member in the server whose XP reaches the
-	// lowest reward, as `kei-kun levels resync` does (POST: ResyncRequest, answered with
-	// Resynced); with a member, that member alone whatever their XP, as `levels resync --member`.
+	// lowest reward (POST: ResyncRequest, answered with
+	// Resynced); with a member, that member alone whatever their XP.
 	// GET counts them through the same code (ResyncPreview), for the confirmation; ?member=<id>
 	// counts the one member.
 	PathResync = "/resync"
@@ -351,11 +351,18 @@ const (
 	PathImport = "/import"
 )
 
+// ImportForm is the import's form, and its dry run's, besides the file.
+type ImportForm struct {
+	Map             string `json:"map" default:"levels"` // levels keeps each member's Amari level, raw their XP
+	Replace         bool   `json:"replace"`              // import although an earlier import wrote XP
+	AllowIncomplete bool   `json:"allowIncomplete"`      // import an export that missed pages
+}
+
 // ImportState is GET /import: the import that runs and the last one that wrote.
 type ImportState struct {
 	// Running is the dashboard's import being written now; null: none.
 	Running *ImportRun `json:"running" tstype:"ImportRun | null,required"`
-	// Last is the last written import, the CLI's too; null: none yet.
+	// Last is the last written import; null: none yet.
 	Last *LastImport `json:"last" tstype:"LastImport | null,required"`
 	// Syncs is what a role sync would do now.
 	Syncs SyncsState `json:"syncs"`
@@ -386,7 +393,7 @@ const (
 // MaxImportFile is the largest export the import reads, in bytes: 20 MiB, about 100,000 members.
 const MaxImportFile = 20 << 20
 
-// CodeImportRunning is another import (the CLI's or the dashboard's) holding the lock: 409.
+// CodeImportRunning is another import holding the lock: 409.
 const CodeImportRunning = "import_running"
 
 // ImportProblem is a reason an import isn't written.
@@ -415,7 +422,7 @@ type ImportReport struct {
 	File ImportFile `json:"file"`
 	// Refusals keep the file from being written; Warnings are refusals allowIncomplete
 	// overrode.
-	Refusals []ImportProblem `json:"refusals"`
+	Refusals []ImportProblem `json:"refusals" cli:"nothing done"`
 	Warnings []ImportProblem `json:"warnings"`
 	// Rows are the file's members: Insert get a row, Change have theirs changed, Unchanged hold
 	// the XP the mapping gives already (or none, at 0 XP).

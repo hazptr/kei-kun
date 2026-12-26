@@ -378,7 +378,7 @@ func TestRewardsRemove(t *testing.T) {
 // reward (merging into a level-up already queued), wakes rolesync, is audited in the server's
 // language and answers the count and the outbox, which GET shows too, with whether syncs run.
 // TestResyncMemberRoute: POST /resync with a member (the member page's Resync roles) queues that
-// member alone whatever their XP, as `levels resync --member` does, counted 1 by GET ?member= as by
+// member alone whatever their XP, counted 1 by GET ?member= as by
 // the CLI; audited with the member's ID. A bad ?member= is 400.
 func TestResyncMemberRoute(t *testing.T) {
 	t.Parallel()

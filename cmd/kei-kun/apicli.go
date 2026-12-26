@@ -12,9 +12,7 @@ import (
 
 // builtins are the commands of the binary itself; every other one is the running bot's (internal/apicli).
 func builtins() []string {
-	return []string{
-		"access check", "bind", "healthcheck", "invite", "levels import-amari", "levels resync", "settings", "tags import", "unbind",
-	}
+	return []string{"access check", "bind", "healthcheck", "invite", "settings", "unbind"}
 }
 
 // apiCommand runs a command of the dashboard's API on the running bot (ADR 0043 §8), on the socket get's

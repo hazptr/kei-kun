@@ -20,12 +20,12 @@ import (
 
 // Role rewards (ADR 0015 §7). A member due a role sync has a row in level_role_syncs, written in
 // the transaction that made them due: a flush's level-up (from_level set), a rejoin, reconcile
-// clearing left_at or `levels resync` (a full sync). Job rolesync hands due rows to the role queue,
+// clearing left_at or a resync (a full sync). Job rolesync hands due rows to the role queue,
 // one item per member, and the item computes the change from the member's current XP and the
 // rewards, makes it on Discord and deletes the row, or backs it off on a transient failure. Every
 // write an item makes to its row is conditional on the generation it read, so a merge while it
 // ran leaves the merged row due. With reward_roles off (and the module On) rolesync drops the rows
-// instead, so turning it on changes roles from then on only; `levels resync` catches up the rest.
+// instead, so turning it on changes roles from then on only; a resync catches up the rest.
 
 const (
 	// rolesyncEvery is rolesync's interval; a flush, a join or reconcile that queued a sync, the
@@ -110,7 +110,7 @@ type rolesDB interface {
 	// removeReward removes role's reward; false if it had none.
 	removeReward(ctx context.Context, role snowflake.ID) (bool, error)
 	// resync queues a full sync for every member in the server whose stored XP reaches the lowest
-	// reward, or for member alone when set, as `levels resync [--member]` does (Resync), and
+	// reward, or for member alone when set (Resync), and
 	// returns how many it queued.
 	resync(ctx context.Context, member snowflake.ID) (int64, error)
 	// resyncCount is how many members resync would queue now, through the same code

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -44,7 +45,10 @@ func (m *Module) API(r *webapi.Router) {
 	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
 	r.Home(PathTags)
 	webapi.Raw(imp, http.MethodPost, PathImport, m.importTags,
-		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
+		webapi.RawOpts{
+			BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true,
+			Req: reflect.TypeFor[ImportForm](), Resp: reflect.TypeFor[ImportReport](),
+		})
 	webapi.Raw(w, http.MethodGet, PathExport, m.exportTags, webapi.RawOpts{Timeout: importTimeout})
 	webapi.Get(all, PathTags, m.listTags)
 	webapi.Post(w, PathTags, m.createTag)
