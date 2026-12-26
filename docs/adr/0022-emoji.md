@@ -1,7 +1,7 @@
-# 0022. Emoji: adding emoji from messages, links, 7TV and BTTV, members' suggestions and votes on them
+# 0022. Emoji: adding emoji from messages, links, 7TV and BTTV, members' suggestions and votes on them, and their uses
 
 - Status: Accepted
-- Date: 2026-12-21
+- Date: 2026-12-21; §15 added 2026-12-26
 - Deciders: the maintainer
 
 ## Context
@@ -207,10 +207,30 @@ Amended 2026-12-25. Staff put waiting suggestions to a vote on the *Vote* tab. I
 - *Delete data* leaves a suggestion in a vote that isn't over, without the member: the poll shows it, and the result is matched to
   its answers by order.
 
+### 15. Uses
+
+Staff want to know which emoji nobody would miss, without reading along with members.
+
+- **Counted from the gateway, sums only.** Asking Discord for old messages would cost millions of requests, and a table of who
+  used what would be a record of members nobody needs. So the count starts when the module does, and who used what is held in
+  memory for the day alone.
+- **Once per member, emoji and day.** A plain count measures the loudest member. It needs the pairs of the day in memory: 200,000
+  at most, in 7 MiB. Past them new pairs aren't counted, rather than old ones forgotten, which would count twice.
+- **The reactions' gateway intent** brings every reaction of the server to the process. The module listens to the adds alone, with a
+  queue of its own, one shard and 2 MiB, as its handler waits for nothing. The host knows the other reaction events too.
+- **Messages in the chain**, late in it, so that anti-spam's catch isn't counted. The step never claims a message. One without an
+  emoji costs a text search and no allocation.
+- **Which emoji are the server's** comes from the gateway's cache, which the dashboard brought after §3 was decided:
+  another server's emoji takes no place in memory, and a new one counts at once. §3 still reads over REST, for free slots.
+- **The sums are saved once a minute**, in one statement, and at shutdown. A save whose answer was lost may count twice, and so may a
+  day with a restart: too little to change an order.
+- **A day that was counted is marked** by a row of emoji 0, so the page can say since when it counts, also on a quiet server.
+- **30 days**, a constant: long enough for an emoji of a monthly event, and for the same span an emoji is *New*.
+
 ## Consequences
 
 - The invite asks for Create Expressions, Manage Expressions and Create Polls. A server without the module can leave them out.
 - Staff without Create Expressions can't add emoji through the bot either.
-- Memory: the three slots, the one of the suggestions and the search cache, a few MiB in all.
+- Memory: the three slots, the one of the suggestions and the search cache, a few MiB in all; and the uses of a day, 7 MiB at most.
 - The waiting suggestions take at most 25 MiB in the database, and in its backups; each vote of the last 30 days 2.5 MiB more.
 - Stickers, a BTTV search and an export are not built.

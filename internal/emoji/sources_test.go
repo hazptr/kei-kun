@@ -1,6 +1,7 @@
 package emoji
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -304,11 +305,26 @@ func TestHealth(t *testing.T) {
 	e.m.slots.list, e.m.slots.at = []discord.Emoji{{Name: "a"}, {Name: "b", Animated: true}}, c.Now()
 	e.m.paused = c.Now().Add(time.Hour)
 	e.m.mu.Unlock()
+	changesPaused := e.m.Health(t.Context())
+	used := newEnv(t, envOpts{now: c.Now})
+	used.m.uses = newUses(c.Now, 0)
+	used.m.uses.add(member(1), emojiA)
+	full := used.m.Health(t.Context())
+	used.store().fail(errors.New("down"))
+	for range 2 {
+		if err := used.m.saveUses(t.Context()); err == nil {
+			t.Error("saved")
+		}
+		c.Advance(saveUsesEvery)
+	}
+	notSaved := used.m.Health(t.Context())
 	healthtest.Golden(t, []healthtest.Case{
 		{Name: "fresh", Health: fresh},
 		{Name: "7TV down", Health: down},
 		{Name: "search paused", Health: paused},
-		{Name: "changes paused", Health: e.m.Health(t.Context())},
+		{Name: "changes paused", Health: changesPaused},
+		{Name: "too many uses", Health: full},
+		{Name: "uses not saved either", Health: notSaved},
 	})
 }
 

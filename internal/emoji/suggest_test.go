@@ -429,7 +429,7 @@ func TestSuggestionsJob(t *testing.T) {
 		}
 	}
 	cancel()
-	if err := <-done; len(jobs) != 1 || err != nil && !errors.Is(err, context.Canceled) {
+	if err := <-done; len(jobs) != 2 || err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("%d jobs, %v", len(jobs), err)
 	}
 	if err := e.m.suggestions.uploading(t.Context(), 1, &candidate{id: 1}, "vote_1_1", time.Now()); err != nil {

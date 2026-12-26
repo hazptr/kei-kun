@@ -23,7 +23,7 @@
   "@reads.title": {
     "description": "Public privacy page: heading over what the bot reads."
   },
-  "reads.discord": "Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.",
+  "reads.discord": "Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.",
   "@reads.discord": {
     "description": "Public privacy page, under what the bot reads. The quoted words are the next heading (keeps.title)."
   },

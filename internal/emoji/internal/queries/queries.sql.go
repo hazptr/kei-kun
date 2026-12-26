@@ -10,6 +10,30 @@ import (
 	"time"
 )
 
+const addUses = `-- name: AddUses :exec
+INSERT INTO emoji_use AS u (guild_id, day, emoji_id, uses)
+SELECT $1::bigint, ($2::date[])[e.n], e.id, ($3::integer[])[e.n]
+FROM unnest($4::bigint[]) WITH ORDINALITY AS e (id, n)
+ON CONFLICT (guild_id, day, emoji_id) DO UPDATE SET uses = u.uses + EXCLUDED.uses
+`
+
+type AddUsesParams struct {
+	GuildID int64
+	Days    []time.Time
+	Uses    []int32
+	Emoji   []int64
+}
+
+func (q *Queries) AddUses(ctx context.Context, db DBTX, arg AddUsesParams) error {
+	_, err := db.Exec(ctx, addUses,
+		arg.GuildID,
+		arg.Days,
+		arg.Uses,
+		arg.Emoji,
+	)
+	return err
+}
+
 const countSuggestions = `-- name: CountSuggestions :one
 SELECT count(*) FROM emoji_suggestions WHERE guild_id = $1 AND user_id <> $2::bigint AND vote_id IS NULL
 `
@@ -110,6 +134,23 @@ type DeleteOldSuggestionsParams struct {
 
 func (q *Queries) DeleteOldSuggestions(ctx context.Context, db DBTX, arg DeleteOldSuggestionsParams) (int64, error) {
 	result, err := db.Exec(ctx, deleteOldSuggestions, arg.GuildID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldUses = `-- name: DeleteOldUses :execrows
+DELETE FROM emoji_use WHERE guild_id = $1 AND day < $2::date
+`
+
+type DeleteOldUsesParams struct {
+	GuildID int64
+	Before  time.Time
+}
+
+func (q *Queries) DeleteOldUses(ctx context.Context, db DBTX, arg DeleteOldUsesParams) (int64, error) {
+	result, err := db.Exec(ctx, deleteOldUses, arg.GuildID, arg.Before)
 	if err != nil {
 		return 0, err
 	}
@@ -639,6 +680,45 @@ func (q *Queries) UnfinishedVote(ctx context.Context, db DBTX, guildID int64) (U
 		&i.EndsAt,
 	)
 	return i, err
+}
+
+const usesBetween = `-- name: UsesBetween :many
+SELECT emoji_id, sum(uses)::bigint AS uses, min(day)::date AS since FROM emoji_use
+WHERE guild_id = $1 AND day BETWEEN $2::date AND $3::date GROUP BY emoji_id
+`
+
+type UsesBetweenParams struct {
+	GuildID int64
+	Since   time.Time
+	Until   time.Time
+}
+
+type UsesBetweenRow struct {
+	EmojiID int64
+	Uses    int64
+	Since   time.Time
+}
+
+// Each emoji's uses in these days, and its first day with any; of emoji 0, the first day that was counted. The last
+// day leaves out what a clock that was ahead has stored.
+func (q *Queries) UsesBetween(ctx context.Context, db DBTX, arg UsesBetweenParams) ([]UsesBetweenRow, error) {
+	rows, err := db.Query(ctx, usesBetween, arg.GuildID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UsesBetweenRow
+	for rows.Next() {
+		var i UsesBetweenRow
+		if err := rows.Scan(&i.EmojiID, &i.Uses, &i.Since); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const winnerImage = `-- name: WinnerImage :one

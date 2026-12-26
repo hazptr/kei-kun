@@ -9,7 +9,7 @@ import {
   Shield,
   Trash2,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type {
   DeleteEmoji,
   DeleteResults,
@@ -55,14 +55,18 @@ import {
   deletePath,
   editPath,
   emojiImage,
+  inOrder,
   listKey,
   maxDelete,
   openImageUrl,
   rolesFit,
   rolesKey,
   rolesPath,
+  type Sort,
+  type UsedEmoji,
   validName,
 } from "./model";
+import { Uses, usesId } from "./uses";
 
 // The server's emoji for holders of emoji.manage: each tile a menu (Rename in place, Roles in a
 // sheet, Open image, Delete after a dialog); Select turns the grid into checkboxes with a bar
@@ -74,13 +78,22 @@ type Dialog =
   | { readonly kind: "roles"; readonly emoji: Emoji };
 
 /** The grid of a viewer who may manage: tiles with their menu, Select and its bar. */
-export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
+export function ManagedGrid({
+  emoji,
+  sort,
+  sortPicker,
+}: {
+  readonly emoji: readonly UsedEmoji[];
+  readonly sort: Sort;
+  /** The control of the order, beside Select. */
+  readonly sortPicker: ReactNode;
+}) {
   const api = useApi();
   const queryClient = useQueryClient();
   const reload = () => queryClient.invalidateQueries({ queryKey: listKey });
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const [renaming, setRenaming] = useState<Emoji | undefined>();
+  const [renaming, setRenaming] = useState<UsedEmoji | undefined>();
   const [dialog, setDialog] = useState<Dialog | undefined>();
   const remove = useMutation({
     mutationFn: (ids: readonly string[]) =>
@@ -101,13 +114,20 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
   const manageable = emoji.some((e) => !e.managed);
   // An emoji deleted while it is renamed keeps its tile until Cancel.
   const lost = renaming !== undefined && !names.has(renaming.id);
-  const shown = lost ? [...emoji, renaming] : emoji;
+  // While emoji are picked or one is renamed, new uses don't move the tiles; another sort does.
+  const [held, setHeld] = useState<{ readonly sort: Sort; readonly ids: readonly string[] }>();
+  const hold = selecting || renaming !== undefined;
+  if (hold ? held?.sort !== sort : held !== undefined) {
+    setHeld(hold ? { sort, ids: emoji.map((e) => e.id) } : undefined);
+  }
+  const shown = inOrder(lost ? [...emoji, renaming] : emoji, held?.ids ?? []);
   const toggle = (id: string, on: boolean) =>
     setSelected((s) => (on ? [...s, id] : s.filter((v) => v !== id)));
   return (
     <div className="flex flex-col gap-3">
-      {manageable && !selecting && (
-        <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        {sortPicker}
+        {manageable && !selecting && (
           <Button
             type="button"
             variant="outline"
@@ -121,8 +141,8 @@ export function ManagedGrid({ emoji }: { readonly emoji: readonly Emoji[] }) {
             <ListChecks aria-hidden />
             {t("emoji.select")}
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {remove.isError && <Problem error={remove.error} />}
       {remove.isSuccess && <Results results={remove.data} names={names} />}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
@@ -220,7 +240,7 @@ function MenuTile({
   onRoles,
   onDelete,
 }: {
-  readonly emoji: Emoji;
+  readonly emoji: UsedEmoji;
   readonly onRename: () => void;
   readonly onRoles: () => void;
   readonly onDelete: () => void;
@@ -241,6 +261,7 @@ function MenuTile({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={t("emoji.actions", { emoji: emoji.name })}
+          aria-describedby={usesId(emoji)}
           className={cn(
             tileClass(emoji),
             "relative w-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent",
@@ -298,8 +319,8 @@ function tileClass(emoji: Emoji): string {
   );
 }
 
-/** A tile's image, name and badges: unavailable, an integration's, restricted to roles. */
-function TileBody({ emoji }: { readonly emoji: Emoji }) {
+/** A tile's image, name, uses and badges: unavailable, an integration's, restricted to roles. */
+function TileBody({ emoji }: { readonly emoji: UsedEmoji }) {
   return (
     <>
       <img
@@ -311,6 +332,7 @@ function TileBody({ emoji }: { readonly emoji: Emoji }) {
         className="size-10 object-contain"
       />
       <span className="w-full truncate text-center text-xs">{emoji.name}</span>
+      <Uses emoji={emoji} />
       {(!emoji.available || emoji.managed) && (
         <Badge variant="secondary" className="max-w-full truncate">
           {emoji.available ? t("emoji.managed") : t("emoji.unavailable")}
@@ -332,7 +354,7 @@ function SelectTile({
   full,
   onChange,
 }: {
-  readonly emoji: Emoji;
+  readonly emoji: UsedEmoji;
   readonly checked: boolean;
   readonly full: boolean;
   readonly onChange: (on: boolean) => void;
@@ -344,6 +366,7 @@ function SelectTile({
         id={id}
         className="absolute top-1.5 left-1.5 pointer-coarse:my-0"
         aria-label={t("emoji.selectOf", { emoji: emoji.name })}
+        aria-describedby={usesId(emoji)}
         checked={checked}
         disabled={emoji.managed || (full && !checked)}
         onCheckedChange={(v) => onChange(v === true)}

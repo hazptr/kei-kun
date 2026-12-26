@@ -180,6 +180,10 @@ export const MaxDecline = 200;
  */
 export const MaxCandidates = 10;
 /**
+ * UseDays is how many days List.Uses covers, today's included, and how long an emoji is new.
+ */
+export const UseDays = 30;
+/**
  * DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
  */
 export const DefaultVoteDays = 3;
@@ -251,6 +255,10 @@ export interface Emoji {
    * Roles are the roles allowed to use it; empty: everyone.
    */
   roles: string[];
+  /**
+   * CreatedAt is when it was made, RFC 3339.
+   */
+  createdAt: string;
 }
 /**
  * SlotCount is one kind's emoji slots: used and the maximum.
@@ -267,6 +275,15 @@ export interface List {
    * Emoji are the server's, by name.
    */
   emoji: Emoji[];
+  /**
+   * Uses are how often members used each emoji in the last UseDays days, one use a member and day at most,
+   * up to a minute ago; without those nobody used.
+   */
+  uses: { [key: string]: number /* int64 */};
+  /**
+   * CountedSince is the first day of Uses, YYYY-MM-DD in UTC; absent once all of the days were counted.
+   */
+  countedSince?: string;
   static: SlotCount;
   animated: SlotCount;
   /**

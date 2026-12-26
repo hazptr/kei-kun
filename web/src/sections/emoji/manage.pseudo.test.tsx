@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { describe, it } from "vitest";
-import type { DeleteResults } from "@/api/gen/emoji";
+import { type DeleteResults, UseDays } from "@/api/gen/emoji";
 import { answering, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { emojiIds, emojiSection, managedList, roleIds, roles, searchResults } from "./fixtures";
@@ -26,7 +26,8 @@ const values = [
   "Mods",
   roleIds.gone,
   "Rate limited.",
-  ...[96, 191, 128, 86, 3, 37, 50, 12, 256, 0, 1, 2].map((n) => n.toLocaleString()),
+  // The longest first: no part of one is taken out before it.
+  ...[1240, UseDays, 96, 191, 128, 86, 3, 37, 50, 12, 256, 0, 1, 2].map((n) => n.toLocaleString()),
 ];
 
 const results: DeleteResults = {

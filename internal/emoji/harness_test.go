@@ -268,7 +268,8 @@ type envOpts struct {
 	printer *i18n.Printer
 	// now is the module's clock; time.Now by default.
 	now func() time.Time
-	// pool is the database, for the tests of the suggestions.
+	// pool is the database, for the tests of the suggestions and of the stored uses; without one the uses are
+	// in a fakeUses.
 	pool *pgxpool.Pool
 	// self is the bot's identity; self{} by default.
 	self identity
@@ -315,7 +316,51 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		Locales:  i18ntest.Fixed{Printer: p}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: &peopletest.Names{},
 		Log: slog.New(slog.DiscardHandler),
 	})
+	if o.pool == nil {
+		e.m.useStore = &fakeUses{sums: map[useKey]int32{}}
+	}
 	return e
+}
+
+// fakeUses is the uses' store in memory.
+type fakeUses struct {
+	mu   sync.Mutex
+	sums map[useKey]int32
+	adds int
+	err  error // of the next adds
+}
+
+func (f *fakeUses) add(_ context.Context, sums map[useKey]int32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.adds++
+	if f.err != nil {
+		return f.err
+	}
+	for k, n := range sums {
+		f.sums[k] += n
+	}
+	return nil
+}
+
+func (f *fakeUses) since(_ context.Context, now time.Time) (useSums, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := useSums{byEmoji: map[snowflake.ID]int64{}, since: dayOf(now)}
+	for k, n := range f.sums {
+		if k.emoji != 0 && k.day >= firstUseDay(now) {
+			out.byEmoji[k.emoji] += int64(n)
+		}
+	}
+	return out, nil
+}
+
+func (*fakeUses) deleteOld(context.Context, time.Time) (int64, error) { return 0, nil }
+
+func (f *fakeUses) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
 }
 
 // rendition is a Discord emoji's CDN URL at size px.

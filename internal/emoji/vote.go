@@ -510,10 +510,18 @@ func (m *Module) addWinner(ctx context.Context, a Actor, id int64, name string) 
 	return res, Refusal{}, nil
 }
 
-// tidy deletes what is older than keepSuggestions, settles a start a crash cut off, and deletes the images no
-// vote needs.
+// tidy deletes the uses before the last UseDays days and what else is older than keepSuggestions, settles a start
+// a crash cut off, and deletes the images no vote needs.
 func (m *Module) tidy(ctx context.Context) error {
-	old := m.now().Add(-keepSuggestions)
+	now := m.now()
+	days, err := m.useStore.deleteOld(ctx, now)
+	if err != nil {
+		return err
+	}
+	if days > 0 {
+		m.log.InfoContext(ctx, "old emoji uses deleted", slog.Int64("rows", days))
+	}
+	old := now.Add(-keepSuggestions)
 	n, err := m.suggestions.deleteOld(ctx, old)
 	if err != nil {
 		return err
@@ -605,10 +613,11 @@ func (m *Module) tidyStep(ctx context.Context) (time.Duration, error) {
 	return tidyEvery, m.tidy(ctx)
 }
 
-// Jobs implements core.Worker: the one that tidies the suggestions and the votes, at the start, every
-// tidyEvery, after each start of a vote and when a poll was deleted.
+// Jobs implements core.Worker: the one that tidies the uses, the suggestions and the votes, at the start, every
+// tidyEvery, after each start of a vote and when a poll was deleted; and the one that saves the uses.
 func (m *Module) Jobs() []core.Job {
-	return []core.Job{{Name: "suggestions", Run: func(ctx context.Context) error {
-		return core.Loop(ctx, m.tidied, m.tidyStep)
-	}}}
+	return []core.Job{
+		{Name: "suggestions", Run: func(ctx context.Context) error { return core.Loop(ctx, m.tidied, m.tidyStep) }},
+		{Name: "uses", Run: func(ctx context.Context) error { return core.Loop(ctx, nil, m.saveStep) }},
+	}
 }

@@ -159,11 +159,11 @@ func msgKeepsWhy() core.Msg {
 	}
 }
 
-// msgReadsDiscord: "Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored."
+// msgReadsDiscord: "Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored."
 func msgReadsDiscord() core.Msg {
 	return core.Msg{
 		ID:      "privacy.reads.discord",
-		Pattern: "Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.",
+		Pattern: "Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.",
 	}
 }
 

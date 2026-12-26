@@ -126,3 +126,18 @@ WHERE i.guild_id = $1 AND NOT EXISTS (SELECT 1 FROM emoji_suggestions s WHERE s.
 
 -- name: DeleteVoteImage :exec
 DELETE FROM emoji_vote_images WHERE guild_id = $1 AND name = $2;
+
+-- name: AddUses :exec
+INSERT INTO emoji_use AS u (guild_id, day, emoji_id, uses)
+SELECT sqlc.arg(guild_id)::bigint, (sqlc.arg(days)::date[])[e.n], e.id, (sqlc.arg(uses)::integer[])[e.n]
+FROM unnest(sqlc.arg(emoji)::bigint[]) WITH ORDINALITY AS e (id, n)
+ON CONFLICT (guild_id, day, emoji_id) DO UPDATE SET uses = u.uses + EXCLUDED.uses;
+
+-- name: UsesBetween :many
+-- Each emoji's uses in these days, and its first day with any; of emoji 0, the first day that was counted. The last
+-- day leaves out what a clock that was ahead has stored.
+SELECT emoji_id, sum(uses)::bigint AS uses, min(day)::date AS since FROM emoji_use
+WHERE guild_id = $1 AND day BETWEEN sqlc.arg(since)::date AND sqlc.arg(until)::date GROUP BY emoji_id;
+
+-- name: DeleteOldUses :execrows
+DELETE FROM emoji_use WHERE guild_id = $1 AND day < sqlc.arg(before)::date;

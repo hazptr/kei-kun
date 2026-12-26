@@ -525,6 +525,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 		auto,             // skips what tags claimed (ADR 0023)
 		gh,               // references and hints, after every step that answers messages (ADR 0011 §6, §9)
 		{step: d.images}, // after those that read a message's text (ADR 0028 §3)
+		emo,              // counts the server's emoji (ADR 0022 §15)
 		level,            // the last (ADR 0015 §1)
 	} {
 		if f.step != nil {

@@ -71,7 +71,7 @@ func (m *Module) API(r *webapi.Router) {
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While
 // the rate-limit pause runs nothing is asked of Discord: the cache, however old, or without one
-// 503 paused. A refused list with an older cache answers the older list.
+// 503 paused. A refused list with an older cache answers the older list. The uses are the database's.
 func (m *Module) getEmoji(r *http.Request) (List, error) {
 	list, refusal := m.serverEmoji(r.Context())
 	switch refusal.Kind {
@@ -81,10 +81,16 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 	default:
 		return List{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 	}
+	now := m.now()
+	sums, err := m.useStore.since(r.Context(), now)
+	if err != nil {
+		return List{}, err
+	}
 	s, a := m.slotCounts(list)
 	set := m.set.Current()
 	out := List{
 		Emoji:     make([]Emoji, 0, len(list)),
+		Uses:      make(map[snowflake.ID]int64, len(sums.byEmoji)),
 		Static:    SlotCount(s),
 		Animated:  SlotCount(a),
 		CanAdd:    webapi.ViewerOf(r).Can(CapAdd),
@@ -94,8 +100,14 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 	if st := m.seven.status(); !st.DownUntil.IsZero() {
 		out.SevenTVDownUntil = st.DownUntil.UTC().Format(time.RFC3339)
 	}
+	if sums.since > firstUseDay(now) {
+		out.CountedSince = sums.since.date().Format(time.DateOnly)
+	}
 	for _, e := range list {
 		out.Emoji = append(out.Emoji, wireEmoji(e))
+		if n := sums.byEmoji[e.ID]; n > 0 {
+			out.Uses[e.ID] = n
+		}
 	}
 	slices.SortFunc(out.Emoji, func(x, y Emoji) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
@@ -110,7 +122,7 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 func wireEmoji(e discord.Emoji) Emoji {
 	out := Emoji{
 		ID: e.ID, Name: e.Name, Animated: e.Animated, Available: e.Available, Managed: e.Managed,
-		Roles: append([]snowflake.ID{}, e.Roles...),
+		Roles: append([]snowflake.ID{}, e.Roles...), CreatedAt: e.ID.Time().UTC().Format(time.RFC3339),
 	}
 	if e.Creator != nil {
 		out.CreatorID, out.CreatorName = e.Creator.ID, e.Creator.Username

@@ -48,7 +48,7 @@ extlookup on: module; gates command /ext, component /extlookup/post/{caller}/{em
 extlookup on, invalid: stand-in
 emoji off: stand-in
 emoji off, invalid: stand-in
-emoji on: module; section; jobs suggestions; gates command /emoji/add, command /emoji/upload, command /emoji/7tv, command /emoji-manage/rename, command /emoji-manage/delete, command /suggest-emoji, command /Add emoji, component /emoji/steal/{kind}/{id}, component /emoji/pick, component /emoji/add/7tv/{id}/{name}, component /emoji/manage/delete/{id}
+emoji on: module; step; section; events GuildMessageReactionAdd; jobs suggestions uses; gates command /emoji/add, command /emoji/upload, command /emoji/7tv, command /emoji-manage/rename, command /emoji-manage/delete, command /suggest-emoji, command /Add emoji, component /emoji/steal/{kind}/{id}, component /emoji/pick, component /emoji/add/7tv/{id}/{name}, component /emoji/manage/delete/{id}
 emoji on, invalid: stand-in
 reports off: stand-in
 reports off, invalid: stand-in
@@ -65,12 +65,12 @@ all off:
   sections tags autoresp sticky levels antispam shadowlog settings
 all shadow:
   modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
-  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
+  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *emoji.Module *levels.Module
   takers *autoresp.Module *github.Module
   sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
 all on:
   modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
-  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *levels.Module
+  chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *emoji.Module *levels.Module
   takers *autoresp.Module *github.Module
   sections modlog mod tags autoresp sticky github levels emoji antispam shadowlog settings
 all off, shared invalid:

@@ -303,6 +303,22 @@ func msgHealthStatic() core.Msg {
 	}
 }
 
+// msgHealthUsesFull: "Too many emoji uses today to count them all"
+func msgHealthUsesFull() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.uses_full",
+		Pattern: "Too many emoji uses today to count them all",
+	}
+}
+
+// msgHealthUsesNotSaved: "Emoji uses not saved"
+func msgHealthUsesNotSaved() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.uses_not_saved",
+		Pattern: "Emoji uses not saved",
+	}
+}
+
 // msgHealthWritesPaused: "Changes paused until"
 func msgHealthWritesPaused() core.Msg {
 	return core.Msg{
@@ -645,6 +661,14 @@ func msgPickAnimated() core.Msg {
 	return core.Msg{
 		ID:      "emoji.pick_animated",
 		Pattern: "Animated",
+	}
+}
+
+// msgPrivacyReads: "The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends."
+func msgPrivacyReads() core.Msg {
+	return core.Msg{
+		ID:      "emoji.privacy.reads",
+		Pattern: "The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends.",
 	}
 }
 

@@ -108,7 +108,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `antispam` | Acts on posts in the honeypot channel and on the same message posted in several channels or several times ([antispam.md](antispam.md)). |
 | `autoresp` | Answers messages that match a rule ([autoresp.md](autoresp.md)). |
 | `cmdsync` | Registers the slash and message commands with Discord. |
-| `emoji` | Adds and manages the server's emoji, takes members' suggestions and runs the votes on them ([emoji.md](emoji.md)). |
+| `emoji` | Adds and manages the server's emoji, takes members' suggestions, runs the votes on them, and counts how often each emoji is used ([emoji.md](emoji.md)). |
 | `extannounce` | Posts updates of extensions to channels ([extannounce.md](extannounce.md)). |
 | `extlookup` | Answers `/ext` from the extension index, and an extension's recent changes from GitHub ([extensions.md](extensions.md#ext)). |
 | `github` | Indexes GitHub issues, answers references and searches, gives hints ([github.md](github.md)). |
@@ -240,7 +240,7 @@ Discord gateway ──> disgo (listeners run on the gateway loop, in order)
   statements have 2 s together ([Database](#database)). Every call runs under `recover`: a panic or an error is logged
   once and counted in the module's health.
 - **The message chain.** Modules that act on messages (`core.Trigger`) run one after another for each new message:
-  `antispam`, `mod` (saved commands), `tags`, `autoresp`, `github`, `imagetext`, `levels`. A step that answers the
+  `antispam`, `mod` (saved commands), `tags`, `autoresp`, `github`, `imagetext`, `emoji` (counts), `levels`. A step that answers the
   message claims it, and later steps see that. `Drop` ends the chain. Modules that only watch messages (`modlog`,
   `sticky`) get every message beside the chain, dropped ones too, in no fixed order to it.
 - **Jobs.** The host runs each background job until shutdown. One that fails or panics is started again after 1 s, then 2 s, up
@@ -439,6 +439,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | Host: `modlog`'s shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the chain's shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the shard queues of `cmdsync`, `levels` and `quotes` | 10,000 events, 4 MiB each | 4.5 MiB each |
+| Host: the shard queue of `emoji` (reactions) | 10,000 events, 2 MiB | 2.2 MiB |
 | Host: `shadowlog`'s shard queues | 10,000 events, 4 MiB | ~0, its handlers wait for nothing |
 | Host: interactions in progress | one goroutine each, under the command's time limit | 5 MiB |
 | `antispam`: the action queue | 1000 items, 512 MiB; half of each for delete batches | 569 MiB |
@@ -480,6 +481,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `emoji`: a vote being started, one at a time | 1 image of 256 KiB, encoded once more | 1 MiB |
 | `emoji`: the server's emoji list | 500 emoji and the managed ones | 1 MiB |
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
+| `emoji`: who used which emoji today, and the uses not yet saved | 200,000 pairs | 7 MiB, measured |
 | `quotes`: the cooldowns | 2000 members and channels | 0.3 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |

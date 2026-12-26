@@ -4,7 +4,6 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type Added,
   DefaultPeriod,
-  type Emoji,
   type List,
   MaxName,
   MaxQuery,
@@ -15,8 +14,11 @@ import {
   type SearchItem,
   type SearchResults,
   Source7TV,
+  UseDays,
 } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
+import { useNow } from "@/app/clock";
+import { dayLabel } from "@/app/list";
 import { pollEvery, slowPollMs } from "@/app/query";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
@@ -42,13 +44,17 @@ import {
   pauseTime,
   periods,
   resolvePath,
+  type Sort,
   searchKey,
   searchPath,
   tooLarge,
+  type UsedEmoji,
   uploadBody,
   uploadPath,
+  usedEmoji,
   validName,
 } from "./model";
+import { SortPicker, Uses } from "./uses";
 
 // The Emoji page: the slots, the rate-limit pause, the server's emoji, and for emoji.add the Add
 // panel (Search: 7TV results with previews through the bot, one picked, named and added; Paste:
@@ -84,6 +90,10 @@ function useReload() {
 }
 
 function ListView({ list }: { readonly list: List }) {
+  const now = useNow();
+  const [sort, setSort] = useState<Sort>("name");
+  const emoji = usedEmoji(list, sort, now);
+  const order = <SortPicker sort={sort} onSort={setSort} />;
   return (
     <div className="flex flex-col gap-6">
       <p className="text-muted-foreground text-sm tabular-nums">
@@ -109,27 +119,37 @@ function ListView({ list }: { readonly list: List }) {
         </Alert>
       )}
       {list.canAdd && <AddPanel search={list.sources.sevenTv} />}
-      <section aria-label={t("emoji.list")}>
+      <section aria-label={t("emoji.list")} className="flex flex-col gap-3">
+        {list.emoji.length > 0 && (
+          <p className="text-muted-foreground text-sm">
+            {t("emoji.uses", { days: UseDays })}
+            {list.countedSince !== undefined &&
+              ` ${t("emoji.countedSince", { date: dayLabel(list.countedSince, new Date(now)) })}`}
+          </p>
+        )}
         {list.emoji.length === 0 ? (
           <p className="rounded-lg border p-6 text-center text-muted-foreground text-sm">
             {t("emoji.none")}
           </p>
         ) : list.canManage ? (
-          <ManagedGrid emoji={list.emoji} />
+          <ManagedGrid emoji={emoji} sort={sort} sortPicker={order} />
         ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
-            {list.emoji.map((e) => (
-              <EmojiTile key={e.id} emoji={e} />
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3">
+            <div className="flex">{order}</div>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
+              {emoji.map((e) => (
+                <EmojiTile key={e.id} emoji={e} />
+              ))}
+            </ul>
+          </div>
         )}
       </section>
     </div>
   );
 }
 
-/** One server emoji: its image, its name, who added it when Discord says. */
-function EmojiTile({ emoji }: { readonly emoji: Emoji }) {
+/** One server emoji: its image, its name, its uses, who added it when Discord says. */
+function EmojiTile({ emoji }: { readonly emoji: UsedEmoji }) {
   const notes = [
     emoji.creatorName === undefined ? "" : t("emoji.addedBy", { name: emoji.creatorName }),
     emoji.available ? "" : t("emoji.unavailable"),
@@ -152,6 +172,7 @@ function EmojiTile({ emoji }: { readonly emoji: Emoji }) {
         className="size-10 object-contain"
       />
       <span className="w-full truncate text-center text-xs">{emoji.name}</span>
+      <Uses emoji={emoji} />
       {(!emoji.available || emoji.managed) && (
         <Badge variant="secondary" className="max-w-full truncate">
           {emoji.available ? t("emoji.managed") : t("emoji.unavailable")}

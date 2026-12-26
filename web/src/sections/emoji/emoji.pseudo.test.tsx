@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import { describe, it } from "vitest";
-import { MaxImage } from "@/api/gen/emoji";
+import { MaxImage, UseDays } from "@/api/gen/emoji";
 import { formatStarted } from "@/app/format";
+import { dayLabel } from "@/app/list";
 import { answering, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import {
@@ -34,8 +35,9 @@ const values = [
   "party",
   "Cat",
   "huge",
-  ...[96, 191, 128, 86, 1, 3].map((n) => n.toLocaleString()),
-  ...[37, 50, 12, 256].map((n) => n.toLocaleString()),
+  dayLabel("2026-12-03"),
+  ...[1240, UseDays, 96, 191, 128, 86, 12, 1, 3].map((n) => n.toLocaleString()),
+  ...[37, 50, 256, 0].map((n) => n.toLocaleString()),
 ];
 
 const { api } = answering(
@@ -43,6 +45,7 @@ const { api } = answering(
   (path) =>
     path === emojiPath
       ? list({
+          countedSince: "2026-12-03",
           pausedUntil: "2026-12-21T14:05:09Z",
           sevenTvDownUntil: "2026-12-21T14:05:09Z",
         })

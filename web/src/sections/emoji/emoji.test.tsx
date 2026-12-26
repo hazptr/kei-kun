@@ -69,10 +69,10 @@ describe("emoji page", () => {
     expect(await screen.findByText("Static: 37/50 · Animated: 12/50")).toBeDefined();
     const tiles = within(grid()).getAllByRole("listitem");
     expect(tiles.map((li) => li.textContent)).toEqual([
-      "dance",
-      "lostUnavailable",
-      "sub_hypeIntegration",
-      "wave",
+      "danceUses: 1,240",
+      "lostUses: 0Unavailable",
+      "sub_hypeUses: 12Integration",
+      "waveUses: 12",
     ]);
     const dance = within(grid()).getByRole("img", { name: "dance" });
     expect(dance.getAttribute("src")).toBe(

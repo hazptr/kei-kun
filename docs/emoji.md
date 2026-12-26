@@ -6,7 +6,8 @@ CDN, an emote from 7TV (searched or linked) or BetterTTV (linked), or an image f
 same reason in Discord's audit log. Staff also rename and delete the server's emoji and restrict
 them to roles ([Managing](#managing)). The module is Off by default and has no Shadow mode
 ([configuration.md](configuration.md#modules)). Members can suggest emoji to staff
-([Suggestions](#suggestions)), who can put them to a vote ([Votes](#votes)).
+([Suggestions](#suggestions)), who can put them to a vote ([Votes](#votes)). The bot counts how often each emoji is
+used ([Uses](#uses)).
 
 ## Adding
 
@@ -304,13 +305,35 @@ that is open the tab says `Starting`. A job settles it at once, once the bot is 
 | `The poll was deleted.` | On Stop. |
 | `Already added.` | On Add: another staff member was faster. |
 
+## Uses
+
+The Emoji page shows how often members used each of the server's emoji in the last 30 days, today included (in UTC), so
+that staff see which ones nobody would miss: sort by *Least used*, then **Select** and **Delete**.
+
+- A use is the emoji in a member's own message or reaction. A member's uses of an emoji on one day count **once**, however many
+  there are and wherever: a spammer can't push an emoji up.
+- What doesn't count: bots, webhooks and Discord's own messages; messages [anti-spam](antispam.md) acted on; what an edit adds;
+  other servers' emoji, standard emoji, stickers and links to an emoji's image. Taking a reaction back or deleting a message
+  takes no use back.
+- Every channel the bot sees counts, private and NSFW ones too. An emoji restricted to roles counts as any other: what few may use
+  is used less.
+- **Only sums are stored**: emoji, day, uses (`emoji_use`), for 30 days. Who used an emoji is in memory only, until the
+  day ends. So a restart counts a member's uses of that day a second time, and there is nothing for *Delete data* to delete.
+- The sums are saved once a minute and at shutdown; a crash loses that minute. A failed save is tried again with the next one.
+- At most 200,000 pairs of a member and an emoji are held a day. More aren't counted until the next day, and
+  [health](#health) says so.
+- While staff select or rename emoji, new numbers don't move them; they are sorted again after that, or by another **Sort**.
+- A renamed emoji keeps its uses. A deleted one's go with their days.
+- In the first 30 days the page says since when it counts. Days the module was Off have no uses, which the page doesn't say.
+
 ## Dashboard
 
 Section "Emoji" (`emoji`), viewed under `dashboard.use`:
 
 - the header `Static: 37/50 · Animated: 12/50`, and a notice while emoji writes are rate-limited,
   with when the pause ends;
-- the server's emoji as a grid (from Discord's CDN), with who added each when Discord says;
+- the server's emoji as a grid (from Discord's CDN), with who added each when Discord says, its [uses](#uses), and *New* for
+  one made in the last 30 days, which had less time to be used; **Sort** by *Name* (the default), *Most used* or *Least used*;
 - a notice while 7TV is backing off, with when it ends;
 - for holders of `emoji.add`, **Add** with three tabs: **Search** (7TV, while it is on: a query,
   24 results a page with previews, size and kind, one picked to name and add; an emote over
@@ -340,7 +363,7 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 
 | Route | Capability | What |
 |---|---|---|
-| `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator, roles), the slots used and their maximum per kind, the pause's end, whether the viewer may add (`canAdd`) and manage (`canManage`). Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
+| `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator, roles, `createdAt`), `uses` by emoji ID over the last 30 days (none used: absent; up to a minute old) and `countedSince`, the first day counted, while that is less than 30 days ago, the slots used and their maximum per kind, the pause's end, whether the viewer may add (`canAdd`) and manage (`canManage`). Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
 | `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`source`, `ref`, ID, animated, default name, preview URL). A 7TV link costs its emote read (its name and kind; one 7TV doesn't serve is refused); nothing is downloaded. |
 | `POST /api/m/emoji/emoji` | `emoji.add` | `{source, ref, name}`: `source` `discord` (`ref` from resolve), `7tv` (`ref` the emote's ID) or `bttv` (`ref` the emote's ID; `name` required); `name` empty for the default → `201` `{emoji}`. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/search?q=&page=&period=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. With `q` empty or blank, the [hot list](#7tv) of `period` (`day`, `week`, `month`, `all`; absent: `week`); a `period` with a non-blank `q`, or an unknown one, is `400` `bad_request`. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
@@ -389,7 +412,7 @@ already grants Create Polls to its role).
 ## Settings and modes
 
 The mode is `off` (default) or `on`. There is no Shadow, since staff ask for every change. While Off there is no command
-and no page.
+and no page, and no use is counted.
 
 The `emoji` group switches 7TV and BTTV and names the vote channel ([configuration.md](configuration.md#emoji)). All apply at once. The module also reads `shared`, for the mod log
 and the server's language; with either group invalid it is Down.
@@ -399,7 +422,8 @@ and the server's language; with either group invalid it is Down.
 *Static* and *Animated* are the used and all slots of the last read, *Last listed* its time (absent
 before the first); *Changes paused until* shows while the pause runs. Degraded, each with its next try:
 `7TV can't be reached` while its backoff runs, and `7TV search paused: too many requests` once a search
-pause has held over a minute. A full server is a figure, not a problem. A missing Create or Manage
+pause has held over a minute. Also Degraded: `Too many emoji uses today to count them
+all` past the [bound](#uses), until the day ends in UTC, and `Emoji uses not saved` once saving has failed for a minute. A full server is a figure, not a problem. A missing Create or Manage
 Expressions, or Create Polls, shows in the permissions row.
 
 ## Outbound requests

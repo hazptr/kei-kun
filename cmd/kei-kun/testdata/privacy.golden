@@ -4,7 +4,7 @@
 Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 - Logging reads the messages in the channels it logs, and sees who joins, leaves, or changes their name, avatar or roles.
 - Anti-spam compares messages, to find the same one posted in many channels.
@@ -17,6 +17,7 @@ Discord sends the bot the messages in the channels it can see, and the ID, name,
 - Stickies counts messages in its channels, but doesn't read them.
 - Welcome reads the names and avatars of new members.
 - The bot can also read the text in images. That happens on its own machine, and the text isn't kept.
+- The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends.
 - Quotes reads a message someone quotes, to draw it.
 
 ## What it keeps
@@ -77,7 +78,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-25
+Text last changed: 2026-12-26
 
 === Every feature off, every table with rows ===
 
@@ -85,7 +86,7 @@ Text last changed: 2026-12-25
 Example is a Discord bot for one Discord server, run by The <Example> team. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 ## What it keeps
 
@@ -140,7 +141,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-25
+Text last changed: 2026-12-26
 
 === Every feature off, no rows ===
 
@@ -148,7 +149,7 @@ Text last changed: 2026-12-25
 Example is a Discord bot for one Discord server. This page says what it keeps about you, and why.
 
 ## What it reads
-Discord sends the bot the messages in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
+Discord sends the bot the messages and reactions in the channels it can see, and the ID, name, avatar, roles and join date of each member. What isn't listed under “What it keeps” isn't stored.
 
 ## What it keeps
 Nothing.
@@ -174,5 +175,5 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-25
+Text last changed: 2026-12-26
 

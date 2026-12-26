@@ -55,10 +55,14 @@ func newCmdEnv(t *testing.T, opts ...envOpts) *cmdEnv {
 	e.caches.AddRole(discord.Role{ID: adderRole, GuildID: discordtest.GuildID, Permissions: permsAdd, Position: 1})
 	e.caches.AddRole(discord.Role{ID: managerRole, GuildID: discordtest.GuildID, Permissions: permsManage, Position: 2})
 	h := host.New(host.Config{
-		Locales: i18ntest.Fixed{Printer: p}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds,
-		Inline: true, Access: accesstest.Live(t, accesstest.NewDoc(accesstest.Roles(nil, nil)), e.m), Members: client.Caches,
+		Locales: i18ntest.Fixed{Printer: p}, GuildID: discordtest.GuildID,
+		Intents: gateway.IntentGuilds | gateway.IntentGuildMessages | gateway.IntentGuildMessageReactions,
+		Inline:  true, Access: accesstest.Live(t, accesstest.NewDoc(accesstest.Roles(nil, nil)), e.m), Members: client.Caches,
 	}, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err := h.Register(e.m); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Chain(e.m); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {

@@ -182,7 +182,7 @@ func TestBuildHost(t *testing.T) {
 	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "levels"}, []string{"autoresp", "github"})
+	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "emoji", "levels"}, []string{"autoresp", "github"})
 	stopHost(t, h, posts)
 	if _, err := os.Stat(cfg.HealthFile); !os.IsNotExist(err) {
 		t.Errorf("health report left after shutdown (stat: %v)", err)

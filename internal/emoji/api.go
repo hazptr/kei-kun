@@ -113,6 +113,8 @@ const (
 	MaxDecline = 200
 	// MaxCandidates is how many suggestions a vote takes: a poll's answers.
 	MaxCandidates = 10
+	// UseDays is how many days List.Uses covers, today's included, and how long an emoji is new.
+	UseDays = 30
 	// DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
 	DefaultVoteDays = 3
 )
@@ -164,6 +166,8 @@ type Emoji struct {
 	CreatorName string       `json:"creatorName,omitzero" tstype:",optional"`
 	// Roles are the roles allowed to use it; empty: everyone.
 	Roles []snowflake.ID `json:"roles"`
+	// CreatedAt is when it was made, RFC 3339.
+	CreatedAt string `json:"createdAt"`
 }
 
 // SlotCount is one kind's emoji slots: used and the maximum.
@@ -175,9 +179,14 @@ type SlotCount struct {
 // List is GET /emoji.
 type List struct {
 	// Emoji are the server's, by name.
-	Emoji    []Emoji   `json:"emoji"`
-	Static   SlotCount `json:"static"`
-	Animated SlotCount `json:"animated"`
+	Emoji []Emoji `json:"emoji"`
+	// Uses are how often members used each emoji in the last UseDays days, one use a member and day at most,
+	// up to a minute ago; without those nobody used.
+	Uses map[snowflake.ID]int64 `json:"uses"`
+	// CountedSince is the first day of Uses, YYYY-MM-DD in UTC; absent once all of the days were counted.
+	CountedSince string    `json:"countedSince,omitzero" tstype:",optional"`
+	Static       SlotCount `json:"static"`
+	Animated     SlotCount `json:"animated"`
 	// PausedUntil is the end of the adds' rate-limit backoff, RFC 3339; absent when none runs.
 	PausedUntil string `json:"pausedUntil,omitzero" tstype:",optional"`
 	// CanAdd is whether the viewer holds emoji.add.

@@ -42,6 +42,7 @@ func notPersonal() map[string]string {
 		"tag_state":                "whether tags were imported",
 		"emoji_votes":              "polls: where and until when",
 		"emoji_vote_images":        "emoji of the bot's application, for the polls",
+		"emoji_use":                "how often each emoji was used, by day",
 		"extindex_feeds":           "extension lists",
 		"extindex_packages":        "extensions",
 		"extindex_changes":         "extensions",

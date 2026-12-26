@@ -32,6 +32,7 @@ export function emoji(over: Partial<Emoji> = {}): Emoji {
     available: true,
     managed: false,
     roles: [],
+    createdAt: "2024-03-07T00:00:00Z",
     ...over,
   };
 }
@@ -49,6 +50,7 @@ export function list(over: Partial<List> = {}): List {
       emoji({ id: emojiIds.sub, name: "sub_hype", managed: true }),
       emoji(by()),
     ],
+    uses: { [emojiIds.dance]: 1240, [emojiIds.wave]: 12, [emojiIds.sub]: 12 },
     static: { used: 37, max: 50 },
     animated: { used: 12, max: 50 },
     canAdd: true,

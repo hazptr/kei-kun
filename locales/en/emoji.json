@@ -796,6 +796,18 @@
   "@health.writes_paused": {
     "description": "Health figure: Discord asked the bot to wait before the next emoji change."
   },
+  "health.uses_full": "Too many emoji uses today to count them all",
+  "@health.uses_full": {
+    "description": "Health problem: the bot counts how often members use each emoji, but at most so many uses a day."
+  },
+  "health.uses_not_saved": "Emoji uses not saved",
+  "@health.uses_not_saved": {
+    "description": "Health problem: how often members used each emoji can't be written to the database; it is tried again every minute."
+  },
+  "privacy.reads": "The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends.",
+  "@privacy.reads": {
+    "description": "Public privacy page, under what the bot reads. The server's emoji are its own ones. Who used them is only in memory, never stored."
+  },
   "privacy.suggestions.what": "Emoji you suggest: the image, its name, and that it was you",
   "@privacy.suggestions.what": {
     "description": "Public privacy page, table of what is kept, column What."

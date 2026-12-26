@@ -1,6 +1,8 @@
 import {
   type AddEmoji,
   DefaultVoteDays,
+  type Emoji,
+  type List,
   MaxCandidates,
   MaxDelete,
   MaxEmojiRoles,
@@ -26,6 +28,7 @@ import {
   PeriodMonth,
   PeriodWeek,
   type Suggestion,
+  UseDays,
 } from "@/api/gen/emoji";
 import type { MessageId } from "@/app/strings";
 
@@ -78,6 +81,42 @@ export function searchPath(query: string, page: number, period: Period): string 
 /** The query key of a 7TV search page; the period only for the hot list. */
 export function searchKey(query: string, page: number, period: Period) {
   return ["emoji", "search", query, page, isHot(query) ? period : null] as const;
+}
+
+/** A server emoji with how often it was used in the last days, and whether it is too new for all of them. */
+export interface UsedEmoji extends Emoji {
+  readonly uses: number;
+  readonly fresh: boolean;
+}
+
+/** The orders of the server's emoji, with their labels. */
+export const sorts = [
+  ["name", "emoji.sortName"],
+  ["most", "emoji.sortMost"],
+  ["least", "emoji.sortLeast"],
+] as const satisfies readonly (readonly [string, MessageId])[];
+
+export type Sort = (typeof sorts)[number][0];
+
+/** The list's emoji in the order `by`, those used as often by name. */
+export function usedEmoji(list: List, by: Sort, now: number): readonly UsedEmoji[] {
+  const newest = now - UseDays * 24 * 60 * 60 * 1000;
+  const all = list.emoji.map((e) => ({
+    ...e,
+    uses: list.uses[e.id] ?? 0,
+    fresh: Date.parse(e.createdAt) > newest,
+  }));
+  if (by === "name") {
+    return all;
+  }
+  return all.sort((a, b) => (by === "most" ? b.uses - a.uses : a.uses - b.uses));
+}
+
+/** The emoji in the order of `ids`, those it lacks at the end. */
+export function inOrder(emoji: readonly UsedEmoji[], ids: readonly string[]): readonly UsedEmoji[] {
+  const place = new Map(ids.map((id, i) => [id, i]));
+  const at = (e: UsedEmoji) => place.get(e.id) ?? ids.length;
+  return [...emoji].sort((a, b) => at(a) - at(b));
 }
 
 /** Bytes in KiB, rounded up, as the bot counts them. */

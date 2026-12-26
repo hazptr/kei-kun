@@ -7,7 +7,7 @@
 // list and the create under the module's lock through a client that never waits on or retries
 // a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
 // /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go), alone or by a vote, a
-// Discord poll (vote.go).
+// Discord poll (vote.go). The uses of the server's emoji are counted from members' messages and reactions (uses.go).
 package emoji
 
 import (
@@ -15,6 +15,7 @@ import (
 	"iter"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 
@@ -60,12 +61,14 @@ type emojiREST interface {
 }
 
 // guildCache is what the module reads from the gateway caches: the server's boost level and
-// features (its slots), its roles (an emoji's roles) and the bot's own permissions, a channel's too.
+// features (its slots), its roles (an emoji's roles), the bot's own permissions, a channel's too, and which
+// emoji are the server's.
 type guildCache interface {
 	core.RoleCache
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
+	Emoji(guildID, emojiID snowflake.ID) (discord.Emoji, bool)
 }
 
 // identity is the bot's own user ID; 0 until READY, so read it per use.
@@ -104,7 +107,7 @@ type Deps struct {
 	// Settings are the emoji group: the sources switched on.
 	Settings core.Source[Settings]
 	Locales  locales
-	Pool     *pgxpool.Pool // the suggestions
+	Pool     *pgxpool.Pool // the suggestions and the uses
 	People   resolver
 	// HTTP is the fetcher's client: NewHTTPClient in production.
 	HTTP    httpDoer
@@ -153,6 +156,10 @@ type Module struct {
 	looks  looks
 	tidied core.Wake // wakes the job
 
+	uses     *uses
+	useStore useStorer
+	emojiRef *regexp.Regexp // emojiRef(), which every message with an emoji is read with
+
 	mu     sync.Mutex
 	paused time.Time // the emoji writes' backoff end
 	slots  slotCache
@@ -167,6 +174,9 @@ var (
 	_ core.Capable          = (*Module)(nil)
 	_ core.Limited          = (*Module)(nil)
 	_ core.Worker           = (*Module)(nil)
+	_ core.Trigger          = (*Module)(nil)
+	_ core.Listener         = (*Module)(nil)
+	_ core.Drainer          = (*Module)(nil)
 )
 
 // New returns the module.
@@ -180,6 +190,7 @@ func New(d Deps) *Module {
 		suggestions: suggestionStore{pool: d.Pool, guild: d.GuildID}, people: d.People,
 		suggesting: semaphore.NewWeighted(1), tries: tries{last: map[snowflake.ID]time.Time{}},
 		voting: semaphore.NewWeighted(1), tidied: core.NewWake(),
+		uses: newUses(d.Now, maxUsers), useStore: useStore{pool: d.Pool, guild: d.GuildID}, emojiRef: emojiRef(),
 	}
 }
 
@@ -189,13 +200,16 @@ func (*Module) Name() string { return Name }
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
-// Limits implements core.Limited: the modals' and components' timeout, the commands' own.
-func (*Module) Limits() core.Limits { return core.Limits{Timeout: timeout} }
+// Limits implements core.Limited: the modals' and components' timeout, the commands' own, and the reactions' queue.
+func (*Module) Limits() core.Limits {
+	return core.Limits{Timeout: timeout, Shards: useShards, QueueBytes: useQueueBytes}
+}
 
 // Health implements core.Reporter: OK with the slots from the last list and when it was read, and
 // the writes' backoff while it runs; Degraded while 7TV's backoff runs or its search pause has held
-// for more than a minute. A full server is a figure, not Degraded: it is the server's state, not
-// the bot's fault (§11). A missing Create or Manage Expressions is the permissions module's.
+// for more than a minute, and while uses aren't counted or saved. A full server is a figure, not
+// Degraded: it is the server's state, not the bot's fault (§11). A missing Create or Manage
+// Expressions is the permissions module's.
 func (m *Module) Health(context.Context) core.Health {
 	var h core.Health
 	st := m.seven.status()
@@ -205,6 +219,7 @@ func (m *Module) Health(context.Context) core.Health {
 	if !st.PausedUntil.IsZero() && m.now().Sub(st.PausedSince) > pausedHealthAfter {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthSearchPaused(), Retry: st.PausedUntil})
 	}
+	h.AddAll(m.uses.problems())
 	if list, at, ok := m.cachedList(); ok {
 		s, a := m.slotCounts(list)
 		h.Headline(msgHealthStatic(), core.Ratio{N: int64(s.Used), Of: int64(s.Max)})
