@@ -385,7 +385,7 @@ func TestAddAmbiguousCreate(t *testing.T) {
 }
 
 // TestAddRelistBackoff: a 429 on the detached re-list pauses adds like one on the list or the
-// create; the add is Not added.
+// create; whether the emoji was added stays open.
 func TestAddRelistBackoff(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOpts{rest: func(r *discordtest.Rest) emojiREST {
@@ -394,7 +394,7 @@ func TestAddRelistBackoff(t *testing.T) {
 	e.cancelOnCreate().cancel = func() { e.rest.Fail(discordtest.MethodGetEmojis, tooMany("30", "")) }
 	e.http.serve(rendition(emojiA, false, 128), served{body: pngImage(100)})
 	_, refusal := e.add(t.Context(), discordInput(emojiA, false, "maybe"), "")
-	if refusal.Msg.ID != msgNotAdded().ID {
+	if refusal.Kind != Unavailable {
 		t.Errorf("refusal %+v", refusal)
 	}
 	if until := e.m.pausedUntil(); until.Sub(e.m.now()) < 29*time.Second {

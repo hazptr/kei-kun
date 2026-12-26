@@ -498,12 +498,18 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
 - The types go in the package's `api.go`, listed in `tygo.yaml`. `make generate` writes them for the web app to
   `web/src/api/gen/`. Their comments are the reference for the API.
 
-**Commands.** The section's [commands](configuration.md#commands-of-the-running-bot) come from its routes (`internal/apicli`); no code is written for them.
+**Commands.** The section's [commands](cli.md) come from its routes (`internal/apicli`); no code is written for them.
 
 - `r.Home("/rules")` names the path the section is about, so that it is `autoresp add` and not `autoresp rules add`.
 - A `webapi.Raw` route names its types in `RawOpts`: `Resp` its answer, `Req` the form's fields besides the file. A GET without `Resp` answers a file.
 - `cli:"left out"` on a field of a change's answer marks what wasn't done though the rest was (an import's conflicts), `cli:"nothing done"` why
   nothing was: the command says so with the field and fails.
+- `cli:"not all deleted=false"` counts with these values only, more of them with commas; it also works on a field of an answer's list.
+- A `DELETE` and a change under a dangerous capability take `--yes`. `r.Confirm()` asks for it on any other change
+  that reaches many people or is hard to undo.
+- An object in a list of a request needs all its fields but the optional ones (`omitzero`, `omitempty`): one left out would mean nobody, or off.
+- A parameter or an ID field with "user" or "member" in its name is a member: a change names them before its answer.
+- `default:"random"` is a new random ID, for a `Once`. A `Secret` field is read from standard input only.
 - `default:"10s"` on a field of a create request is what a command sends when it isn't given. It is the form's default on the dashboard.
 - The comment of a field in `api.go` is its flag's help, that of a `Path…` constant the command's.
 - An edit is filled from the `GET` of its path, or of the record it is under: by the field of the same name and type, else the only one
@@ -512,8 +518,8 @@ and `API`, which registers its routes under `/api/m/<name>/`. `main` lists the p
 - `channel:rules` is looked up in the section's own `/channels`, `role:Mods` in its `/roles`, else in the first section's that has one. A field takes
   roles if its name has "role" in it, else channels.
 - A change's answer is compared with what was sent, by the same source; `TestEveryRouteHasCommand` lists the fields it can't be done for.
-- A route is refused by `TestEveryRouteHasCommand` until it has a command or stands in `Skipped` with a reason. A new section starts there or in
-  `Open`, the list of sections whose commands are still to come. `TestEveryEditByValue` checks that no edit loses a field.
+- A route is refused by `TestEveryRouteHasCommand` until it has a command or stands in `Skipped` with a reason. `TestEveryEditByValue` checks that no
+  edit loses a field.
 
 **Lists** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3) answer a `webapi.Page`, newest first.
 

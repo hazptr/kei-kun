@@ -55,7 +55,7 @@ const (
 	// limit. POST (NewBlock) blocks one, or changes their block, and drops what they have waiting; answered
 	// with the Block.
 	PathBlocks = "/blocks"
-	// PathBlock is DELETE: the block of one, if any.
+	// PathBlock is DELETE: the block of one; 404 not_found without.
 	PathBlock = "/blocks/{user}"
 )
 
@@ -218,7 +218,7 @@ type SetTargets struct {
 // Disconnect is POST /account/disconnect.
 type Disconnect struct {
 	// Revoke also revokes the token on GitHub.
-	Revoke bool `json:"revoke"`
+	Revoke bool `json:"revoke" default:"true"`
 }
 
 // Forms is GET /forms: every form of the targets, by target and file.
@@ -342,7 +342,7 @@ type Filing struct {
 
 // CloseFiling is POST /filings/{number}/close.
 type CloseFiling struct {
-	Comment string `json:"comment"` // public on GitHub; "" none
+	Comment string `json:"comment" cli:"not sent=failed,unclear"` // public on GitHub; "" none
 }
 
 // Block is a member who may not file.
@@ -373,7 +373,7 @@ type NewBlock struct {
 type NewButton struct {
 	Channel snowflake.ID `json:"channel"`
 	// Once names this press: Discord takes the message once for each, for some minutes.
-	Once string `json:"once"`
+	Once string `json:"once" default:"random"`
 }
 
 // Button is the message posted.

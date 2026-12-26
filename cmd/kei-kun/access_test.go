@@ -1,14 +1,11 @@
 package main
 
 import (
-	"io"
 	"log/slog"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -40,118 +37,6 @@ func testAccess(t *testing.T, guild snowflake.ID) *access.Service {
 		t.Fatal(err)
 	}
 	return access.New(cat, core.Fixed(access.SettingsSpec(guild).Default()), nil, slog.New(slog.DiscardHandler))
-}
-
-func TestParseAccessArgs(t *testing.T) {
-	t.Parallel()
-	if u, err := parseAccessArgs([]string{"check", "1215000000000000020"}); err != nil || u != 1215000000000000020 {
-		t.Errorf("check = %d, %v", u, err)
-	}
-	for _, bad := range [][]string{nil, {"grant"}, {"check"}, {"check", "x"}, {"check", "0"}, {"check", "1", "2"}} {
-		if _, err := parseAccessArgs(bad); err == nil {
-			t.Errorf("parse %q succeeded", bad)
-		}
-	}
-}
-
-func TestAccessCommandOffline(t *testing.T) {
-	t.Parallel()
-	run := func(args ...string) (int, string) {
-		var o, e strings.Builder
-		code := command(t.Context(), append([]string{"access"}, args...), env(map[string]string{}), &o, &e, time.Now())
-		return code, e.String()
-	}
-	if code, errOut := run(); code != exitUsage || !strings.Contains(errOut, accessUsage) {
-		t.Errorf("no args: %d %q", code, errOut)
-	}
-	if code, errOut := run("check", "1"); code != exitFailed || !strings.HasPrefix(errOut, "kei-kun access: config: ") {
-		t.Errorf("no config: %d %q", code, errOut)
-	}
-}
-
-// TestAccessCheck: `kei-kun access check` answers from the stored document and the member's
-// REST read: a staff role's capabilities and scopes, the owner without an Administrator role
-// holding everything, a hand grant missing its permission, and an invalid document leaving the
-// owner and Administrators only, hand grants ignored.
-func TestAccessCheck(t *testing.T) {
-	t.Parallel()
-	const (
-		staffRole snowflake.ID = 1215000000000000301
-		owner     snowflake.ID = 1215000000000000101
-		staffer   snowflake.ID = 1215000000000000102
-		banner    snowflake.ID = 1215000000000000103
-		banRole   snowflake.ID = 1215000000000000302
-	)
-	pool, _ := cliDB(t)
-	load(t, pool)
-	r := &discordtest.Rest{}
-	r.SetGuild(discord.RestGuild{Guild: discord.Guild{ID: testGuild, OwnerID: owner}, Roles: []discord.Role{
-		{ID: testGuild}, {ID: staffRole}, {ID: banRole, Permissions: discord.PermissionBanMembers},
-	}})
-	for _, m := range []struct {
-		id    snowflake.ID
-		roles []snowflake.ID
-	}{{owner, nil}, {staffer, []snowflake.ID{staffRole}}, {banner, []snowflake.ID{banRole}}} {
-		r.SetMember(discord.Member{User: discord.User{ID: m.id, Username: "u"}, RoleIDs: m.roles})
-	}
-	check := func(user snowflake.ID) string {
-		t.Helper()
-		var b strings.Builder
-		if err := accessCheck(t.Context(), pool, r, i18ntest.Catalog(t), user, &b); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
-	setStored(t, pool, "access", `{"staff_roles": ["1215000000000000301"]}`)
-	for _, c := range []struct {
-		user      snowflake.ID
-		has, lack []string
-	}{
-		{
-			staffer,
-			[]string{
-				"(u): member, roles 1215000000000000301\n", "groups: staff\n", "  yes  dashboard.use\n",
-				"  yes  status.view\n", "  in   antispam.exempt\n", "  in   mod.protected\n",
-			},
-			[]string{"  yes  access.manage\n", "  yes  mod.ban\n", "  yes  dashboard.setup\n"},
-		},
-		{owner, []string{": owner, roles none\n", "groups: staff\n", "  yes  access.manage\n", "  yes  mod.ban\n"}, nil},
-		{
-			banner,
-			[]string{"groups: none\n", "  yes  mod.ban\n", "  no   mod.kick\n", "  out  mod.protected\n"},
-			[]string{"  yes  dashboard.use\n"},
-		},
-	} {
-		out := check(c.user)
-		for _, s := range c.has {
-			if !strings.Contains(out, s) {
-				t.Errorf("check %d lacks %q:\n%s", c.user, s, out)
-			}
-		}
-		for _, s := range c.lack {
-			if strings.Contains(out, s) {
-				t.Errorf("check %d has %q:\n%s", c.user, s, out)
-			}
-		}
-	}
-
-	// Invalid: a group role repeated. Staff is the owner and Administrators alone, and holding
-	// Ban Members no longer grants mod.ban.
-	setStored(t, pool, "access", `{"staff_roles": ["1215000000000000301", "1215000000000000301"]}`)
-	if out := check(staffer); !strings.Contains(out, "access settings invalid, owner and Administrators only: staff_roles") ||
-		!strings.Contains(out, "groups: none\n") || strings.Contains(out, "  yes  ") {
-		t.Errorf("invalid document, staff member:\n%s", out)
-	}
-	if out := check(banner); !strings.Contains(out, "  no   mod.ban\n") {
-		t.Errorf("invalid document, hand grant applied:\n%s", out)
-	}
-	if out := check(owner); !strings.Contains(out, "  yes  access.manage\n") {
-		t.Errorf("invalid document, owner refused:\n%s", out)
-	}
-	if err := accessCheck(t.Context(), pool, r, i18ntest.Catalog(t), 1215000000000000199, io.Discard); err == nil ||
-		!strings.Contains(err.Error(), "member 1215000000000000199") {
-		t.Errorf("not a member: %v", err)
-	}
 }
 
 // TestEveryRouteGated walks every route of the real module set, the dashboard on: each command

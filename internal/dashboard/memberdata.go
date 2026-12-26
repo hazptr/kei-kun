@@ -42,5 +42,5 @@ func (d *Dashboard) deleteMemberData(w http.ResponseWriter, r *http.Request) err
 	if err := d.data.Delete(ctx, member, req.Moderation); err != nil {
 		return fmt.Errorf("member %d: %w", member, err)
 	}
-	return writeJSON(w, struct{}{})
+	return writeJSON(w, req)
 }

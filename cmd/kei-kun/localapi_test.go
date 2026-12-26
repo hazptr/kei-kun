@@ -28,8 +28,8 @@ import (
 )
 
 // startSocketHost is the host main builds, without a web server, on the database and socket get names:
-// auto responses, tags, stickies and levels On, a channel and a role, the stored settings registered as at a start.
-func startSocketHost(t *testing.T, get func(string) string) *shadowHost {
+// auto responses, tags, stickies, levels and more On, a channel and a role, the stored settings registered as at a start.
+func startSocketHost(t *testing.T, get func(string) string, more ...string) *shadowHost {
 	t.Helper()
 	m := base()
 	m["DATABASE_URL"], m["CLI_SOCKET"] = get("DATABASE_URL"), get("CLI_SOCKET")
@@ -42,6 +42,9 @@ func startSocketHost(t *testing.T, get func(string) string) *shadowHost {
 	s := &shadowHost{pool: pool, rest: &discordtest.Rest{}, logs: &logtest.Log{}}
 	set := registeredSettings(t, pool, core.ModeOff)
 	maps.Copy(set.modes, map[string]core.Mode{autoresp.Name: core.ModeOn, "tags": core.ModeOn, sticky.Name: core.ModeOn, "levels": core.ModeOn})
+	for _, name := range more {
+		set.modes[name] = core.ModeOn
+	}
 	s.client = discordtest.Client(s.rest)
 	s.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
 	s.client.Caches.AddChannel(textChannel(t, shadowChat))

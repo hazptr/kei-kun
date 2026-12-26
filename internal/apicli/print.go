@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"unicode"
@@ -21,8 +22,9 @@ type member struct {
 	value jsontext.Value
 }
 
-// flat are the values of the object v in its order, those of an object in it one by one.
-func flat(v jsontext.Value, prefix string) ([]member, error) {
+// flat are the values of the object v in its order, those of an object in it one by one. With deep also those of
+// the objects in a list, after the list's names.
+func flat(v jsontext.Value, prefix string, deep bool) ([]member, error) {
 	d := jsontext.NewDecoder(bytes.NewReader(v))
 	if _, err := d.ReadToken(); err != nil {
 		return nil, fmt.Errorf("read the answer: %w", err)
@@ -41,7 +43,13 @@ func flat(v jsontext.Value, prefix string) ([]member, error) {
 		switch {
 		case key == "people" || key == "next": // --json has the names; print notes the page
 		case value.Kind() == '{':
-			sub, err := flat(value, key+".")
+			sub, err := flat(value, key+".", deep)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sub...)
+		case deep && rows(value) != nil:
+			sub, err := flatRows(value, key)
 			if err != nil {
 				return nil, err
 			}
@@ -49,6 +57,39 @@ func flat(v jsontext.Value, prefix string) ([]member, error) {
 		default:
 			out = append(out, member{key, value.Clone()})
 		}
+	}
+	return out, nil
+}
+
+// flatRows are the values of the objects the list v at key has, each under its ID or name, else its place. The
+// list itself is the names in their order.
+func flatRows(v jsontext.Value, key string) ([]member, error) {
+	list := rows(v)
+	names := make([]string, len(list))
+	for i, row := range list {
+		var r struct {
+			ID   jsontext.Value `json:"id"`
+			Name string         `json:"name"`
+		}
+		_ = json.Unmarshal(row, &r) // a name of another type is none
+		names[i] = cmp.Or(strings.Trim(string(r.ID), `"`), r.Name)
+	}
+	if slices.Contains(names, "") || len(slices.Compact(slices.Sorted(slices.Values(names)))) < len(names) {
+		for i := range names {
+			names[i] = strconv.Itoa(i + 1)
+		}
+	}
+	order, err := json.Marshal(names)
+	if err != nil {
+		return nil, fmt.Errorf("read the answer: %w", err)
+	}
+	out := []member{{key, order}}
+	for i, row := range list {
+		sub, err := flat(row, key+"."+names[i]+".", true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub...)
 	}
 	return out, nil
 }
@@ -92,7 +133,7 @@ func (c *client) print(cmd *Command, before, answer []byte) error {
 		Next string `json:"next"`
 	}
 	if json.Unmarshal(answer, &page) == nil && page.Next != "" {
-		c.note = "more: --before " + page.Next + "\n"
+		c.note += "more: --before " + page.Next + "\n"
 	}
 	if before == nil {
 		c.out.WriteString(strings.Join(after, ""))
@@ -119,22 +160,24 @@ func (c *client) print(cmd *Command, before, answer []byte) error {
 
 // printed are an answer's values as print writes them, for an edit without the version.
 func printed(cmd *Command, answer []byte) ([]string, error) {
-	values, err := flat(answer, "")
+	values, err := flat(answer, "", cmd.Read != "")
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, m := range values {
-		if slices.ContainsFunc(cmd.Fields, func(f Field) bool { return f.Base && f.From == m.name }) {
+		field := func(f Field) bool { return !f.Base && f.Name == m.name } // its own version, as an emoji's name
+		if slices.ContainsFunc(cmd.Fields, func(f Field) bool { return f.Base && f.From == m.name }) && !slices.ContainsFunc(cmd.Fields, field) {
 			continue
 		}
-		text := m.name + ": " + strings.ReplaceAll(visible(textOf(m.value)), "\n", "\n  ") + "\n"
+		name := strings.ReplaceAll(visible(m.name), "\n", `\n`) // a row's may be a member's text
+		text := name + ": " + strings.ReplaceAll(visible(textOf(m.value)), "\n", "\n  ") + "\n"
 		if list := rows(m.value); list != nil {
 			table, err := tableOf(list)
 			if err != nil {
 				return nil, err
 			}
-			text = m.name + ":\n" + table
+			text = name + ":\n" + table
 		}
 		out = append(out, text)
 	}
@@ -149,7 +192,7 @@ func tableOf(list []jsontext.Value) (string, error) {
 	var columns []string
 	cells := make([]map[string]string, len(list))
 	for i, row := range list {
-		values, err := flat(row, "")
+		values, err := flat(row, "", false)
 		if err != nil {
 			return "", err
 		}
@@ -259,6 +302,9 @@ func kindOf(f *Field) string {
 // describe is what a flag's line says of its field.
 func describe(cmd *Command, f *Field) string {
 	var parts []string
+	if f.Kind == KindSecret {
+		parts = append(parts, "Only as -, from standard input.")
+	}
 	if len(f.Values) > 0 {
 		parts = append(parts, strings.Join(f.Values, ", ")+".")
 	}

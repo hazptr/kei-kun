@@ -74,7 +74,7 @@ func (*Module) Cap() core.CapID { return CapMessages }
 func (s *Module) API(r *webapi.Router) {
 	read := r.Need(CapMessages)
 	webapi.Get(read, PathMessages, s.messages)
-	webapi.Get(read, PathChannels, s.channels)
+	webapi.GetPlain(read, PathChannels, s.channels)
 	webapi.Get(read, PathPerson, s.profile)
 	webapi.Raw(read, http.MethodGet, PathFile, s.getFile, webapi.RawOpts{Files: true, Timeout: fileTimeout})
 	webapi.Post(r.Need(CapRemoveFiles), PathRemoveFile, s.removeFile)

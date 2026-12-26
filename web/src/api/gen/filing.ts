@@ -75,7 +75,7 @@ export const PathRemove = PathFiling + "/remove";
  */
 export const PathBlocks = "/blocks";
 /**
- * PathBlock is DELETE: the block of one, if any.
+ * PathBlock is DELETE: the block of one; 404 not_found without.
  */
 export const PathBlock = "/blocks/{user}";
 /**

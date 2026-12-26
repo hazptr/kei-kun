@@ -29,6 +29,8 @@ func lostOf(fields []Field, sent, saved map[string]any) []string {
 		sub, _ := v.(map[string]any)
 		switch {
 		case !ok || f.Base:
+		case f.From != "" && f.List && f.Kind != KindText && fewer(v, saved[f.From]):
+			out = append(out, kebab(f.Name))
 		case f.From != "" && f.Kind == KindGroup:
 			out = append(out, lost("", v, saved[f.From])...)
 		case f.From != "":
@@ -38,6 +40,13 @@ func lostOf(fields []Field, sent, saved map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// fewer reports whether an ID or number of the list sent isn't in got.
+func fewer(sent, got any) bool {
+	want, _ := sent.([]any)
+	have, _ := got.([]any)
+	return slices.ContainsFunc(want, func(v any) bool { return !slices.Contains(have, v) })
 }
 
 // lost is at for each value in sent that isn't empty and is empty in got. The API may tidy a value (white space,
@@ -62,27 +71,57 @@ func whole(cmd *Command, l *line, body any, answer []byte) error {
 	if lost := notKept(cmd.Fields, body, answer); len(lost) > 0 {
 		return fmt.Errorf("not kept: --%s (the rest is saved)", strings.Join(lost, ", --"))
 	}
-	if left := undone(cmd, answer); len(left) > 0 && !slices.ContainsFunc(l.set, given.dryRun) {
-		text := cmd.Says + ": " + strings.Join(left, "; ")
-		if cmd.Says == "left out" {
-			text += " (the rest is done)"
-		}
-		return errors.New(text)
+	if slices.ContainsFunc(l.set, given.dryRun) {
+		return nil
 	}
-	return nil
+	return undone(cmd, answer)
 }
 
-// undone is what the answer says a change didn't do, "conflicts: 2".
-func undone(cmd *Command, answer []byte) []string {
+// undone is the error of what the answer says a change didn't do, "left out: conflicts: 2".
+func undone(cmd *Command, answer []byte) error {
 	var got map[string]jsontext.Value
-	if len(cmd.Undone) == 0 || json.Unmarshal(answer, &got) != nil {
-		return nil // the answer was read before
+	if len(cmd.Undone) == 0 {
+		return nil
 	}
-	var out []string
-	for _, name := range cmd.Undone {
-		if text := textOf(got[name]); text != "0" && text != "-" { // a count or a list
-			out = append(out, name+": "+oneLine(text))
+	if err := json.Unmarshal(answer, &got); err != nil {
+		return fmt.Errorf("read the answer: %w", err)
+	}
+	var texts []string
+	last := ""
+	for _, u := range cmd.Undone {
+		for _, v := range u.in(got) {
+			text := textOf(v)
+			if text == "0" || text == "-" || text == "" || len(u.Only) > 0 && !slices.Contains(u.Only, text) { // a count or a list
+				continue
+			}
+			text = u.Path[len(u.Path)-1] + ": " + oneLine(text)
+			if u.Says != last {
+				text, last = u.Says+": "+text, u.Says
+			}
+			if !slices.Contains(texts, text) {
+				texts = append(texts, text)
+			}
 		}
+	}
+	switch {
+	case texts == nil:
+		return nil
+	case last == "left out":
+		texts[len(texts)-1] += " (the rest is done)"
+	}
+	return errors.New(strings.Join(texts, "; "))
+}
+
+// in are u's values in the answer got: one, or one for each row of its list.
+func (u *Undone) in(got map[string]jsontext.Value) []jsontext.Value {
+	if len(u.Path) == 1 {
+		return []jsontext.Value{got[u.Path[0]]}
+	}
+	var rows []map[string]jsontext.Value
+	_ = json.Unmarshal(got[u.Path[0]], &rows) // the type's own rows
+	out := make([]jsontext.Value, len(rows))
+	for i := range rows {
+		out[i] = rows[i][u.Path[1]]
 	}
 	return out
 }

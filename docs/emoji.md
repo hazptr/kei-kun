@@ -101,7 +101,7 @@ starts only while the command has that much of its 5 minutes left; the rest answ
 | `Missing permission: Create Expressions.` | The bot lacks Create Expressions. |
 | `Rate limited until <time>.` | Discord rate-limited an emoji write (below). |
 | `Busy.` | Three adds are running, or the add waited 40 s for the lock; try again in a moment. |
-| `Discord unavailable.` | Reading the server's emoji failed. |
+| `Discord unavailable.` | Reading the server's emoji failed; after a write without a clear answer, it may have been done. |
 | `Not added.` | The create failed and Discord shows no new emoji, or an earlier emoji of the same command was rate-limited. |
 | `Out of time.` | No time was left in the command or request for this emoji. |
 | `Nothing to add.`, `Not an emoji or emoji link: "…"`, `One link at a time.`, `Over 10 emoji.`, `A name only with one emoji.` | The text or form didn't name emoji the bot takes. |
@@ -156,7 +156,7 @@ answers `BTTV unavailable.` for that add, with no backoff.
 
 When the create fails without a clear answer (a server error, a timeout, the network), the bot
 reads the server's emoji once more, even if the command or request is already gone: a new emoji of
-the name created by the bot is the result; otherwise `Not added.` (a `429` on that read pauses
+the name created by the bot is the result; otherwise `Not added.`, or `Discord unavailable.` when that read fails too (a `429` on it pauses
 adds like any other). A restart in the middle loses the
 add's answer, mod-log line and audit row; Discord's audit log still has the create with its reason,
 and a retry finds the name in use.
@@ -201,7 +201,7 @@ Manage Expressions while `/emoji` stays visible to those with Create Expressions
    2–32 letters, digits or _.`; a role set Discord refuses `Roles refused.`. An answer that leaves it
    unclear (a server error, a timeout, the network) is settled by reading the server's emoji once
    more, even after the command or request is gone: done when the emoji shows the change (gone, for
-   a delete), else `Not changed.`. The step takes at most 20 s.
+   a delete), else `Not changed.`, or `Discord unavailable.` when that read fails too. The step takes at most 20 s.
 4. The mod log gets one line per change, pinging nobody, with ` (Dashboard)` for a dashboard change:
    `Emoji renamed: <emoji> old → new · by <@user>`, `Emoji roles: <emoji> · @a, @b · by <@user>`
    (`everyone` when cleared), `Emoji deleted: name (id) · by <@user>`. The dashboard's audit trail
@@ -377,7 +377,8 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `GET /api/m/emoji/emoji/search?q=&page=&period=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. With `q` empty or blank, the [hot list](#7tv) of `period` (`day`, `week`, `month`, `all`; absent: `week`); a `period` with a non-blank `q`, or an unknown one, is `400` `bad_request`. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
 | `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. Only for an emote the section listed (a search or hot list result) or resolved (a pasted link) in the last 10 minutes, at most 2048 remembered; `404` for any other, an ID of the wrong form, a source switched off or no image within the cap (a rendition missing, refused or too large passes to the next). |
 | `POST /api/m/emoji/emoji/upload` | `emoji.add` | Multipart `name` and `file` → `201` `{emoji}`. Body limit 300 KiB, timeout 90 s. The one route whose CSRF check takes `multipart/form-data` (`RawOpts.Multipart`); the origin and token checks apply as everywhere. |
-| `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name, baseName}` or `{roles, baseRoles}` (`[]` for everyone; both, neither or no base: `400` `bad_request`), the base being the name or the roles the edit started from → `200` `{emoji}`, also when `Unchanged.`; `404` `not_found` (`Emoji not found.`), `409` `conflict` when the emoji has another name or other roles than the base, `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
+| `GET /api/m/emoji/emoji/{id}` | `emoji.manage` | One emoji, as in the list; `404` `not_found` for one the server hasn't. |
+| `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name, baseName}` or `{roles, baseRoles}` (`[]` for everyone; both, neither or no base: `400` `bad_request`), the base being the name or the roles the edit started from → `200` the emoji as `GET` answers it, also when nothing changed; `404` `not_found` (`Emoji not found.`), `409` `conflict` when the emoji has another name or other roles than the base, `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
 | `POST /api/m/emoji/emoji/delete` | `emoji.manage` | `{ids}`: 1–25 distinct emoji IDs (else `400` `bad_request`) → `200` `{results: [{id, done, msg}]}` in the request's order; `503` `busy` while another management operation runs. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/roles` | `emoji.manage` | `roles`: the roles an emoji's roles may add ([above](#roles)), highest first; `fixed`: the other roles the bot sees but `@everyone`, which an emoji may hold and keep but not add. Under `emoji.manage`, since `settings.view` isn't implied. |
 | `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, hash, member and time; `vote`, the one that isn't over (`state` `starting`, `running` or `counting`, the poll's URL, its end, `problem` why the poll can't be read, its candidates), and `last`, the newest that is over (`state` `over`, candidates by votes), each absent without one; `people` names the members; `open` is whether a vote channel is set. Reads the poll from Discord at most every 15 s. |

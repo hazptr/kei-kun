@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,7 @@ func (m *Module) cardRoutes(r *webapi.Router) {
 	webapi.Get(r, PathCards, m.getCards)
 	webapi.Post(r, PathCards, m.saveCards)
 	webapi.Raw(r, http.MethodPost, PathCardImage, m.postCardImage,
-		webapi.RawOpts{BodyLimit: MaxCardImage + formSlack, Timeout: cardImageTimeout, Multipart: true})
+		webapi.RawOpts{BodyLimit: MaxCardImage + formSlack, Timeout: cardImageTimeout, Multipart: true, Resp: reflect.TypeFor[Cards]()})
 	webapi.Delete(r, PathCardImage, m.removeCardImage)
 	webapi.Raw(r, http.MethodGet, PathCardPreview, m.getCardPreview, webapi.RawOpts{})
 }

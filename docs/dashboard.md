@@ -116,7 +116,7 @@ same address; in between the screen says "Bot connecting".
 | `/privacy` | The [privacy page](#privacy-page), public. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`. |
 
-The same API without the web server's routes is on the CLI's socket ([configuration.md](configuration.md#commands-of-the-running-bot)).
+The same API without the web server's routes is on the CLI's socket ([command line](cli.md)).
 
 Failures of the API have one shape, `{"error": {"code", "message", "fields", "data"}}`. The `code` is stable. The `message` is
 text for the reader in the language of their browser, else the server's, else English; the app shows it as it is. An internal error adds a request ID.

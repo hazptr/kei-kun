@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -460,5 +461,31 @@ func TestLocalInUse(t *testing.T) {
 	var none net.Addr
 	if dashboard.Addr(second) != none {
 		t.Error("the second listens on the network")
+	}
+}
+
+// TestLocalMember: the CLI learns who a member is from the member cache alone, and whether that is complete.
+func TestLocalMember(t *testing.T) {
+	t.Parallel()
+	var listed atomic.Bool
+	l := newLocalHarness(t, func(deps *dashboard.Deps) {
+		deps.People = newPeople(slog.New(slog.DiscardHandler), memberCache{{User: discord.User{ID: 1215000000000000061, Username: "ann"}}}, fakeUsers{})
+		deps.Listed = listed.Load
+	})
+	for _, tt := range []struct {
+		id     string
+		listed bool
+		status int
+		want   string
+	}{
+		{"1215000000000000061", false, 200, `{"name":"ann","left":false,"loading":true}`},
+		{"1215000000000000062", false, 200, `{"name":"","left":true,"loading":true}`},
+		{"1215000000000000062", true, 200, `{"name":"","left":true,"loading":false}`},
+		{"ann", true, 404, "not_found"},
+	} {
+		listed.Store(tt.listed)
+		if status, body := l.cli(http.MethodGet, "/api/cli/members/"+tt.id, ""); status != tt.status || !strings.Contains(body, tt.want) {
+			t.Errorf("%s = %d, %s", tt.id, status, body)
+		}
 	}
 }

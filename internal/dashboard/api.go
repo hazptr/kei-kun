@@ -16,12 +16,15 @@ import (
 const (
 	PathMe     = "/api/me"
 	PathLogout = "/api/logout"
+	// PathStatus is GET: how the bot and its modules are (Status).
 	PathStatus = "/api/status"
 	PathSetup  = "/api/setup"
 	PathBrand  = "/api/brand"
-	// PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), newest first: Audit
-	// and a webapi.Page of BindingEntry.
-	PathAudit   = "/api/audit"
+	// PathAudit is GET: the changes made (Audit; ADR 0013 §10), newest first. Filters: user (an ID), section,
+	// failed (true), from and to as RFC 3339 times, before, limit.
+	PathAudit = "/api/audit"
+	// PathBinding is GET: when the bot was bound to a server (a webapi.Page of BindingEntry), newest first.
+	// Filters: before, limit.
 	PathBinding = "/api/binding"
 	// PathMembers is the member search (ADR 0013 §3): ?q=, 1 to 100 characters.
 	PathMembers = "/api/members"
@@ -347,7 +350,7 @@ type RestartState struct {
 	StartedAt time.Time `json:"startedAt"`
 }
 
-// DeleteMemberData is the body of POST /api/members/{user}/delete-data.
+// DeleteMemberData is the body of POST /api/members/{user}/delete-data, and its answer.
 type DeleteMemberData struct {
 	// Moderation deletes their moderation history too: cases, kicks and bans, honeypot hits, filing block.
 	Moderation bool `json:"moderation"`

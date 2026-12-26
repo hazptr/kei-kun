@@ -14,6 +14,7 @@ import (
 	"iter"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 
 	"github.com/disgoorg/disgo/discord"
@@ -143,13 +144,13 @@ const patchBodyLimit = 256 << 10
 // dashboard.use; the PATCH checks the capability each difference needs itself.
 func (a *API) Endpoints() []webapi.Endpoint {
 	return []webapi.Endpoint{
-		{Method: http.MethodGet, Path: PathAccess, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.get},
+		{Method: http.MethodGet, Path: PathAccess, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.get, Resp: reflect.TypeFor[Access]()},
 		{
 			Method: http.MethodPatch, Path: PathAccess, Kind: webapi.KindChange, Cap: webapi.CapUse,
-			BodyLimit: patchBodyLimit, Serve: a.patch,
+			BodyLimit: patchBodyLimit, Serve: a.patch, Confirm: true, Req: reflect.TypeFor[Patch](), Resp: reflect.TypeFor[Access](),
 		},
-		{Method: http.MethodGet, Path: PathCheck, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.check},
-		{Method: http.MethodGet, Path: PathHistory, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.history},
+		{Method: http.MethodGet, Path: PathCheck, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.check, Resp: reflect.TypeFor[Check]()},
+		{Method: http.MethodGet, Path: PathHistory, Kind: webapi.KindRead, Cap: webapi.CapUse, Serve: a.history, Resp: reflect.TypeFor[History]()},
 	}
 }
 

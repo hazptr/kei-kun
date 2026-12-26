@@ -104,15 +104,14 @@ log (`shared.log_mod`) with who made it; the audit log and the history keep it t
 
 ## Checking a member
 
-The Access page's *Check a member* shows it on the dashboard. Without one:
+The Access page's *Check a member* shows it on the dashboard, and so does the [command line](cli.md):
 
 ```sh
 docker compose exec kei-kun /kei-kun access check <user ID>
 ```
 
-prints the member's roles, groups, every capability (`yes`, `no`, `no (missing Ban Members)`) and
-every scope (`in`, `out`) from the stored document and a Discord read of the member, and the records
-not applied. It reads `DISCORD_TOKEN` and `DATABASE_URL` and writes nothing.
+It prints the member's groups, every capability and every scope, from the document in force and a read of the member from Discord.
+It needs the running bot. `access edit` changes the document as the page does.
 
 Neither shows who may use a [saved command](commands.md#saved-commands): that is `mod.warn`, `mod.timeout` or `mod.kick`, by what
 it does, or a role picked in the setting.

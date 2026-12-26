@@ -305,7 +305,7 @@ The dashboard's Import page ([above](#dashboard)) and the command
 docker compose exec -T kei-kun /kei-kun tags import [--format carl|kei] [--replace] --dry-run|--yes < tags.json
 ```
 
-run the same import ([commands of the running bot](configuration.md#commands-of-the-running-bot)). A tag the file names no owner for goes to the
+run the same import ([commands of the running bot](cli.md)). A tag the file names no owner for goes to the
 importing member: on the command line the one `--by` names, else the bot. `kei-kun tags export > tags.json` writes the
 file `/tags export` does.
 

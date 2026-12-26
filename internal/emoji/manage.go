@@ -407,7 +407,7 @@ func (p *PreparedChange) relist(ctx context.Context, before discord.Emoji) (Mana
 		m.backoffFrom(rctx, err)
 		m.log.WarnContext(rctx, "emoji change unconfirmed", slog.String("change", string(p.c.Kind)),
 			slog.Uint64("emoji", uint64(before.ID)), slog.Any("err", err))
-		return Managed{}, refused(msgNotChanged())
+		return Managed{}, Refusal{Kind: Unavailable, Msg: msgDiscordUnavailable()} // it may be done
 	}
 	m.setList(list, gen)
 	i := slices.IndexFunc(list, func(e discord.Emoji) bool { return e.ID == before.ID })

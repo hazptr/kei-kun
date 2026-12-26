@@ -226,28 +226,30 @@ func TestCLIResync(t *testing.T) {
 	if _, err := s.pool.Exec(t.Context(), `INSERT INTO xp (guild_id, user_id, xp) VALUES ($1, 1215000000000000101, 2000), ($1, 1215000000000000102, 10)`, int64(discordtest.GuildID)); err != nil {
 		t.Fatal(err)
 	}
-	k.refused(1, "Give reward roles: off.", "", "levels", "resync", "set")
+	k.refused(2, "needs --yes", "", "levels", "resync", "set") // everybody
+	k.refused(1, "Give reward roles: off.", "", "levels", "resync", "set", "--yes")
 	if code, _, errOut := cli(t, get, "set", "levels", "reward_roles", "true"); code != 0 {
 		t.Fatal(errOut)
 	}
-	k.refused(2, "is a role, not a member", "", "levels", "resync", "set", "--member", cliRole.String())
-	k.refused(2, "is a channel, not a member", "", "levels", "resync", "set", "--member", shadowChat.String())
-	k.refused(2, "is no ID", "", "levels", "resync", "set", "--member", "channel:chat")
-	k.refused(2, "give the ID", "", "levels", "resync", "set", "--member", "member:ann")
-	k.refused(2, "is no ID", "", "levels", "resync", "set", "--member", "")
-	k.refused(2, "unexpected", "", "levels", "resync", "set", "") // never all of them
-	k.refused(2, "--member: no value", "", "levels", "resync", "set", "--member")
-	k.refused(2, "unexpected", "", "levels", "resync", "set", member) // so that a forgotten one isn't everybody
+	k.refused(2, "is a role, not a member", "", "levels", "resync", "set", "--yes", "--member", cliRole.String())
+	k.refused(2, "is a channel, not a member", "", "levels", "resync", "set", "--yes", "--member", shadowChat.String())
+	k.refused(2, "is no ID", "", "levels", "resync", "set", "--yes", "--member", "channel:chat")
+	k.refused(2, "give the ID", "", "levels", "resync", "set", "--yes", "--member", "member:ann")
+	k.refused(2, "is no ID", "", "levels", "resync", "set", "--yes", "--member", "")
+	k.refused(2, "unexpected", "", "levels", "resync", "set", "--yes", "") // never all of them
+	k.refused(2, "--member: no value", "", "levels", "resync", "set", "--yes", "--member")
+	k.refused(2, "unexpected", "", "levels", "resync", "set", "--yes", member) // so that a forgotten one isn't everybody
 	if n := s.count(t, `SELECT count(*) FROM dashboard_audit WHERE status = 200`); n != 0 {
 		t.Errorf("%d changes", n)
 	}
 	if out := k.ok("levels", "resync", "show"); !strings.HasPrefix(out, "members: 1\n") {
 		t.Errorf("count: %s", out)
 	}
-	for _, args := range [][]string{{}, {"--member", member}} {
-		if out := k.ok(append([]string{"levels", "resync", "set"}, args...)...); !strings.HasPrefix(out, "queued: 1\n") {
-			t.Errorf("%q: %s", args, out)
-		}
+	if out := k.ok("levels", "resync", "set", "--yes"); !strings.HasPrefix(out, "queued: 1\n") {
+		t.Errorf("all: %s", out)
+	}
+	if out := k.ok("levels", "resync", "set", "--yes", "--member", member); !strings.HasPrefix(out, "member: "+member+" (") || !strings.Contains(out, ")\nqueued: 1\n") {
+		t.Errorf("one: %s", out)
 	}
 	if n := s.count(t, `SELECT count(*) FROM dashboard_audit WHERE via = 'cli' AND summary LIKE '%`+member+`%'`); n != 1 {
 		t.Errorf("%d audit rows name the member", n)

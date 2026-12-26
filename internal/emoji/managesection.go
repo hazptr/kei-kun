@@ -36,21 +36,35 @@ func (e EditEmoji) change(id snowflake.ID) (Change, bool) {
 	return Change{}, false
 }
 
+// getOne answers GET /emoji/{id}: 404 not_found for none of the server's.
+func (m *Module) getOne(r *http.Request) (Emoji, error) {
+	list, ref := m.serverEmoji(r.Context())
+	if ref.Kind != 0 {
+		return Emoji{}, manageError(ref)
+	}
+	for _, e := range list {
+		if e.ID.String() == r.PathValue("id") {
+			return wireEmoji(e), nil
+		}
+	}
+	return Emoji{}, webapi.NotFound()
+}
+
 // patchEmoji answers PATCH /emoji/{id}: exactly one of a name or the roles, with its base; 200 with
 // the emoji as it is now, also when nothing changed; 404 not_found, 409 refused, or conflict when
 // the base is stale, 503 paused, busy or discord_unavailable.
-func (m *Module) patchEmoji(r *http.Request, req EditEmoji) (Edited, error) {
+func (m *Module) patchEmoji(r *http.Request, req EditEmoji) (Emoji, error) {
 	id, err := snowflake.Parse(r.PathValue("id"))
 	if err != nil || id > math.MaxInt64 {
-		return Edited{}, webapi.BadRequest()
+		return Emoji{}, webapi.BadRequest()
 	}
 	c, ok := req.change(id)
 	if !ok {
-		return Edited{}, webapi.BadRequest()
+		return Emoji{}, webapi.BadRequest()
 	}
 	out, ref := m.changeOne(r.Context(), viewerActor(r), c)
 	if ref.Kind != 0 {
-		return Edited{}, manageError(ref)
+		return Emoji{}, manageError(ref)
 	}
 	if !out.Unchanged {
 		summary := msgAuditRoles(out.Emoji.Name)
@@ -59,7 +73,7 @@ func (m *Module) patchEmoji(r *http.Request, req EditEmoji) (Edited, error) {
 		}
 		webapi.SetAuditSummary(r, m.locales.ForServer().Text(summary))
 	}
-	return Edited{Emoji: wireEmoji(out.Emoji)}, nil
+	return wireEmoji(out.Emoji), nil
 }
 
 // postDelete answers POST /emoji/delete: 1 to MaxDelete distinct IDs (else 400) deleted one

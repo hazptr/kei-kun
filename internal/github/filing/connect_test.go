@@ -2,7 +2,10 @@ package filing
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/apicli"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/secrets"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 func TestConnect(t *testing.T) {
@@ -648,5 +654,52 @@ func TestRateLimit(t *testing.T) {
 	e.due.connection, e.due.check = *a.ConnectedAt, time.Time{}
 	if next := e.step(); !next.Equal(e.s.Client.blocked) {
 		t.Errorf("next %s, want the limit's end %s", next, e.s.Client.blocked)
+	}
+}
+
+// roundTrip is an http.RoundTripper.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestConnectByCLI: a token from standard input connects its account, and the command says nothing of it.
+func TestConnectByCLI(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	sec, err := webapi.Collect(provider{e.s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := apicli.NewTable([]*webapi.Section{sec}, nil, func(core.CapID) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := apicli.Bot{Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		if r.URL.Path == apicli.PathCommands {
+			err := webapi.WriteJSON(w, http.StatusOK, table)
+			return w.Result(), err
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		w, _ = e.serve(r.Method+" "+strings.TrimPrefix(r.URL.Path, webapi.SectionPrefix+"github"), json.RawMessage(body))
+		return w.Result(), nil
+	})}}
+	run := func(args ...string) string {
+		t.Helper()
+		var out strings.Builder
+		args = append([]string{"github", "account"}, append(args, "--token", "-", "--targets", "example/app")...)
+		if code := apicli.Run(t.Context(), args, bot, nil, strings.NewReader(tokenA+"\n"), &out, &out); code != 0 || strings.Contains(out.String(), pat) {
+			t.Fatalf("%q = %d, %s", args, code, out.String())
+		}
+		return out.String()
+	}
+	if out := run("check"); !strings.Contains(out, "identity.id: 9001\n") || e.stored(secretToken) != "" {
+		t.Errorf("check: %s", out)
+	}
+	if out := run("set", "--account-id", "9001"); !strings.Contains(out, "state: ok\n") || e.stored(secretToken) != tokenA {
+		t.Errorf("connect: %s", out)
 	}
 }

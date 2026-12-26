@@ -42,6 +42,10 @@ func readDocs(src fs.FS) (*docs, error) {
 			switch n := n.(type) {
 			case *ast.TypeSpec:
 				d.addType(pkg+"."+n.Name.Name, n.Type)
+			case *ast.GenDecl:
+				if c, ok := n.Specs[0].(*ast.ValueSpec); ok && !n.Lparen.IsValid() { // const X = 1: the comment is the declaration's
+					c.Doc = n.Doc
+				}
 			case *ast.ValueSpec:
 				d.addConst(pkg, n)
 			}

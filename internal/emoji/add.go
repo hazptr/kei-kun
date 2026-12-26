@@ -467,7 +467,7 @@ func (p *Prepared) relist(ctx context.Context, before []discord.Emoji) (discord.
 	if err != nil {
 		m.backoffFrom(rctx, err)
 		m.log.WarnContext(rctx, "emoji create unconfirmed", slog.String("name", p.name), slog.Any("err", err))
-		return discord.Emoji{}, refused(msgNotAdded())
+		return discord.Emoji{}, Refusal{Kind: Unavailable, Msg: msgDiscordUnavailable()} // it may be there
 	}
 	m.setList(list, gen)
 	known := map[snowflake.ID]bool{}

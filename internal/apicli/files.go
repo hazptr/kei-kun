@@ -53,7 +53,7 @@ func (c *client) upload(cmd *Command, body any) (form, error) {
 	_, _ = part.Write(file)
 	_ = w.Close()
 	if int64(b.Len()) > cmd.Upload { // the bot would hang up while it is sent
-		return form{}, fmt.Errorf("standard input over %d MiB", cmd.Upload>>20)
+		return form{}, fmt.Errorf("standard input over %s", sizeOf(cmd.Upload))
 	}
 	return form{w.FormDataContentType(), b.Bytes()}, nil
 }

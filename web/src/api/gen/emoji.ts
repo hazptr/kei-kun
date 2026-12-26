@@ -33,8 +33,8 @@ export const PathSearch = "/emoji/search";
  */
 export const PathPreview = "/emoji/preview";
 /**
- * PathEmojiID is PATCH /emoji/{id}: a rename or a roles change (EditEmoji), answered 200
- * with Edited.
+ * PathEmojiID is one emoji ({id}), under emoji.manage: GET answers Emoji; PATCH (EditEmoji) renames it or
+ * changes its roles, answered with the Emoji as it is now, also when nothing changed.
  */
 export const PathEmojiID = "/emoji/{id}";
 /**
@@ -381,6 +381,12 @@ export interface SearchResults {
   pages: number /* int */;
 }
 /**
+ * UploadForm is POST /emoji/upload's form, besides the file.
+ */
+export interface UploadForm {
+  name: string;
+}
+/**
  * AddEmoji is POST /emoji's body: a candidate's source and ref, and the name ("" for its
  * default).
  */
@@ -412,12 +418,6 @@ export interface EditEmoji {
   baseName?: string;
   roles?: string[];
   baseRoles?: string[];
-}
-/**
- * Edited is an edit's answer: the emoji as it is now, also when nothing changed.
- */
-export interface Edited {
-  emoji: Emoji;
 }
 /**
  * DeleteEmoji is POST /emoji/delete's body: 1 to MaxDelete distinct emoji IDs.

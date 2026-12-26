@@ -17,6 +17,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accessapi"
 	"github.com/hazptr/kei-kun/internal/apicli"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -84,6 +85,7 @@ func TestCLICommands(t *testing.T) {
 		{[]string{"sticky", "delete", "channel:chat", "--yes"}, "", 0, "deleted: channel:chat\n"},
 		{[]string{"tags", "add", "--name", "faq", "--content", "-"}, "Read this\n", 0, "\ncontent: Read this\n"},
 		{[]string{"tags", "list", "--q", "faq"}, "", 0, "Read this"},
+		{[]string{"tags", "list", "--q", ""}, "", 2, "--q is empty"},
 		{[]string{"tags", "list", "--q", "nothing"}, "", 0, "items: -\n"},
 		{[]string{"tags", "edit", "faq", "--content", "See the pinned message."}, "", 0, "- content: Read this\n"},
 		{[]string{"tags", "aliases", "add", "faq", "questions"}, "", 0, "\naliases: questions\n"},
@@ -93,9 +95,9 @@ func TestCLICommands(t *testing.T) {
 		{[]string{"tags", "edit", "9", "--content", "x"}, "", 1, "not_found"},
 		{[]string{"tags", "list", "--by", "ann"}, "", 2, "--by: want one user ID"},
 		{[]string{"tags", "list", "--by", ""}, "", 2, "--by: want one user ID"},
-		{[]string{"mod", "warn", "1"}, "", 2, "mod: no commands yet, dashboard only"},
+		{[]string{"mod", "warn", "1"}, "", 2, `no command "mod …"`},
 		{[]string{"serve"}, "", 2, "no command \"serve\""},
-		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, levels, access check"},
+		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, levels, "},
 	} {
 		if code, out, errOut := k.run(tt.stdin, tt.args...); code != tt.code || !strings.Contains(out+errOut, tt.want) || (code == 0) != (errOut == "") {
 			t.Errorf("%q = %d\n%s%s\nwant %d, %q", tt.args, code, out, errOut, tt.code, tt.want)
@@ -209,6 +211,16 @@ func TestCLIEditKeepsValues(t *testing.T) {
 	other := "1215000000000000042"
 	k.ok("tags", "add", "--name", "other", "--content", "x")
 	k.ok("tags", "add", "--name", "faq", "--content="+awkward, "--embed", embed, "--allowed-roles", "role:Mods,"+other, "--delete-call")
+	// Fields in another order are a change, and each is told apart by its name.
+	k.ok("tags", "add", "--name", "order", "--embed", `{"title":"T","fields":[{"name":"a","value":"1"},{"name":"b","value":"2"}]}`)
+	for _, tt := range []struct{ fields, was, is string }{
+		{`[{"name":"b","value":"2"},{"name":"a","value":"1"}]`, "- embed.fields: a, b\n", "+ embed.fields: b, a\n"},
+		{`[{"name":"b","value":"3"},{"name":"a","value":"1"}]`, "- embed.fields.b.value: 2\n", "+ embed.fields.b.value: 3\n"},
+	} {
+		if out := k.ok("tags", "edit", "order", "--fields", tt.fields); !strings.HasPrefix(out, tt.was) || !strings.Contains(out, tt.is) || strings.Contains(out, "embed.fields.a") {
+			t.Errorf("%s: %s", tt.fields, out)
+		}
+	}
 	k.ok("autoresp", "add", "--name", "a, b", "--match", "word", "--pattern", "it's \"exactly\" this", "--ignore-case=false", "--resp="+awkward,
 		"--only-in", "channel:chat,"+other, "--not-in", other, "--not-for", "role:Mods", "--reply=false", "--delete-message", "--cooldown", "1h30m",
 		"--enabled=false", "--images-in", "channel:chat", "--show-extension")
@@ -406,6 +418,8 @@ func unstarted(t *testing.T) (*dashboard.Dashboard, map[string]webapi.Endpoint) 
 		t.Fatal(err)
 	}
 	routes := map[string]webapi.Endpoint{}
+	routes["GET "+accessapi.PathAccess] = webapi.Endpoint{Resp: reflect.TypeFor[accessapi.Access]()} // the dashboard's own edit
+	routes["PATCH "+accessapi.PathAccess] = webapi.Endpoint{Req: reflect.TypeFor[accessapi.Patch]()}
 	for _, m := range built.host.Modules() {
 		p, ok := m.(webapi.Provider)
 		if !ok {
@@ -440,12 +454,12 @@ func flagName(names ...string) string {
 	return strings.ReplaceAll(name, "_", "-")
 }
 
-// TestEveryRouteHasCommand: each route of the API has a command, a reason to have none, or a section on
-// the open list; no entry of either list is stale; and each command's help has all of its flags, none
+// TestEveryRouteHasCommand: each route of the API has a command or a reason to have none, and no reason is
+// stale; and each command's help has all of its flags, none
 // called like a flag of every command.
 func TestEveryRouteHasCommand(t *testing.T) {
 	t.Parallel()
-	d, _ := unstarted(t)
+	d, routes := unstarted(t)
 	table, err := d.Commands()
 	if err != nil {
 		t.Fatal(err)
@@ -455,30 +469,61 @@ func TestEveryRouteHasCommand(t *testing.T) {
 		c := &table.Commands[i]
 		commands[c.Method+" "+c.Path] = c
 	}
-	open := map[string]bool{}
 	for _, r := range d.Routes() {
 		if !strings.HasPrefix(r.Path, "/api/") {
 			continue // sign-in and the privacy page
 		}
-		at, ok := strings.CutPrefix(r.Path, webapi.SectionPrefix)
-		if !ok {
-			at = "dashboard"
-		}
 		route := r.Method + " " + r.Path
-		if i := slices.IndexFunc(apicli.Open(), func(o string) bool { return strings.HasPrefix(at+"/", o+"/") }); i >= 0 {
-			open[apicli.Open()[i]] = true
-			if commands[route] != nil {
-				t.Errorf("%s: a command, and on the open list", route)
-			}
-			continue
-		}
 		if (commands[route] == nil) == (skipped[route] == "") {
 			t.Errorf("%s: want a command or a reason in apicli.Skipped", route)
 		}
 		delete(skipped, route)
 	}
-	if len(skipped) > 0 || len(open) != len(apicli.Open()) {
-		t.Errorf("stale: skipped %v, open %v of %v", skipped, open, apicli.Open())
+	if len(skipped) > 0 {
+		t.Errorf("stale: skipped %v", skipped)
+	}
+	// The fields of changes that their answer doesn't repeat. The bot refuses a value it can't use.
+	uncompared := map[string]string{
+		"POST /api/m/sticky/stickies":                    "channelId", // answered in post
+		"PATCH /api/m/sticky/stickies/{channel}/enabled": "enabled",   // answered in input
+		"POST /api/m/tags/tags/{id}/aliases":             "alias",     // answered in aliases
+		// How to read the file, and to replace: what isn't replaced is a conflict or a refusal.
+		"POST /api/m/tags/tags/import": "format replace",
+		"POST /api/m/autoresp/import":  "replace",
+		"POST /api/m/levels/import":    "replace allowIncomplete",
+		"POST /api/m/levels/resync":    "member", // one is queued instead of all
+		// The answer is what the action did: its case, or the row of a channel's action, has the rest.
+		"POST /api/m/mod/members/{user}/warn":         "reason dm once",
+		"POST /api/m/mod/members/{user}/note":         "text once",
+		"POST /api/m/mod/members/{user}/timeout":      "duration reason dm once",
+		"POST /api/m/mod/members/{user}/untimeout":    "reason once",
+		"POST /api/m/mod/members/{user}/kick":         "reason dm once",
+		"POST /api/m/mod/members/{user}/ban":          "reason deleteMessages dm once",
+		"POST /api/m/mod/members/{user}/tempban":      "duration reason deleteMessages dm once",
+		"POST /api/m/mod/members/{user}/softban":      "reason deleteMessages dm once",
+		"POST /api/m/mod/members/{user}/unban":        "reason once",
+		"POST /api/m/mod/channels/{channel}/purge":    "token",
+		"POST /api/m/mod/channels/{channel}/slowmode": "delay",       // in seconds
+		"POST /api/m/mod/channels/{channel}/lock":     "for",         // answered in endsAt
+		"POST /api/m/mod/lockdown":                    "for version", // the same
+		"POST /api/m/levels/members/{user}/xp":        "op amount reason once base",
+		"POST /api/m/levels/rewards":                  "level role", // answered in rewards
+		"POST /api/m/botmsg/messages":                 "pingRoleId", // answered in ping
+		"POST /api/m/botmsg/messages/{id}/send":       "pingRoleId",
+		"POST /api/m/github/account":                  "token targets accountId", // another account is refused
+		"POST /api/m/github/account/targets":          "targets accountId",
+		"POST /api/m/github/account/disconnect":       "revoke", // answered in revocation
+		"POST /api/m/github/button":                   "channel once",
+		"POST /api/m/github/filings/{number}/close":   "comment", // its tag says whether it was sent
+		"POST /api/m/github/blocks":                   "days",    // answered in until
+		"POST /api/m/emoji/emoji":                     "source ref name",
+		"POST /api/m/emoji/emoji/upload":              "name",
+		"PATCH /api/m/emoji/emoji/{id}":               "name roles", // the emoji as Discord has it
+		"POST /api/m/emoji/emoji/delete":              "ids",        // answered in results
+		"POST /api/m/emoji/suggestions/{id}/add":      "name",
+		"POST /api/m/emoji/votes":                     "ids days", // answered in candidates and endsAt
+		// Answered in groups and declarers; what the running code wouldn't apply is refused.
+		"PATCH /api/access": "staffRoles moderatorRoles groups removeGroups grants resetGrants scopes resetScopes resetKeys",
 	}
 	serve := func(*http.Request) (*http.Response, error) { return answerJSON(t, table), nil }
 	for _, c := range table.Commands {
@@ -497,21 +542,10 @@ func TestEveryRouteHasCommand(t *testing.T) {
 			}
 		}
 		check(c.Fields)
-		if route := c.Method + " " + c.Path; c.Method != http.MethodGet && !strings.HasSuffix(c.Path, "/test") && !strings.HasSuffix(c.Path, "/dry-run") {
-			for _, name := range unchecked(c.Fields) {
-				if !slices.Contains([]string{
-					"POST /api/m/sticky/stickies channelId",                  // answered in post
-					"PATCH /api/m/sticky/stickies/{channel}/enabled enabled", // answered in input
-					"POST /api/m/tags/tags/{id}/aliases alias",               // answered in aliases
-					"POST /api/m/tags/tags/import format",                    // how to read the file
-					"POST /api/m/tags/tags/import replace",                   // what isn't replaced is a conflict
-					"POST /api/m/autoresp/import replace",                    // the same
-					"POST /api/m/levels/import replace",                      // the same, a refusal
-					"POST /api/m/levels/import allowIncomplete",              // the same
-					"POST /api/m/levels/resync member",                       // one is queued instead of all
-				}, route+" "+name) {
-					t.Errorf("%s: %s isn't compared with the answer", route, name)
-				}
+		route := c.Method + " " + c.Path
+		if c.Method != http.MethodGet && routes[route].Kind != webapi.KindQuery {
+			if got := strings.Join(unchecked(c.Fields), " "); got != uncompared[route] {
+				t.Errorf("%s: %q aren't compared with the answer, want %q", route, got, uncompared[route])
 			}
 		}
 	}
@@ -565,7 +599,8 @@ func TestEveryEditByValue(t *testing.T) {
 			editByValue(t, c, table, answer.Interface(), valuesOf(t, req.Interface()))
 		}
 	}
-	if edits != 5 { // autoresp and sticky edit and enabled, tags edit
+	// autoresp and sticky edit and enabled, tags, botmsg, emoji and access edit, mod cases reason, levels cards set
+	if edits != 10 {
 		t.Errorf("%d edits", edits)
 	}
 }
@@ -597,14 +632,14 @@ func editByValue(t *testing.T, c apicli.Command, table apicli.Table, answer any,
 				switch {
 				case r.URL.Path == apicli.PathCommands:
 					return answerJSON(t, table), nil
-				case r.Method == http.MethodGet && !strings.Contains(r.URL.Path, "/9"):
+				case r.Method == http.MethodGet && !strings.Contains(r.URL.Path, "/9") && r.URL.Path != c.Read:
 					return answerJSON(t, map[string]any{"items": []any{}, "next": ""}), nil
 				case r.Method != http.MethodGet:
 					sent, _ = io.ReadAll(r.Body) // compared below
 				}
 				return answerJSON(t, answer), nil
-			}, "", append(args, "--"+flagName(at...)+"="+value)...)
-			if code != 0 && !strings.Contains(errOut, "not kept: ") || sent == nil { // the answer stays as it was
+			}, "", append(args, "--"+flagName(at...)+"="+value, "--yes")...)
+			if code != 0 && !strings.Contains(errOut, "not kept: ") && !strings.Contains(errOut, "may not be there") || sent == nil { // the answer stays as it was
 				t.Errorf("%q --%s: %s", c.Words, flagName(at...), errOut)
 				continue
 			}
@@ -614,6 +649,12 @@ func editByValue(t *testing.T, c apicli.Command, table apicli.Table, answer any,
 					continue
 				}
 				from := name
+				if i := slices.IndexFunc(c.Fields, func(f apicli.Field) bool { return f.Optional && f.Name == name }); i >= 0 {
+					if (got[name] != "") != (c.Fields[i].Base && c.Fields[i].From == given) {
+						t.Errorf("%q --%s: %s is %s", c.Words, given, name, got[name])
+					}
+					continue
+				}
 				if base, ok := strings.CutPrefix(name, "base"); ok {
 					from = strings.ToLower(base[:1]) + base[1:]
 				}

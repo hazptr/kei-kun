@@ -153,3 +153,11 @@ func startBinding(ctx context.Context, store *binding.Store, get func(string) st
 	}
 	return b, bound, nil
 }
+
+func joinIDs(ids []snowflake.ID) string {
+	ss := make([]string, len(ids))
+	for i, id := range ids {
+		ss[i] = id.String()
+	}
+	return strings.Join(ss, ",")
+}

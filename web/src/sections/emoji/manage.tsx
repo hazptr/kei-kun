@@ -14,7 +14,6 @@ import type {
   DeleteEmoji,
   DeleteResults,
   EditEmoji,
-  Edited,
   Emoji,
   List,
   Role,
@@ -385,7 +384,7 @@ function useEditEmoji(id: string) {
   const install = useInstall();
   return async (body: EditEmoji): Promise<Emoji> => {
     try {
-      const { emoji } = await api.send<Edited>("PATCH", editPath(id), body);
+      const emoji = await api.send<Emoji>("PATCH", editPath(id), body);
       await install<List>(
         listKey,
         (l) => l && { ...l, emoji: l.emoji.map((e) => (e.id === id ? emoji : e)) },

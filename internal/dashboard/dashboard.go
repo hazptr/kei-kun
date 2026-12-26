@@ -125,6 +125,8 @@ type Deps struct {
 	SelfREST  selfREST
 	// People is required: names people and finds members for /api/members (people.Resolver).
 	People directory
+	// Listed says whether the member cache is complete (the guard's MembersListed); nil: it is.
+	Listed func() bool
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
 	// MemberData deletes what the bot keeps about a member; nil: none, and no route for it.
@@ -239,8 +241,9 @@ type Dashboard struct {
 	policy  policyPage // nil: none, as on the setup variant
 	restart restarter
 	silent  func(key string) (name, state core.Msg)
-	// people and departed serve the member search; unset on the setup variant.
+	// people, listed and departed serve the member search and the CLI; unset on the setup variant.
 	people   directory
+	listed   func() bool
 	departed departed
 	// emojis is the server's emoji, for /api/emoji; nil on the setup variant.
 	emojis *emojiList
@@ -335,7 +338,10 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.restart, d.silent = deps.Restart, deps.Silent
 	d.page, d.policy = deps.AccessPage, deps.Policy
 	d.clientID = deps.ClientID
-	d.people, d.departed = deps.People, deps.Departed
+	d.people, d.departed, d.listed = deps.People, deps.Departed, deps.Listed
+	if d.listed == nil {
+		d.listed = func() bool { return true }
+	}
 	d.emojis = newEmojiList(deps.Emoji, deps.GuildID, d.now, deps.Log)
 	d.socket, d.install = deps.Socket, deps.Install
 	d.gate = d.signedIn

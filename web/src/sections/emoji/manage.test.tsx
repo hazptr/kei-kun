@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { DeleteResults, Edited, List } from "@/api/gen/emoji";
+import type { DeleteResults, Emoji, List } from "@/api/gen/emoji";
 import type { Api } from "@/app/api";
 import {
   answering,
@@ -36,8 +36,8 @@ function grid(): HTMLElement {
   return screen.getByRole("region", { name: "Server emoji" });
 }
 
-function edited(over: Parameters<typeof emoji>[0] = {}): Edited {
-  return { emoji: emoji(over) };
+function edited(over: Parameters<typeof emoji>[0] = {}): Emoji {
+  return emoji(over);
 }
 
 describe("emoji management", () => {

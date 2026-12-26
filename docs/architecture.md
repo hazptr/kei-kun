@@ -283,7 +283,7 @@ a capability. A problem of the dashboard never makes the bot unhealthy, and mode
 **The CLI's socket** ([ADR 0043](adr/0043-local-api.md)). The module serves the same routes on a Unix socket too, with or without
 `DASHBOARD_BASE_URL`, for commands run in the bot's container. They have a mux of their own (`dashboard/local.go`), which only the
 socket's listener serves. Its gate wants no session: the bot acts, or the member the header `Kei-Kun-By` names, with their rights now.
-The [commands](configuration.md#commands-of-the-running-bot) are made from the mounted routes (`apicli`): the bot serves their table, and the command line,
+The [commands](cli.md) are made from the mounted routes (`apicli`): the bot serves their table, and the command line,
 which knows no feature, turns arguments into a request by it.
 
 ## Permissions

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,27 +47,32 @@ func (*Module) Cap() core.CapID { return webapi.CapUse }
 // emoji.add, as the suggestions; editing, deleting and the roles an edit may add under emoji.manage.
 func (m *Module) API(r *webapi.Router) {
 	all, w, mg := r.Need(webapi.CapUse), r.Need(CapAdd), r.Need(CapManage)
-	webapi.Get(all, PathEmoji, m.getEmoji)
+	r.Home(PathEmoji)
+	webapi.GetPlain(all, PathEmoji, m.getEmoji)
 	webapi.Query(w, PathResolve, m.resolve)
 	webapi.Raw(w, http.MethodPost, PathEmoji, m.postEmoji,
-		webapi.RawOpts{Timeout: addRouteTimeout})
+		webapi.RawOpts{Req: reflect.TypeFor[AddEmoji](), Resp: reflect.TypeFor[Added](), Timeout: addRouteTimeout})
 	webapi.Raw(w, http.MethodPost, PathUpload, m.postUpload,
-		webapi.RawOpts{BodyLimit: MaxUploadBody, Timeout: addRouteTimeout, Multipart: true})
+		webapi.RawOpts{
+			BodyLimit: MaxUploadBody, Timeout: addRouteTimeout, Multipart: true,
+			Req: reflect.TypeFor[UploadForm](), Resp: reflect.TypeFor[Added](),
+		})
 	webapi.Get(w, PathSearch, m.getSearch)
 	webapi.Raw(w, http.MethodGet, PathPreview+"/{source}/{id}", m.getPreview,
 		webapi.RawOpts{Files: true})
 	slow := mg.Within(addRouteTimeout)
+	webapi.GetPlain(mg, PathEmojiID, m.getOne)
 	webapi.Patch(slow, PathEmojiID, m.patchEmoji)
 	webapi.Post(slow, PathDelete, m.postDelete)
-	webapi.Get(mg, PathRoles, m.getRoles)
-	webapi.Get(w, PathSuggestions, m.getSuggestions)
+	webapi.GetPlain(mg, PathRoles, m.getRoles)
+	webapi.GetPlain(w, PathSuggestions, m.getSuggestions)
 	webapi.Delete(w, PathSuggestion, m.declineSuggestion)
-	webapi.Post(w, PathDecline, m.declineSuggestions)
+	webapi.Post(w.Confirm(), PathDecline, m.declineSuggestions)
 	webapi.Raw(w, http.MethodGet, PathSuggestionImage, m.getSuggestionImage, webapi.RawOpts{Files: true})
 	slowAdd := w.Within(addRouteTimeout)
 	webapi.Post(slowAdd, PathSuggestionAdd, m.postWinner)
 	webapi.Post(slowAdd, PathVotes, m.postVote)
-	webapi.Post(slowAdd, PathVoteStop, m.postStop)
+	webapi.Post(slowAdd.Confirm(), PathVoteStop, m.postStop)
 }
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While
@@ -210,6 +216,9 @@ func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) error {
 // 503 source_busy while the search budget's reserve holds, 503 source_unavailable while 7TV
 // fails.
 func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
+	if err := webapi.Params(r, "q", "page", "period"); err != nil {
+		return SearchResults{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
+	}
 	q := r.URL.Query()
 	page := 1
 	if v := q.Get("page"); v != "" {

@@ -197,13 +197,13 @@ type EditReason struct {
 type Warn struct {
 	Reason string `json:"reason"`
 	DM     *bool  `json:"dm,omitempty"` // DM the member; absent: yes
-	Once   string `json:"once,omitempty"`
+	Once   string `json:"once,omitempty" default:"random"`
 }
 
 // Note is POST /members/{user}/note.
 type Note struct {
 	Text string `json:"text"`
-	Once string `json:"once,omitempty"`
+	Once string `json:"once,omitempty" default:"random"`
 }
 
 // Tempban is POST /members/{user}/tempban. The bot lifts the ban at its end; for someone it has
@@ -216,7 +216,7 @@ type Tempban struct {
 	// absent: none.
 	DeleteMessages string `json:"deleteMessages,omitempty"`
 	DM             *bool  `json:"dm,omitempty"` // DM a member first; absent: yes
-	Once           string `json:"once,omitempty"`
+	Once           string `json:"once,omitempty" default:"random"`
 }
 
 // Timeout is POST /members/{user}/timeout.
@@ -225,14 +225,14 @@ type Timeout struct {
 	Duration string `json:"duration"`
 	Reason   string `json:"reason,omitempty"`
 	DM       *bool  `json:"dm,omitempty"` // DM the member; absent: yes
-	Once     string `json:"once,omitempty"`
+	Once     string `json:"once,omitempty" default:"random"`
 }
 
 // Kick is POST /members/{user}/kick.
 type Kick struct {
 	Reason string `json:"reason,omitempty"`
 	DM     *bool  `json:"dm,omitempty"` // DM the member first; absent: yes
-	Once   string `json:"once,omitempty"`
+	Once   string `json:"once,omitempty" default:"random"`
 }
 
 // Ban is POST /members/{user}/ban and /members/{user}/softban.
@@ -242,13 +242,13 @@ type Ban struct {
 	// days; absent: none for a ban, one day for a softban.
 	DeleteMessages string `json:"deleteMessages,omitempty"`
 	DM             *bool  `json:"dm,omitempty"` // DM a member first; absent: yes
-	Once           string `json:"once,omitempty"`
+	Once           string `json:"once,omitempty" default:"random"`
 }
 
 // Lift is POST /members/{user}/untimeout and /members/{user}/unban.
 type Lift struct {
 	Reason string `json:"reason,omitempty"`
-	Once   string `json:"once,omitempty"`
+	Once   string `json:"once,omitempty" default:"random"`
 }
 
 // MaxOnce is the longest Once of an action about a person: a random ID its dialog gives every press,
@@ -283,9 +283,9 @@ type ActionResult struct {
 	Case *int   `json:"case" tstype:"number | null,required"` // the case opened; null if it couldn't be
 	DM   string `json:"dm"`                                   // sent, failed, off or skipped; "" for an action that sends none
 	// Problem is one of the Problem constants; "" none.
-	Problem string `json:"problem"`
+	Problem string `json:"problem" cli:"done, but"`
 	// Change is one of the Change constants; "" when the action did what it says.
-	Change string `json:"change"`
+	Change string `json:"change" cli:"done, but=not_lifted,lift_unknown"`
 }
 
 // MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
@@ -464,13 +464,13 @@ type ChannelAction struct {
 	ModeratorID snowflake.ID  `json:"moderatorId"`
 	Source      string        `json:"source"` // bot, dashboard, or expiry for a lock's end
 	Reason      string        `json:"reason"` // a lock's; "" none
-	State       string        `json:"state"`
+	State       string        `json:"state" cli:"not all done=partial,failed,interrupted"`
 	// Cause is why it stopped or failed: permissions, rate_limited, unknown_channel, archived, stopped,
 	// busy, log_channel, pins, already (nothing to lock), replaced (by a later lock or unlock) or other;
 	// for a lock still running also no_answer; "" none.
 	Cause string `json:"cause"`
 	// Unclear: Discord gave no clear answer, so more may have happened than the row says.
-	Unclear    bool       `json:"unclear"`
+	Unclear    bool       `json:"unclear" cli:"no clear answer=true"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	FinishedAt *time.Time `json:"finishedAt" tstype:"string | null,required"` // null while running
 	Delay      *int       `json:"delay" tstype:"number | null,required"`      // a slowmode's, in seconds; null for another action

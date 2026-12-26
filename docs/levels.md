@@ -287,7 +287,7 @@ The Rewards page's **Sync roles**, the member page's **Sync roles** for one memb
 docker compose exec kei-kun /kei-kun levels resync set [--member USER_ID]
 ```
 
-do the same ([commands of the running bot](configuration.md#commands-of-the-running-bot); `levels resync show` counts first). A resync queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
+do the same ([commands of the running bot](cli.md); `levels resync show` counts first). A resync queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
 the lowest rewarded level, in pages of 1,000 by member, or for the one member given whatever their
 XP (below the lowest reward it removes reward roles), merging into syncs already queued. `rolesync` takes the rows at once.
 Members already right cost no call, so a resync of the whole server costs Discord only the
@@ -308,7 +308,7 @@ docker compose exec -T kei-kun /kei-kun levels import dry-run [--replace] [--all
 docker compose exec -T kei-kun /kei-kun levels import set --yes [--replace] [--allow-incomplete] [--map raw] < amari.json
 ```
 
-run the same import, the first as a dry run ([commands of the running bot](configuration.md#commands-of-the-running-bot)).
+run the same import, the first as a dry run ([commands of the running bot](cli.md)).
 
 **The file**: at most 20 MiB and 200,000 members. Read: `guild` (the server), `guild_name`,
 `taken_at`, `rewards` (`roleID`, `level`), `roles` (`name`, `color`), and `leaderboard`: `members`

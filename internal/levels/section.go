@@ -38,7 +38,7 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Post(w, PathRewards, m.addReward)
 	webapi.Delete(w, PathReward, m.removeReward)
 	webapi.Get(w, PathResync, m.resyncPreview)
-	webapi.Post(w, PathResync, m.resync)
+	webapi.Post(w.Confirm(), PathResync, m.resync)
 	webapi.Get(all, PathLeaderboard, m.getLeaderboard)
 	webapi.Get(all, PathMember, m.getMember)
 	webapi.Post(r.Need(CapXP), PathMemberXP, m.adjustXP)

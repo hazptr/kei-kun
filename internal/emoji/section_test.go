@@ -135,7 +135,7 @@ func TestSectionRoutes(t *testing.T) {
 	for _, ep := range s.Endpoints {
 		got[ep.Method+" "+ep.Path] = ep
 	}
-	if s.Cap != webapi.CapUse || len(got) != 16 {
+	if s.Cap != webapi.CapUse || len(got) != 17 {
 		t.Fatalf("section %+v", s)
 	}
 	for route, want := range map[string]core.CapID{

@@ -18,6 +18,8 @@ type line struct {
 	yes   bool
 	json  bool
 	help  bool
+	// unconfirmed: --yes is needed and missing.
+	unconfirmed bool
 }
 
 // given is a field and what it was given.
@@ -145,9 +147,7 @@ func (p *words) flag(a string) error {
 		return p.by(value, inline)
 	}
 	if p.cmd.Method == http.MethodGet {
-		v, err := p.value(name, value, inline)
-		p.l.query.Add(name, v)
-		return err
+		return p.filter(name, value, inline)
 	}
 	f, err := findFlag(p.flags, name)
 	if err != nil {
@@ -161,6 +161,16 @@ func (p *words) flag(a string) error {
 		return err
 	}
 	return p.give(given{f, value, inline})
+}
+
+// filter reads one of a read's query; an empty one never means all.
+func (p *words) filter(name, value string, inline bool) error {
+	v, err := p.value(name, value, inline)
+	if err == nil && v == "" {
+		err = usagef("--%s is empty: leave it out for all", name)
+	}
+	p.l.query.Add(name, v)
+	return err
 }
 
 // by reads the member to act as; an empty one never means the bot.
@@ -177,6 +187,9 @@ func (p *words) by(value string, inline bool) error {
 }
 
 func (p *words) give(n given) error {
+	if n.field.Kind == KindSecret && n.value != "-" {
+		return usagef("--%s takes no value but -, for standard input: a command line is no place for a secret", n.names()[0])
+	}
 	if slices.ContainsFunc(p.l.set, func(g given) bool { return g.same(n.flag) }) {
 		return usagef("--%s given twice", n.names()[0])
 	}
@@ -210,16 +223,17 @@ func (p *words) finish() error {
 	switch {
 	case len(p.args) < n:
 		return usagef("missing %s\nusage: %s", p.cmd.Args[len(p.args)].Name, usageOf(p.cmd))
+	case len(p.args) > n && slices.ContainsFunc(p.flags, func(f flag) bool { return f.field.Kind == KindSecret }):
+		return usagef("too many words\nusage: %s", usageOf(p.cmd)) // one may be the secret
 	case len(p.args) > n:
 		return usagef("unexpected %q\nusage: %s", p.args[n], usageOf(p.cmd))
 	case slices.Contains(p.args, ""):
 		return usagef("empty argument\nusage: %s", usageOf(p.cmd))
 	case p.cmd.Read != "" && !slices.ContainsFunc(p.l.set, func(g given) bool { return !g.field.Base }):
 		return usagef("nothing to change; --help lists the flags")
-	case p.cmd.Confirm && !p.l.yes && !slices.ContainsFunc(p.l.set, given.dryRun):
-		return usagef("%s needs --yes", strings.Join(p.cmd.Words, " "))
 	}
 	p.l.args = p.args
+	p.l.unconfirmed = p.cmd.Confirm && !p.l.yes && !slices.ContainsFunc(p.l.set, given.dryRun)
 	return nil
 }
 

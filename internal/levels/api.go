@@ -134,7 +134,7 @@ type XPChange struct {
 	Reason string `json:"reason"`
 	// Once is a random ID of the dialog's, the same at each press: a change sent again after its
 	// answer was lost is answered as it was made, and made once.
-	Once string `json:"once"`
+	Once string `json:"once" default:"random"`
 	// Base is the ID of the member's newest change on the page (MemberLevels.Changes), 0 for none: 409 conflict when there is
 	// a newer one. Of a set alone; adding and removing go by whatever XP there is.
 	Base int64 `json:"base,omitempty"`

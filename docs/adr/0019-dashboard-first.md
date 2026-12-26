@@ -31,7 +31,7 @@ sliding, and admins end up in a shell for daily work.
 - **One core for all callers**: route, command and CLI call the same two steps ([ADR
   0013](0013-dashboard-history-and-actions.md) §11), so the checks, the case and the audit don't depend on where someone
   acted.
-- **The CLI has two parts**: what has to work with the bot down or nobody able to sign in (`settings`, `access check`,
+- **The CLI has two parts**: what has to work with the bot down or nobody able to sign in (`settings`,
   `invite`, `healthcheck`), and the dashboard's API over the running bot's socket ([ADR 0043](0043-local-api.md)), for the
   maintainer and scripts. It never replaces a page. The docs teach the dashboard first.
 - **Reviews check it**: an ADR names the route, capability and page of what it adds, and a branch without its dashboard half

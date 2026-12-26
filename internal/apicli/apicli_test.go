@@ -159,8 +159,9 @@ func (b *bot) jars(r *webapi.Router) {
 		return err
 	}, webapi.RawOpts{Files: true})
 	webapi.Delete(r, "/shake", func(*http.Request) (struct{}, error) { return struct{}{}, nil })
+	webapi.Post(r.Confirm(), "/tasters/{user}/feed", func(*http.Request, struct{}) (struct{}, error) { return struct{}{}, nil })
 	webapi.Get(r, "/some", func(*http.Request) (pickers.Channels, error) { return pickers.Channels{}, nil })
-	webapi.Get(r, "/channels", func(*http.Request) (pickers.Channels, error) {
+	webapi.Get(r, "/guild/channels", func(*http.Request) (pickers.Channels, error) {
 		return pickers.Channels{Channels: []pickers.Channel{{ID: 21, Name: "rules"}, {ID: 22, Name: "both"}, {ID: 23, Name: "both"}}}, nil
 	})
 }
@@ -190,7 +191,7 @@ func (b *bot) RoundTrip(r *http.Request) (*http.Response, error) {
 	s := section(b.t, "jars", b.jars)
 	w := httptest.NewRecorder()
 	if r.URL.Path == apicli.PathCommands {
-		table, err := apicli.NewTable([]*webapi.Section{s}, func(c core.CapID) bool { return c == "jars.fill" })
+		table, err := apicli.NewTable([]*webapi.Section{s}, nil, func(c core.CapID) bool { return c == "jars.fill" })
 		if err != nil {
 			b.t.Fatal(err)
 		}
@@ -198,6 +199,13 @@ func (b *bot) RoundTrip(r *http.Request) (*http.Response, error) {
 			b.t.Error("the table was asked for as a member")
 		}
 		if err := webapi.WriteJSON(w, http.StatusOK, table); err != nil {
+			b.t.Fatal(err)
+		}
+		return w.Result(), nil
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/api/cli/members/"); ok {
+		who := map[string]apicli.Who{"5": {Name: "ann\nx\x1b"}, "6": {Left: true}, "7": {Left: true, Loading: true}}[id]
+		if err := webapi.WriteJSON(w, http.StatusOK, who); err != nil {
 			b.t.Fatal(err)
 		}
 		return w.Result(), nil
@@ -329,7 +337,7 @@ func TestRefusedLines(t *testing.T) {
 		{"jars|add|--size|1|--in|channel:both", 1, `--in: "channel:both" names several, give an ID: 22, 23`},
 		{"jars|add|--size|1|--in|channel:none", 1, `--in: nothing named "channel:none"`},
 		{"jars|add|--size|1|--in|role:Mods", 2, `--in: "role:Mods" is no ID`},
-		{"jars|add|--size|1|--roles|role:Mods", 2, "role:Mods: no feature lists them; give the ID"},
+		{"jars|add|--size|1|--roles|role:Mods", 2, "role:Mods: nothing lists them; give the ID"},
 		{"jars|add|--size|1|--roles|channel:rules", 2, `--roles: "channel:rules" is no ID`},
 		{"jars|add|--size|1|--name|-|--note|-", 2, "reads standard input, once a command"},
 		{"jars|add|--size|1|--name|\xff", 2, "--name: not UTF-8 text"},
@@ -349,7 +357,7 @@ func TestRefusedLines(t *testing.T) {
 		{"jars|delete|last|--yes|--by=", 2, "--by: want one user ID"},
 		{"jars|delete|last|--yes|--by|0", 2, "--by: want one user ID"},
 		{"jars|delete|last|--yes|--by|4|--by|5", 2, "--by: want one user ID"},
-		{"jars|del|last", 2, "no command \"jars del last\"\njars list\n"},
+		{"jars|del|last", 2, "no command \"jars …\"\njars list\n"},
 		{"jugs", 2, "no command \"jugs\"\ncommands: jars, bind"},
 	} {
 		b := &bot{t: t}
@@ -384,10 +392,10 @@ func TestOutput(t *testing.T) {
 		{"jars|edit|last|--name|last", "unchanged\n", ""},
 		{"jars|delete|last|--yes", "deleted: last\n", ""},
 		{"jars|shake|--yes", "deleted: jars shake\n", ""},
-		{"jars|channels", "channels:\nid  name   type  position\n21  rules  0     0\n22  both   0     0\n23  both   0     0\n", ""},
+		{"jars|guild|channels", "channels:\nid  name   type  position\n21  rules  0     0\n22  both   0     0\n23  both   0     0\n", ""},
 		{"jars|list|--before|x", "", ""},
 		{"jars|list", "", "more: --before more\n"},
-		{"jars|channels|--json", `{"channels":[{"id":"21","name":"rules","type":0,"position":0,"parentId":null},{"id":"22","name":"both","type":0,"position":0,"parentId":null},{"id":"23","name":"both","type":0,"position":0,"parentId":null}]}` + n, ""},
+		{"jars|guild|channels|--json", `{"channels":[{"id":"21","name":"rules","type":0,"position":0,"parentId":null},{"id":"22","name":"both","type":0,"position":0,"parentId":null},{"id":"23","name":"both","type":0,"position":0,"parentId":null}]}` + n, ""},
 	} {
 		code, out, errOut := (&bot{t: t}).run("", strings.Split(tt.line, "|")...)
 		if code != 0 || tt.out != "" && out != tt.out || errOut != tt.errOut {
@@ -484,14 +492,19 @@ func TestTableRefuses(t *testing.T) {
 		"no read":     {func(r *webapi.Router) { webapi.Patch(r, "/x/{id}", to[editJar]) }, "an edit without a read"},
 		"list's read": {func(r *webapi.Router) { webapi.Get(r, "/x", get); webapi.Patch(r, "/x/{id}", to[editJar]) }, "an edit without a read"},
 		"no source":   {func(r *webapi.Router) { webapi.Get(r, "/x", get); webapi.Patch(r, "/x", to[stranger]) }, "unknown: nothing in the answer"},
-		"no version":  {func(r *webapi.Router) { webapi.Get(r, "/x", get); webapi.Post(r, "/x", to[based]) }, "baseVersion: no version"},
+		"rows": {func(r *webapi.Router) {
+			webapi.Post(r, "/x", to[struct {
+				Rows []based `json:"rows"`
+			}])
+		}, "a number missing in a row"},
+		"no version": {func(r *webapi.Router) { webapi.Get(r, "/x", get); webapi.Post(r, "/x", to[based]) }, "baseVersion: no version"},
 		"two of a name": {func(r *webapi.Router) {
 			r.Home("/x")
 			webapi.Get(r, "/x/y", get)
 			webapi.Get(r, "/y", get)
 		}, `a second command "s y"`},
 	} {
-		if _, err := apicli.NewTable([]*webapi.Section{section(t, "s", tt.api)}, none); err == nil || !strings.Contains(err.Error(), tt.want) {
+		if _, err := apicli.NewTable([]*webapi.Section{section(t, "s", tt.api)}, nil, none); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v, want %s", name, err, tt.want)
 		}
 	}
@@ -508,8 +521,14 @@ func TestTableNames(t *testing.T) {
 		webapi.Get(r, "/users/{user}", get)
 		webapi.Post(r.Need("s.danger"), "/purge", to[why])
 		webapi.Query(r.Need("s.danger"), "/preview", to[why])
+		webapi.Post(r.Confirm(), "/close", to[why])
 	})
-	table, err := apicli.NewTable([]*webapi.Section{s, section(t, "mod", func(r *webapi.Router) { webapi.Get(r, "/x", get) })},
+	own := []webapi.Endpoint{
+		{Method: http.MethodGet, Path: "/api/people", Resp: reflect.TypeFor[jars]()},
+		{Method: http.MethodPost, Path: "/api/people/{user}/forget", Kind: webapi.KindChange, Confirm: true, Resp: reflect.TypeFor[jar]()},
+		{Method: http.MethodGet, Path: "/api/me"}, // skipped
+	}
+	table, err := apicli.NewTable([]*webapi.Section{s}, own,
 		func(c core.CapID) bool { return c == "s.danger" })
 	if err != nil {
 		t.Fatal(err)
@@ -524,6 +543,7 @@ func TestTableNames(t *testing.T) {
 	want := []string{
 		"s cards show 0 false ", "s cards edit 0 false /api/m/s/cards", "s cards delete 0 true ", "s users warn 1 false ",
 		"s users 1 false ", "s purge 0 true ", "s preview 0 false ",
+		"s close 0 true ", "people 0 false ", "people forget 1 true ",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("commands %q\nwant %q", got, want)
@@ -578,6 +598,7 @@ func TestUnsureFailure(t *testing.T) {
 		{500, `{"error":{"code":"internal","message":"Internal error.","fields":[]}}`, []string{"add", "--size", "1"}, true},
 		{503, `{"error":{"code":"timeout","message":"Took too long.","fields":[]}}`, []string{"add", "--size", "1"}, true},
 		{502, "", []string{"add", "--size", "1"}, true},
+		{502, `{"error":{"code":"discord_no_answer","message":"No answer.","fields":[]}}`, []string{"add", "--size", "1"}, true},
 		{503, `{"error":{"code":"busy","message":"Busy.","fields":[]}}`, []string{"add", "--size", "1"}, false},
 		{409, `{"error":{"code":"conflict","message":"Changed.","fields":[]}}`, []string{"add", "--size", "1"}, false},
 		{500, `{"error":{"code":"internal","message":"Internal error.","fields":[]}}`, []string{"list"}, false},
@@ -590,29 +611,35 @@ func TestUnsureFailure(t *testing.T) {
 	}
 }
 
-type answered struct{ w *httptest.ResponseRecorder }
-
-func (a answered) RoundTrip(*http.Request) (*http.Response, error) { return a.w.Result(), nil }
-
-// TestOwnPicker: a name is looked up in the section's own list, else the first section's, never in another
-// list of channels.
-func TestOwnPicker(t *testing.T) {
+// TestWho: a change to a member says who it is about, whatever way it goes, and before --yes.
+func TestWho(t *testing.T) {
 	t.Parallel()
-	channels := func(*http.Request) (pickers.Channels, error) { return pickers.Channels{}, nil }
-	at := func(name, p string) *webapi.Section {
-		return section(t, name, func(r *webapi.Router) { webapi.Get(r, p, channels) })
-	}
-	secs := []*webapi.Section{at("a", "/x"), at("b", "/channels"), at("c", "/channels"), at("d", "/left-out")}
-	table, err := apicli.NewTable(secs, none)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"b", "b", "c", "b"} {
-		if got := table.Commands[i].Channels; got != "/api/m/"+want+"/channels" {
-			t.Errorf("%q looks in %s", table.Commands[i].Words, got)
+	for _, tt := range []struct {
+		line, out, errOut string
+		code              int
+		lose              bool
+	}{
+		{line: "5|--yes", out: "member: 5 (ann\\nx\\u001b)\ndone\n"},
+		{line: "6|--yes", out: "member: 6 (not in the server)\ndone\n"},
+		{line: "7|--yes", out: "member: 7 (unknown: the bot is still reading the members)\ndone\n"},
+		{line: "6|--yes|--json", out: "{}\n", errOut: "member: 6 (not in the server)\n"},
+		{line: "6", code: 2, errOut: "kei-kun: jars tasters feed needs --yes\nmember: 6 (not in the server)\n"},
+		{line: "6|--yes", lose: true, code: 1, errOut: "member: 6 (not in the server)\nkei-kun: no answer: unexpected EOF; it may have been done\n"},
+	} {
+		b := &bot{t: t, lose: tt.lose}
+		code, out, errOut := b.run("", strings.Split("jars|tasters|feed|"+tt.line, "|")...)
+		if code != tt.code || out != tt.out || errOut != tt.errOut {
+			t.Errorf("%s = %d, %q, %q; want %d, %q, %q", tt.line, code, out, errOut, tt.code, tt.out, tt.errOut)
+		}
+		if tt.code == 2 && len(b.sent) != 0 {
+			t.Errorf("%s: sent %q", tt.line, b.sent)
 		}
 	}
 }
+
+type answered struct{ w *httptest.ResponseRecorder }
+
+func (a answered) RoundTrip(*http.Request) (*http.Response, error) { return a.w.Result(), nil }
 
 // TestUpload: a file goes out whole or not at all, after the fields that say what to do with it; only a dry
 // run needs no --yes; and what the import left out fails the command.

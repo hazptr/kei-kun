@@ -3,6 +3,8 @@ package apicli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -29,6 +31,11 @@ func (c *client) body(ctx context.Context, cmd *Command, l *line, before []byte)
 	} else if err := defaults(cmd.Fields, m); err != nil {
 		return nil, err
 	}
+	for i := range cmd.Fields { // a version that may be left out goes with its field alone
+		if f := &cmd.Fields[i]; f.Base && f.Optional && !slices.ContainsFunc(l.set, func(g given) bool { return g.path[0] == baseOf(f.Name) }) {
+			delete(m, f.Name)
+		}
+	}
 	// An object before the fields in it, whichever was written first.
 	slices.SortStableFunc(l.set, func(a, b given) int { return len(a.path) - len(b.path) })
 	stdin := cmd.Upload > 0 // it is the file
@@ -37,7 +44,7 @@ func (c *client) body(ctx context.Context, cmd *Command, l *line, before []byte)
 			return nil, usagef("- reads standard input, once a command")
 		}
 		stdin = stdin || g.value == "-"
-		v, err := c.given(ctx, g)
+		v, err := c.given(ctx, cmd, g)
 		if err == nil {
 			err = put(m, g.path, v, l.set)
 		}
@@ -70,6 +77,10 @@ func defaults(fields []Field, m object) error {
 	for i := range fields {
 		f := &fields[i]
 		switch {
+		case f.Default == Random:
+			var b [16]byte
+			_, _ = rand.Read(b[:]) // it never fails
+			m[f.Name] = hex.EncodeToString(b[:])
 		case f.Default != "":
 			v, err := plainValue(f, f.Default)
 			if err != nil {
@@ -88,18 +99,45 @@ func defaults(fields []Field, m object) error {
 }
 
 // given is g's JSON value.
-func (c *client) given(ctx context.Context, g given) (any, error) {
+func (c *client) given(ctx context.Context, cmd *Command, g given) (any, error) {
 	switch {
+	case g.value == "" && cmd.Read == "" && g.field.Kind == KindText && !g.field.List && (g.field.Default == "" || g.field.Default == Random):
+		// Also what a variable that isn't set gives, and none may mean more: no end, every message.
+		return nil, usagef("it is empty: leave it out for none")
 	case g.value == "-":
 		text, err := c.stdin()
 		if err != nil {
 			return nil, err
 		}
-		return c.value(ctx, g.field, text)
+		g.value = text
 	case g.value == "null" && !g.inline && g.field.Kind == KindText && !g.field.Null && !g.field.List:
 		return nil, usagef("write '' to clear it, or --%s=null for the word", g.names()[0])
 	}
-	return c.value(ctx, g.field, g.value)
+	v, err := c.value(ctx, g.field, g.value)
+	if err == nil {
+		err = wholeRows(g.field, v)
+	}
+	return v, err
+}
+
+// wholeRows refuses a list of objects one of which lacks something: the object replaces the one there is.
+func wholeRows(f *Field, v any) error {
+	raw, ok := v.(jsontext.Value)
+	if !ok || len(f.Rows) == 0 {
+		return nil
+	}
+	var list []map[string]jsontext.Value
+	if json.Unmarshal(raw, &list) != nil {
+		return usagef("not a list of objects")
+	}
+	for i, row := range list {
+		for _, name := range f.Rows {
+			if _, there := row[name]; !there {
+				return usagef("%s: missing in object %d, which replaces the whole one; write [] for none", name, i+1)
+			}
+		}
+	}
+	return nil
 }
 
 // put sets the value at path, making the objects on the way. One of them that was given too (set) has to
@@ -178,11 +216,33 @@ func (c *client) input(limit int64) ([]byte, error) {
 	case err != nil:
 		return nil, fmt.Errorf("read standard input: %w", err)
 	case int64(len(b)) > limit:
-		return nil, fmt.Errorf("standard input over %d MiB", limit>>20)
+		return nil, fmt.Errorf("standard input over %s", sizeOf(limit))
 	case len(bytes.TrimSpace(b)) == 0:
 		return nil, usagef("nothing on standard input (docker exec needs -i); for an empty text give ''")
 	}
 	return b, nil
+}
+
+// sizeOf is limit in words.
+func sizeOf(limit int64) string {
+	if limit < 1<<20 {
+		return fmt.Sprintf("%d KiB", limit>>10)
+	}
+	return fmt.Sprintf("%d MiB", limit>>20)
+}
+
+// idKind is what an ID called name is of: a channel, a role or a member; "" for something else.
+func idKind(name string) string {
+	name = strings.ToLower(name)
+	switch {
+	case strings.Contains(name, "role"):
+		return kindRole
+	case strings.Contains(name, "member"), strings.Contains(name, "user"):
+		return kindMember
+	case strings.Contains(name, "channel"):
+		return kindChannel
+	}
+	return ""
 }
 
 // value is s as f's JSON value, names of channels and roles looked up.
@@ -194,12 +254,9 @@ func (c *client) value(ctx context.Context, f *Field, s string) (any, error) {
 	if f.List {
 		words = strings.Split(s, ",")
 	}
-	kind, name := "channel", strings.ToLower(f.Name)
-	switch {
-	case strings.Contains(name, "role"):
-		kind = "role"
-	case strings.Contains(name, "member"), strings.Contains(name, "user"):
-		kind = "member"
+	kind := idKind(f.Name)
+	if kind == "" && !strings.HasPrefix(f.Name, "id") { // "onlyIn"
+		kind = kindChannel
 	}
 	for i, item := range words {
 		id, err := c.id(ctx, kind, strings.TrimSpace(item))
@@ -250,8 +307,8 @@ func scalar(k Kind, s string) (any, error) {
 	switch k {
 	case KindNumber:
 		base, digits := 10, s
-		if hex, ok := strings.CutPrefix(s, "0x"); ok { // a colour
-			base, digits = 16, hex
+		if colour, ok := strings.CutPrefix(s, "0x"); ok {
+			base, digits = 16, colour
 		}
 		n, err := strconv.ParseInt(digits, base, 64)
 		if err != nil {
@@ -272,7 +329,7 @@ func scalar(k Kind, s string) (any, error) {
 			return v, nil
 		}
 		return nil, usagef("not JSON")
-	case KindText, KindTime, KindGroup: // the API reads a time; a group is never given
+	case KindText, KindTime, KindSecret, KindGroup: // the API reads a time; a group is never given
 	}
 	return s, nil
 }

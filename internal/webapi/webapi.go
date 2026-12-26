@@ -128,6 +128,8 @@ type Endpoint struct {
 	Files bool
 	// Multipart takes a multipart/form-data body besides JSON (RawOpts.Multipart).
 	Multipart bool
+	// Confirm has the CLI ask for --yes, as for a DELETE and a dangerous capability (Router.Confirm).
+	Confirm bool
 	// Req and Resp are the types of the request's body and the answer, from which the CLI's commands
 	// come (internal/apicli); nil without a body; a Raw endpoint names them itself (RawOpts).
 	Req, Resp reflect.Type
@@ -145,6 +147,7 @@ type Router struct {
 	reg     *registry
 	cap     core.CapID
 	timeout time.Duration
+	confirm bool
 }
 
 // registry is what a provider's routers share: the endpoints, the problems found, and whether
@@ -172,20 +175,26 @@ func (r *Router) Home(path string) {
 // dashboard answers a viewer without it 403 missing_capability. c is a declared capability:
 // core.Public, a marker or "" fails Collect, an undeclared one dashboard.New.
 func (r *Router) Need(c core.CapID) *Router {
-	return &Router{reg: r.reg, cap: c, timeout: r.timeout}
+	return &Router{reg: r.reg, cap: c, timeout: r.timeout, confirm: r.confirm}
 }
 
 // Within returns a router whose routes may take up to timeout, as RawOpts.Timeout says, instead of
 // the dashboard's default; a Raw route's own Timeout goes before it.
 func (r *Router) Within(timeout time.Duration) *Router {
-	return &Router{reg: r.reg, cap: r.cap, timeout: timeout}
+	return &Router{reg: r.reg, cap: r.cap, timeout: timeout, confirm: r.confirm}
+}
+
+// Confirm returns a router whose changes can't be taken back, which their capability doesn't say: the CLI
+// wants --yes for them.
+func (r *Router) Confirm() *Router {
+	return &Router{reg: r.reg, cap: r.cap, timeout: r.timeout, confirm: true}
 }
 
 func (r *Router) add(e Endpoint) {
 	if r.reg == nil {
 		return
 	}
-	e.Cap = r.cap
+	e.Cap, e.Confirm = r.cap, r.confirm
 	if e.Timeout == 0 {
 		e.Timeout = r.timeout
 	}

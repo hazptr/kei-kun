@@ -3,9 +3,8 @@
 // loads the settings from the database (ADR 0004), builds the modules and runs them on the host
 // (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
-// (settingscli.go), `kei-kun invite` prints the link that adds the bot with the permissions
-// its modules need (invite.go), and `kei-kun access check` explains a member's access
-// (accesscli.go). Any other command is the running bot's (apicli.go).
+// (settingscli.go) and `kei-kun invite` prints the link that adds the bot with the permissions
+// its modules need (invite.go). Any other command is the running bot's (apicli.go).
 package main
 
 import (
@@ -143,8 +142,6 @@ func main() {
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
 	switch args[0] {
-	case "access":
-		return accessCommand(ctx, args[1:], get, out, errOut)
 	case "bind":
 		return bindCommand(ctx, args[1:], get, out, errOut)
 	case "unbind":
@@ -432,7 +429,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		SelfCache: client.Caches, SelfREST: client.Rest,
 		Health: h, Gateway: gw, Version: version, Started: started,
 		Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
-		People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
+		People: ppl, Listed: guard.MembersListed, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
 		Policy: newPrivacy(cfg, set, fb, pool), MemberData: data,
 		Socket: cfg.CLISocket, Install: installSettings(set.groups, sapi.Restart),
 	}

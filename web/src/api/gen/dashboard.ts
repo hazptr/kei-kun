@@ -13,7 +13,7 @@ export const PathMe = "/api/me";
  */
 export const PathLogout = "/api/logout";
 /**
- * The dashboard's own API routes (ADR 0006 §3).
+ * PathStatus is GET: how the bot and its modules are (Status).
  */
 export const PathStatus = "/api/status";
 /**
@@ -25,12 +25,13 @@ export const PathSetup = "/api/setup";
  */
 export const PathBrand = "/api/brand";
 /**
- * PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), newest first: Audit
- * and a webapi.Page of BindingEntry.
+ * PathAudit is GET: the changes made (Audit; ADR 0013 §10), newest first. Filters: user (an ID), section,
+ * failed (true), from and to as RFC 3339 times, before, limit.
  */
 export const PathAudit = "/api/audit";
 /**
- * The dashboard's own API routes (ADR 0006 §3).
+ * PathBinding is GET: when the bot was bound to a server (a webapi.Page of BindingEntry), newest first.
+ * Filters: before, limit.
  */
 export const PathBinding = "/api/binding";
 /**
@@ -451,7 +452,7 @@ export interface RestartState {
   startedAt: string;
 }
 /**
- * DeleteMemberData is the body of POST /api/members/{user}/delete-data.
+ * DeleteMemberData is the body of POST /api/members/{user}/delete-data, and its answer.
  */
 export interface DeleteMemberData {
   /**

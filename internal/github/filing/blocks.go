@@ -85,7 +85,7 @@ func (s *Service) postBlock(r *http.Request, in NewBlock) (Block, error) {
 	return b, nil
 }
 
-// deleteBlock ends {user}'s block; one that is over already is none.
+// deleteBlock ends {user}'s block: 404 without one; one that is over already is none.
 func (s *Service) deleteBlock(r *http.Request) (struct{}, error) {
 	user, err := webapi.PathID(r, "user")
 	if err != nil {
@@ -95,9 +95,10 @@ func (s *Service) deleteBlock(r *http.Request) (struct{}, error) {
 	if err != nil {
 		return struct{}{}, fmt.Errorf("delete block: %w", err)
 	}
-	if n > 0 {
-		s.audit(r, msgAuditUnblock(user.String()))
+	if n == 0 {
+		return struct{}{}, webapi.NotFound()
 	}
+	s.audit(r, msgAuditUnblock(user.String()))
 	return struct{}{}, nil
 }
 

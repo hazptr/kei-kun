@@ -113,7 +113,7 @@ type Input struct {
 // SendMessage is POST /messages.
 type SendMessage struct {
 	// ID is a UUID the form makes once, 32 hexadecimal digits: the same ID never sends twice.
-	ID        string       `json:"id"`
+	ID        string       `json:"id" default:"random"`
 	ChannelID snowflake.ID `json:"channelId"`
 	Message   Input        `json:"message"`
 	// PingRoleID is the role it pings; null for none.
@@ -141,7 +141,7 @@ type Message struct {
 	Input     Input        `json:"input"`
 	// Ping is the role it pinged when it was sent; null for none.
 	Ping      *Ping `json:"ping" tstype:"Ping | null,required"`
-	Confirmed bool  `json:"confirmed"` // as Row's
+	Confirmed bool  `json:"confirmed" cli:"it may not be there=false"` // as Row's
 	// URL is the message's link; "" while it isn't confirmed or when its channel is deleted.
 	URL    string       `json:"url"`
 	SentAt time.Time    `json:"sentAt"`

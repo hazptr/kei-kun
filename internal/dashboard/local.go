@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/apicli"
 	"github.com/hazptr/kei-kun/internal/clisock"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -48,6 +49,8 @@ func (d *Dashboard) mountLocal(secs []*webapi.Section) (http.Handler, error) {
 		Method: http.MethodPost, Path: PathInstall, Kind: webapi.KindQuery, Cap: webapi.SessionOnly, Serve: d.installSettings,
 	}}, ownRoute{e: webapi.Endpoint{
 		Method: http.MethodGet, Path: apicli.PathCommands, Kind: webapi.KindRead, Cap: webapi.SessionOnly, Serve: d.commands,
+	}}, ownRoute{e: webapi.Endpoint{
+		Method: http.MethodGet, Path: apicli.PathMember, Kind: webapi.KindRead, Cap: webapi.SessionOnly, Serve: d.who,
 	}})
 	local := func() gate { return d.localGate }
 	api, err := d.mountAPI(own, secs, func(ownRoute) func() gate { return local }, local, d.notFound)
@@ -116,6 +119,16 @@ func (d *Dashboard) installSettings(w http.ResponseWriter, r *http.Request) erro
 	return writeJSON(w, Installed{Restart: restart})
 }
 
+// who answers GET apicli.PathMember, without asking Discord.
+func (d *Dashboard) who(w http.ResponseWriter, r *http.Request) error {
+	id, ok := people.ParseID(r.PathValue("user"))
+	if !ok {
+		return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+	}
+	p, in := d.people.Member(id)
+	return writeJSON(w, apicli.Who{Name: p.Name, Left: !in, Loading: !d.listed()})
+}
+
 // commands answers GET apicli.PathCommands.
 func (d *Dashboard) commands(w http.ResponseWriter, _ *http.Request) error {
 	t, err := d.Commands()
@@ -125,9 +138,14 @@ func (d *Dashboard) commands(w http.ResponseWriter, _ *http.Request) error {
 	return writeJSON(w, t)
 }
 
-// Commands are the CLI's: those of the mounted sections.
+// Commands are the CLI's: those of the mounted sections and the dashboard's own routes.
 func (d *Dashboard) Commands() (apicli.Table, error) {
-	return apicli.NewTable(d.sections, func(c core.CapID) bool { //nolint:wrapcheck // it names the route
+	own := d.ownRoutes()
+	routes := make([]webapi.Endpoint, len(own))
+	for i := range own {
+		routes[i] = own[i].e
+	}
+	return apicli.NewTable(d.sections, routes, func(c core.CapID) bool { //nolint:wrapcheck // it names the route
 		declared, ok := d.caps.Capability(c)
 		return !ok || declared.Dangerous
 	})

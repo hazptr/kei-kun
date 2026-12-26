@@ -29,8 +29,8 @@ const (
 	// PathPreview is GET /emoji/preview/{source}/{id}: a 7TV or BTTV emote's smallest image,
 	// through the bot (the dashboard's CSP takes no other image host).
 	PathPreview = "/emoji/preview"
-	// PathEmojiID is PATCH /emoji/{id}: a rename or a roles change (EditEmoji), answered 200
-	// with Edited.
+	// PathEmojiID is one emoji ({id}), under emoji.manage: GET answers Emoji; PATCH (EditEmoji) renames it or
+	// changes its roles, answered with the Emoji as it is now, also when nothing changed.
 	PathEmojiID = "/emoji/{id}"
 	// PathDelete is POST DeleteEmoji: up to MaxDelete emoji deleted one after another, answered
 	// 200 with DeleteResults.
@@ -252,6 +252,11 @@ type SearchResults struct {
 	Pages int `json:"pages"`
 }
 
+// UploadForm is POST /emoji/upload's form, besides the file.
+type UploadForm struct {
+	Name string `json:"name"`
+}
+
 // AddEmoji is POST /emoji's body: a candidate's source and ref, and the name ("" for its
 // default).
 type AddEmoji struct {
@@ -281,11 +286,6 @@ type EditEmoji struct {
 	BaseRoles *[]snowflake.ID `json:"baseRoles,omitzero" tstype:"string[],optional"`
 }
 
-// Edited is an edit's answer: the emoji as it is now, also when nothing changed.
-type Edited struct {
-	Emoji Emoji `json:"emoji"`
-}
-
 // DeleteEmoji is POST /emoji/delete's body: 1 to MaxDelete distinct emoji IDs.
 type DeleteEmoji struct {
 	IDs []snowflake.ID `json:"ids"`
@@ -294,7 +294,7 @@ type DeleteEmoji struct {
 // DeleteResult is one emoji's delete: done, or the refusal's message.
 type DeleteResult struct {
 	ID   snowflake.ID `json:"id"`
-	Done bool         `json:"done"`
+	Done bool         `json:"done" cli:"not all deleted=false"`
 	Msg  string       `json:"msg"`
 }
 

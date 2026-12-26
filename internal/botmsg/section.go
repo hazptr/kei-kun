@@ -34,13 +34,14 @@ func (*Module) Cap() core.CapID { return CapSend }
 func (m *Module) API(r *webapi.Router) {
 	all := r.Need(CapSend)
 	w := all.Within(changeTimeout)
+	r.Home(PathMessages)
 	webapi.Get(all, PathMessages, m.listMessages)
 	webapi.Post(w, PathMessages, m.sendMessage)
-	webapi.Get(all, PathMessage, m.getMessage)
+	webapi.GetPlain(all, PathMessage, m.getMessage)
 	webapi.Patch(w, PathMessage, m.editMessage)
 	webapi.Delete(w, PathMessage, m.deleteMessage)
 	webapi.Post(w, PathSend, m.sendAgain)
-	webapi.Get(all, PathChannels, m.channels)
+	webapi.GetPlain(all, PathChannels, m.channels)
 }
 
 // sends reports for each channel whether the viewer may send messages there: the one place that decides

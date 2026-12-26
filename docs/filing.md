@@ -392,7 +392,7 @@ Under `/api/m/github`, section `github`, viewed with `dashboard.use`. Types:
 | `POST /filings/{number}/retry`, `/close`, `/remove` | `github.filing` | the actions; `close` takes `comment`. `409` `refused` says why one can't be done |
 | `GET /blocks` | `github.filing` | who is blocked: `user`, `before`, `limit` |
 | `POST /blocks` | `github.filing` | blocks `userId` for `days` (7, 30; 0 for good) with `reason`, or changes the block |
-| `DELETE /blocks/{user}` | `github.filing` | ends it |
+| `DELETE /blocks/{user}` | `github.filing` | ends it; `404` for somebody not blocked |
 
 A refused token or repository is `422` `validation` with `fields` `token` and `targets.<n>`; GitHub not
 answering or limiting is `503` `github_unavailable`; no account `409` `not_connected`. Audit summaries name

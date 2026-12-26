@@ -28,8 +28,8 @@ const (
 // API registers the setup's routes on the github section's router.
 func (s *Service) API(r *webapi.Router) {
 	view, connect, forms, staff := r.Need(capView), r.Need(CapConnect), r.Need(capForms), r.Need(CapFiling)
-	webapi.Get(view, PathAccount, s.getAccount)
-	webapi.Get(view, PathForms, s.getForms)
+	webapi.GetPlain(view, PathAccount, s.getAccount)
+	webapi.GetPlain(view, PathForms, s.getForms)
 	webapi.Query(connect.Within(askTimeout), PathCheck, s.postCheck)
 	webapi.Post(connect.Within(askTimeout), PathAccount, s.postConnect)
 	webapi.Post(connect.Within(askTimeout), PathTargets, s.postTargets)
@@ -39,12 +39,12 @@ func (s *Service) API(r *webapi.Router) {
 	webapi.Post(forms.Within(askTimeout), PathRefresh, s.postRefresh)
 	webapi.Post(forms, PathButton, s.postButton)
 	webapi.Get(staff, PathFilings, s.getFilings)
-	webapi.Get(staff, PathFiling, s.getFiling)
+	webapi.GetPlain(staff, PathFiling, s.getFiling)
 	webapi.Post(staff, PathRetry, s.postRetry)
-	webapi.Post(staff.Within(askTimeout), PathClose, s.postClose)
-	webapi.Post(staff.Within(askTimeout), PathRemove, s.postRemove)
+	webapi.Post(staff.Within(askTimeout).Confirm(), PathClose, s.postClose)
+	webapi.Post(staff.Within(askTimeout).Confirm(), PathRemove, s.postRemove)
 	webapi.Get(staff, PathBlocks, s.getBlocks)
-	webapi.Post(staff, PathBlocks, s.postBlock)
+	webapi.Post(staff.Confirm(), PathBlocks, s.postBlock)
 	webapi.Delete(staff, PathBlock, s.deleteBlock)
 }
 

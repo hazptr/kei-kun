@@ -102,6 +102,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Setup](docs/setup.md): Discord application, permissions, configuration, first start, going live
 - [Operations](docs/operations.md): running, health, shutdown, backups, Postgres upgrades
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
+- [The command line](docs/cli.md): the dashboard's commands from a shell
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
   [sticky messages](docs/sticky.md), [bot messages](docs/botmsg.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md), [quotes](docs/quotes.md), [starboard](docs/starboard.md),

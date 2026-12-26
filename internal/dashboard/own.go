@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -24,29 +25,30 @@ type ownRoute struct {
 // (ADR 0020 §4, §5) under their capabilities, the Access page's (Deps.AccessPage), and the public
 // routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
-	read := func(path string, c core.CapID, serve func(http.ResponseWriter, *http.Request) error) ownRoute {
-		return ownRoute{e: webapi.Endpoint{Method: http.MethodGet, Path: path, Kind: webapi.KindRead, Cap: c, Serve: serve}}
+	read := func(path string, c core.CapID, serve func(http.ResponseWriter, *http.Request) error, resp reflect.Type) ownRoute {
+		return ownRoute{e: webapi.Endpoint{Method: http.MethodGet, Path: path, Kind: webapi.KindRead, Cap: c, Serve: serve, Resp: resp}}
 	}
+	nothing := reflect.TypeFor[struct{}]()
 	routes := []ownRoute{
-		read(PathMe, webapi.SessionOnly, d.me),
-		read(PathStatus, CapHealth, d.status),
-		read(PathAudit, CapAudit, d.auditList),
-		read(PathBinding, CapSetup, d.bindingList),
-		read(PathMembers, CapUse, d.members),
-		read(PathEmoji, CapUse, d.emoji),
-		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapFeatures, Serve: d.restartNow}},
+		read(PathMe, webapi.SessionOnly, d.me, reflect.TypeFor[Me]()),
+		read(PathStatus, CapHealth, d.status, reflect.TypeFor[Status]()),
+		read(PathAudit, CapAudit, d.auditList, reflect.TypeFor[Audit]()),
+		read(PathBinding, CapSetup, d.bindingList, reflect.TypeFor[webapi.Page[BindingEntry]]()),
+		read(PathMembers, CapUse, d.members, reflect.TypeFor[Members]()),
+		read(PathEmoji, CapUse, d.emoji, reflect.TypeFor[EmojiChoices]()),
+		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapFeatures, Serve: d.restartNow, Resp: nothing}},
 		{
 			e:       webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Cap: webapi.SessionOnly, Serve: d.logout},
 			signOut: true,
 		},
 	}
 	if d.modes != nil { // its Cap is the settings section's, declared where the bot has one
-		routes = append(routes, read(PathModules, capSettingsView, d.modules))
+		routes = append(routes, read(PathModules, capSettingsView, d.modules, reflect.TypeFor[Modules]()))
 	}
 	if d.data != nil {
 		routes = append(routes, ownRoute{e: webapi.Endpoint{
 			Method: http.MethodPost, Path: PathMemberData, Kind: webapi.KindChange, Cap: CapMemberData,
-			Timeout: memberDataTimeout, Serve: d.deleteMemberData,
+			Timeout: memberDataTimeout, Serve: d.deleteMemberData, Req: reflect.TypeFor[DeleteMemberData](), Resp: reflect.TypeFor[DeleteMemberData](),
 		}})
 	}
 	if d.page != nil {
