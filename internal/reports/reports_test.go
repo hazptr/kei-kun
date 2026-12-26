@@ -783,11 +783,3 @@ func TestPrivatePseudo(t *testing.T) {
 	}
 	i18ntest.NoEnglish(t, modal.Title, label.Label)
 }
-
-func TestPermissions(t *testing.T) {
-	t.Parallel()
-	const want = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory
-	if Permissions != want {
-		t.Errorf("permissions %s", Permissions)
-	}
-}

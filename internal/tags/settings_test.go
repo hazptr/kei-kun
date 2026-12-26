@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/disgoorg/disgo/discord"
-
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -128,15 +126,4 @@ func unwrap(err error) []error {
 		return j.Unwrap()
 	}
 	return []error{err}
-}
-
-// TestPermissions pins what the module declares: the invite and the permission check read it.
-func TestPermissions(t *testing.T) {
-	t.Parallel()
-	want := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
-		discord.PermissionReadMessageHistory | discord.PermissionManageMessages |
-		discord.PermissionEmbedLinks | discord.PermissionAttachFiles // Post here (ADR 0033)
-	if Permissions != want || (&Module{}).Permissions() != want {
-		t.Errorf("Permissions = %v, want %v", Permissions, want)
-	}
 }

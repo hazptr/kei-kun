@@ -10,8 +10,22 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
+	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/emoji"
+	"github.com/hazptr/kei-kun/internal/extannounce"
+	"github.com/hazptr/kei-kun/internal/extlookup"
+	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/mod"
+	"github.com/hazptr/kei-kun/internal/modlog"
+	"github.com/hazptr/kei-kun/internal/quotes"
+	"github.com/hazptr/kei-kun/internal/reports"
+	"github.com/hazptr/kei-kun/internal/sticky"
+	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
 // The generated part of docs/setup.md: the required permissions, between these markers.
@@ -113,4 +127,30 @@ func permissionTable(t *testing.T) string {
 	}
 	fmt.Fprintf(&b, "\nPermission integer: `%d`.\n\n", all)
 	return b.String()
+}
+
+// TestModulePermissions: what the host reads from each module is what its static declaration says,
+// which the invite, setup.md's table and a stand-in use.
+func TestModulePermissions(t *testing.T) {
+	t.Parallel()
+	modules := map[string]core.Permissioned{
+		"mod": (*mod.Module)(nil), "modlog": (*modlog.Module)(nil), "antispam": (*antispam.Module)(nil),
+		"tags": (*tags.Module)(nil), autoresp.Name: (*autoresp.Module)(nil), sticky.Name: (*sticky.Module)(nil),
+		welcome.Name: (*welcome.Module)(nil), "levels": (*levels.Module)(nil), "github": (*github.Module)(nil),
+		extannounce.Name: (*extannounce.Module)(nil), extlookup.Name: (*extlookup.Module)(nil), emoji.Name: (*emoji.Module)(nil),
+		reports.Name: (*reports.Module)(nil), quotes.Name: (*quotes.Module)(nil),
+	}
+	static := staticModules()
+	for i := range static {
+		var got discord.Permissions
+		if m, ok := modules[static[i].name]; ok {
+			got = m.Permissions()
+		}
+		if want := static[i].st.Permissions; got != want {
+			t.Errorf("%s: Permissions() = %d, declared %d", static[i].name, got, want)
+		}
+	}
+	if got := (*logpost.Poster)(nil).Permissions(); got != logpost.Permissions {
+		t.Errorf("logpost: Permissions() = %d, declared %d", got, logpost.Permissions)
+	}
 }

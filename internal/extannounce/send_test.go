@@ -727,19 +727,6 @@ func TestChanWait(t *testing.T) {
 	}
 }
 
-// TestPermissions pins what the module declares: everything its own calls need (ADR 0009).
-func TestPermissions(t *testing.T) {
-	t.Parallel()
-	const want = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionEmbedLinks |
-		discord.PermissionAttachFiles
-	if Permissions != want {
-		t.Errorf("Permissions = %d, want %d", Permissions, want)
-	}
-	if got := (*Module)(nil).Permissions(); got != want {
-		t.Errorf("method = %d, want %d", got, want)
-	}
-}
-
 // A row whose repository now posts to another channel than the one it failed on is sent there
 // at once; until then health names the channel that failed.
 func TestSendChannelChanged(t *testing.T) {

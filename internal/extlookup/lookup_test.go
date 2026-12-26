@@ -845,11 +845,3 @@ func TestAnswerPseudo(t *testing.T) {
 		}
 	}
 }
-
-// TestPermissions pins what /ext's posted answers need (ADR 0033): the bot's own messages, with embeds.
-func TestPermissions(t *testing.T) {
-	t.Parallel()
-	if p := (&Module{}).Permissions(); p != posthere.Permissions {
-		t.Errorf("permissions %v", p)
-	}
-}

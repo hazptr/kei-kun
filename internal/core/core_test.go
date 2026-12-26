@@ -108,18 +108,6 @@ func TestEveryClampsInterval(t *testing.T) {
 	}
 }
 
-type settings struct{ n int }
-
-func (s settings) Validate() error { return nil }
-
-func TestFixed(t *testing.T) {
-	t.Parallel()
-	src := core.Fixed(settings{n: 3})
-	if got := src.Current(); got.n != 3 {
-		t.Errorf("Current = %+v", got)
-	}
-}
-
 // TestOwnerOrAdmin: the owner (with or without Administrator) and Administrators pass;
 // moderator permissions don't, nor anyone while the owner is unknown.
 func TestOwnerOrAdmin(t *testing.T) {

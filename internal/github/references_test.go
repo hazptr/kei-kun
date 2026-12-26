@@ -614,19 +614,6 @@ func TestReferencesRowsNotInUse(t *testing.T) {
 	}
 }
 
-// TestPermissions pins what the module declares: what its replies need (ADR 0011 §11).
-func TestPermissions(t *testing.T) {
-	t.Parallel()
-	const want = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
-		discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles // Post here (ADR 0033)
-	if Permissions != want {
-		t.Errorf("Permissions = %d, want %d", Permissions, want)
-	}
-	if got := (*Module)(nil).Permissions(); got != want {
-		t.Errorf("method = %d, want %d", got, want)
-	}
-}
-
 // TestReplyQueueSize: a queued reply at its largest (3 references of the longest key) is far
 // under the queue's byte bound over its count bound.
 func TestReplyQueueSize(t *testing.T) {

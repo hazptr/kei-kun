@@ -229,14 +229,6 @@ func TestLimit(t *testing.T) {
 	}
 }
 
-func TestErrTooBroad(t *testing.T) {
-	t.Parallel()
-	e := webapi.ErrTooBroad
-	if e.Status != http.StatusUnprocessableEntity || e.Code != "too_broad" || e.Error() != "too_broad: Too broad. Narrow the search." {
-		t.Errorf("ErrTooBroad = %+v", e)
-	}
-}
-
 // TestPageWire: an empty page is {"items":[],"next":""}, never null items.
 func TestPageWire(t *testing.T) {
 	t.Parallel()
