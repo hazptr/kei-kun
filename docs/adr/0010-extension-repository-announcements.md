@@ -185,6 +185,8 @@ matching and the answer.
 - **Recent changes** is a button on the answer, not a command: `/ext` is where the name is typed. It opens one short list
   for the member alone, without search, views or pages, and says nothing of what it leaves out; *Full history* has it all.
   [extensions.md](../extensions.md#recent-changes) has the rules.
+- **The list is the version bumps**, the extension's and its theme's: what members got as an update. The commits to a folder,
+  sorted out by size and title, left out bumps and showed changes that nobody got.
 - **Its changes are read from GitHub when asked for**, with the shared client ([ADR 0039](0039-github-client.md)), and kept 10
   minutes in memory. An index of them would need a request for each of some 8,000 commits, a job, a table and repairs, to
   save a second.

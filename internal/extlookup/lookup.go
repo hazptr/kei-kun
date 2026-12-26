@@ -53,7 +53,6 @@ type index interface {
 	Row(ctx context.Context, q db.DBTX, id int64, f extindex.Filter) (extindex.Found, bool, error)
 	Filter() extindex.Filter
 	Sources() []string
-	catalog
 }
 
 // IssueFinder finds the open issues that name the extension pkg, in memory (ADR 0011 §8, §10):
@@ -100,7 +99,7 @@ func New(d Deps) *Module {
 		postHere: d.PostHere.Poster(Name, "/post", posthere.Options{}),
 	}
 	if d.Token != "" {
-		m.history = newHistory(d.GitHub, d.Index, d.Now, d.Log.With(slog.String("module", Name)))
+		m.history = newHistory(d.GitHub, d.Now, d.Log.With(slog.String("module", Name)))
 	}
 	return m
 }

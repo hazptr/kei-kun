@@ -11,18 +11,15 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
-	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/githubapi"
 )
 
 // An extension's recent changes, read from GitHub when a member asks (ADR 0010 §13): one query for its
-// folder, one for its theme's, one more when it isn't where its package says.
+// build file, one for its theme's, one more when it isn't where its package says.
 
 const (
 	// probeTimeout bounds the check of a rejected token. A query has githubapi.Answer's own 10 s.
@@ -35,9 +32,6 @@ const (
 	queryWindow = time.Minute
 	// warnEvery is how often the log says that changes can't be read.
 	warnEvery = time.Minute
-	// minNamed is the fewest letters and digits of an extension's name that a theme's change is taken to
-	// mean: shorter ones are words too.
-	minNamed = 5
 )
 
 // errBusy is a query over maxQueries.
@@ -45,20 +39,14 @@ var errBusy = errors.New("over the limit of queries")
 
 // changeReader is what the module asks of GitHub's API (githubapi.Client).
 type changeReader interface {
-	History(ctx context.Context, repo, path string, files ...string) (githubapi.History, error)
+	History(ctx context.Context, repo, folder string) (githubapi.History, error)
 	TokenOK(ctx context.Context) bool
 	TokenRejected() bool
-}
-
-// catalog lists the extensions of the index (extindex.Service).
-type catalog interface {
-	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 }
 
 // history reads the folders of extensions and themes. Safe for concurrent use.
 type history struct {
 	gh     changeReader
-	index  catalog
 	now    func() time.Time
 	log    *slog.Logger
 	flight singleflight.Group
@@ -86,17 +74,15 @@ type keptFolder struct {
 	until  time.Time
 }
 
-func newHistory(gh changeReader, index catalog, now func() time.Time, log *slog.Logger) *history {
-	return &history{gh: gh, index: index, now: now, log: log, kept: map[string]*list.Element{}, used: list.New(), unread: map[string]lostSource{}}
+func newHistory(gh changeReader, now func() time.Time, log *slog.Logger) *history {
+	return &history{gh: gh, now: now, log: log, kept: map[string]*list.Element{}, used: list.New(), unread: map[string]lostSource{}}
 }
 
 // query is one folder to read.
 type query struct {
 	source string // the repository, owner/name
 	path   string
-	// name is the extension's shown name, which its titles may start with; "" for a theme's folder.
-	name  string
-	theme bool
+	name   string // the extension's shown name, which its titles may start with; "" for a theme's folder
 }
 
 func (q *query) key() string { return q.source + "\x00" + q.path + "\x00" + q.name }
@@ -134,8 +120,8 @@ func (h *history) changes(ctx context.Context, source string, p *extindex.Packag
 		return at, nil
 	}
 	// Without its theme's the extension's own changes still stand; the next press asks again.
-	if theme, terr := h.folder(ctx, query{source: source, path: themePath(own.theme), theme: true}); terr == nil {
-		at.list = merge(own, theme.changes, p.Pkg)
+	if theme, terr := h.folder(ctx, query{source: source, path: themePath(own.theme)}); terr == nil {
+		at.list = merge(own, theme.changes)
 	}
 	return at, nil
 }
@@ -176,11 +162,7 @@ func (h *history) read(ctx context.Context, q *query) (*folder, error) {
 		h.warn(ctx, q, errBusy)
 		return nil, errBusy
 	}
-	var files []string
-	if !q.theme {
-		files = buildFiles(q.path)
-	}
-	got, err := h.gh.History(ctx, q.source, q.path, files...)
+	got, err := h.gh.History(ctx, q.source, q.path)
 	h.mark(q.source, err)
 	if err != nil {
 		if unsent(err) {
@@ -189,14 +171,7 @@ func (h *history) read(ctx context.Context, q *query) (*folder, error) {
 		h.warn(ctx, q, err)
 		return nil, fmt.Errorf("read recent changes: %w", err)
 	}
-	var named *extmatch.Matcher
-	if q.theme && len(got.Commits) > 0 {
-		if named, err = h.names(ctx); err != nil {
-			h.warn(ctx, q, err)
-			return nil, err
-		}
-	}
-	f := newFolder(&got, q, named)
+	f := newFolder(&got, q)
 	h.keep(q.key(), f)
 	return f, nil
 }
@@ -205,20 +180,6 @@ func (h *history) tokenOK(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	return h.gh.TokenOK(ctx)
-}
-
-// names finds the index's extensions by those of their names that have minNamed letters or more.
-func (h *history) names(ctx context.Context) (*extmatch.Matcher, error) {
-	ctx, done := db.Bound(ctx)
-	defer done()
-	exts, _, err := h.index.Extensions(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("names of the extensions: %w", err)
-	}
-	for i := range exts {
-		exts[i].Names = slices.DeleteFunc(exts[i].Names, func(n string) bool { return utf8.RuneCountInString(joined(n)) < minNamed })
-	}
-	return extmatch.New(exts, nil), nil
 }
 
 // unsent reports whether err is of a query the client never sent.
@@ -318,11 +279,6 @@ func (h *history) lost(sources []string) []lostSource {
 		}
 	}
 	return out
-}
-
-// buildFiles are the names an extension's build file may have in the folder path.
-func buildFiles(path string) []string {
-	return []string{path + "/build.gradle.kts", path + "/build.gradle"}
 }
 
 // packageParts are the last two parts of an extension's package, its language and name; false when they

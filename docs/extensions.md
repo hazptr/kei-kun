@@ -250,22 +250,22 @@ else its commit, and when it was made. The first 6; *More* shows up to 15 in the
 folder's commits on GitHub. The buttons carry the row's `id` (`/extlookup/changes/<id>`, `…/more`), so they work after a
 restart.
 
-**Which changes.** The extension's folder is `src/<language>/<name>`, the last two parts of its package.
+**Which changes.** Those that changed the version code, nothing else: each gave members an update. They are read from the history of
+the extension's build file, `build.gradle.kts` or `build.gradle` in `src/<language>/<name>` (the last two parts of its package), and
+of its theme's in `lib-multisrc/<theme>`: a theme's bump updates its extensions too.
 
-| Of | Shown |
-|---|---|
-| the extension's folder | commits that changed at most 20 files, and larger ones whose title starts with its name; the others are clean-ups of the whole repository |
-| its theme's folder | the newest 3 that changed at most 40 files and whose title starts with the theme's name, not older than the extension's first commit, not in the first row already and not about other extensions |
-
-- A number of files GitHub can't tell counts as large.
-- **The theme** is the one its build file names (`build.gradle.kts` or `build.gradle`): `theme = "x"` or `themePkg = 'x'`,
-  in `lib-multisrc/x`. A theme that can't be read is left out, and asked for again at the next press.
-- **About other extensions** is a theme's title that, after the theme's name, names extensions of the index but not this one, by whole
-  words (`extmatch.Matcher`) and names of 5 letters or digits and more.
+- **The version code** is the number of `versionCode`, `baseVersionCode`, `extVersionCode` or `overrideVersionCode`. A commit is
+  in the list when the number after it isn't the one after the next older commit that has one, so a revert is, and a clean-up of the
+  whole repository only when it bumped the extension.
+- **The file's first commit** is in the list: the extension was added. When GitHub has more than the newest 100 commits, the oldest
+  one read isn't, as nothing says what came before.
+- **The theme** is the one the build file names, `theme = "x"` or `themePkg = 'x'`. Its bumps count since the extension got it. A
+  theme that can't be read is left out, and asked for again at the next press.
+- A build file without such a number gives `No changes found.`
 - **A listed extension without a build file there** was renamed with its site. It is looked for once more, in
   `src/<language>/<its name, folded and joined>`, and counts only if the build file there sets the package's last two parts as
   `pkgName`. Otherwise the answer is `No changes found.`: the old folder's list ends at the move and would look current.
-- **A removed one** shows its folder's commits, which GitHub keeps, without its theme's.
+- **A removed one** has the commit that removed it first, then its bumps, which GitHub keeps, without its theme's.
 - **A title** is shown without the pull request's number that ends it and without the name in front (`Name:`, `Name (EN):`,
   `Name [EN]:`, `Name - ` or `[Name]`, compared folded and joined). The name stays when no word is left, as in `Name: 1.6`,
   which would read as a version. Its first letter is in upper case, and it is cut to 80 characters.
@@ -281,11 +281,12 @@ restart.
 
 When *More* can't, the list stays and the sentence comes as a message of its own.
 
-**Cost.** One GraphQL query a folder (`githubapi.Client.History`, the newest 100 commits): 1 for an extension, 2 with a theme,
+**Cost.** One GraphQL query a folder (`githubapi.Client.History`: the newest 100 commits to each spelling of the build file, with the file
+after each; 1 point, at most 2 MiB): 1 for an extension, 2 with a theme,
 3 for a renamed one. GitHub takes about a second for each, up to 5 for a folder nobody asked for lately. A query has 10 s, an answer 15.
 What can be shown is kept in memory for 10 minutes, for at most 200 folders. Members who ask for the same folder at once
-share one query and its outcome. The bot sends at most 30 queries a minute, whoever asks; one that never left the client's queue doesn't count. A theme's query is
-followed by a read of the index's names. Failures are one warning a minute in the log. Nothing is stored.
+share one query and its outcome. The bot sends at most 30 queries a minute, whoever asks; one that never left the client's queue doesn't count.
+Failures are one warning a minute in the log. Nothing is stored.
 
 **Text from strangers.** Titles go through `discordfmt.Plain`, `Defuse` and `EscapeInline`, so they neither ping, link nor end their
 own link. The bot builds every link itself from the repository's name, a number or a hash, all checked. A private

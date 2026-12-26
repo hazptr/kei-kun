@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/disgoorg/disgo/discord"
 
@@ -28,26 +28,40 @@ const (
 // changesNow is when the tests of the changes take place.
 func changesNow() time.Time { return time.Unix(1_766_000_000, 0) }
 
-// commit is one made days before changesNow, its hash made of days and seed.
-func commit(seed, days int, title string, files int) githubapi.Commit {
-	return githubapi.Commit{Hash: fmt.Sprintf("%020x%020x", seed, days), At: changesNow().AddDate(0, 0, -days), Title: title, Files: files}
+// commit is one made days before changesNow, its hash made of days and seed, that left the version at version;
+// -1 removed the build file.
+func commit(seed, days int, title string, version int) githubapi.Commit {
+	c := githubapi.Commit{Hash: fmt.Sprintf("%020x%020x", seed, days), At: changesNow().AddDate(0, 0, -days), Title: title}
+	if version >= 0 {
+		c.Build = &githubapi.Build{Version: strconv.Itoa(version)}
+	}
+	return c
 }
 
-// commits are n small ones, a day apart from day from on.
+// commits are n version bumps, a day apart from day from on.
 func commits(seed, from, n int, format string) []githubapi.Commit {
 	out := make([]githubapi.Commit, n)
 	for i := range out {
-		out[i] = commit(seed, from+i, fmt.Sprintf(format, i+1, 100+i), 2)
+		out[i] = commit(seed, from+i, fmt.Sprintf(format, i+1, 100+i), n-i)
 	}
 	return out
 }
 
 func ownQuery() *query { return &query{source: source, path: examplePath, name: "Example Scans"} }
 
-func themeQuery() *query { return &query{source: source, path: themePath(themeName), theme: true} }
+func themeQuery() *query { return &query{source: source, path: themePath(themeName)} }
 
-func ownFolder(cs ...githubapi.Commit) *folder {
-	return newFolder(&githubapi.History{Repo: source, Files: []string{"theme = \"exampletheme\"", ""}, Commits: cs}, ownQuery(), nil)
+// ownFolder is Example Scans' folder, of the theme since its first commit, its whole history cs.
+func ownFolder(cs ...githubapi.Commit) *folder { return newFolder(themed(themeName, cs), ownQuery()) }
+
+// themed is the whole history cs of a build file that names theme.
+func themed(theme string, cs []githubapi.Commit) *githubapi.History {
+	for i := range cs {
+		if cs[i].Build != nil {
+			cs[i].Build.Theme = theme
+		}
+	}
+	return &githubapi.History{Repo: source, Commits: cs, Whole: true}
 }
 
 func titles(cs []change) []string {
@@ -122,123 +136,77 @@ func TestLongTitle(t *testing.T) {
 	}
 }
 
-// TestOwnChanges: which commits of its folder an extension shows, by their size and title.
-func TestOwnChanges(t *testing.T) {
+// TestBumps: which commits are in the list, by the version each left.
+func TestBumps(t *testing.T) {
 	t.Parallel()
-	f := ownFolder(
-		commit(1, 1, "Twenty", 20), commit(1, 2, "Twenty-one", 21), commit(1, 3, "Unknown", -1), commit(1, 4, "None", 0),
-		commit(1, 5, "Example Scans: many", 900), commit(1, 6, "[examplescans] unknown", -1), commit(1, 7, "Example Theme: many", 900),
-		commit(1, 8, "\u200b", 1),
-	)
-	want := []string{"Twenty", "None", "Many", "Unknown", "0000000"}
-	if got := titles(f.changes); !slices.Equal(got, want) {
-		t.Errorf("shown %q, want %q", got, want)
+	bare := commit(1, 4, "No number", 0)
+	bare.Build.Version = ""
+	for name, c := range map[string]struct {
+		cs   []githubapi.Commit
+		part bool // older commits are missing
+		want []string
+	}{
+		"none":         {nil, false, nil},
+		"its first":    {[]githubapi.Commit{commit(1, 1, "Add", 1)}, false, []string{"Add"}},
+		"and a change": {[]githubapi.Commit{commit(1, 1, "Clean up", 2), commit(1, 2, "Bump", 2), commit(1, 3, "Style", 1), commit(1, 9, "Add", 1)}, false, []string{"Bump", "Add"}},
+		"a revert": {
+			[]githubapi.Commit{commit(1, 1, "Again", 7), commit(1, 2, "Revert", 5), commit(1, 3, "Fix", 6), commit(1, 9, "Add", 5)},
+			false,
+			[]string{"Again", "Revert", "Fix", "Add"},
+		},
+		"older ones missing": {[]githubapi.Commit{commit(1, 1, "Bump", 3), commit(1, 2, "Bump two", 2), commit(1, 3, "Unknown", 1)}, true, []string{"Bump", "Bump two"}},
+		"the same, missing":  {[]githubapi.Commit{commit(1, 1, "Style", 3), commit(1, 2, "Unknown", 3)}, true, nil},
+		"removed":            {[]githubapi.Commit{commit(1, 1, "Remove", -1), commit(1, 2, "Style", 2), commit(1, 3, "Add", 2)}, false, []string{"Remove", "Add"}},
+		"gone for a while":   {[]githubapi.Commit{commit(1, 1, "Bring back", 2), commit(1, 2, "Remove", -1), commit(1, 3, "Add", 2)}, false, []string{"Add"}},
+		"a gap":              {[]githubapi.Commit{commit(1, 1, "Bump", 3), bare, commit(1, 5, "Add", 2)}, false, []string{"Bump", "Add"}},
+		"a number later":     {[]githubapi.Commit{commit(1, 1, "Bump", 3), commit(1, 2, "Number", 2), bare}, false, []string{"Bump"}},
+		"no number":          {[]githubapi.Commit{bare}, false, nil},
+	} {
+		h := themed("", c.cs)
+		h.Whole = !c.part
+		if got := titles(newFolder(h, ownQuery()).changes); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
-	if !f.first.Equal(changesNow().AddDate(0, 0, -8)) {
-		t.Errorf("first at %v", f.first)
+	if f := ownFolder(commit(1, 1, "\u200b", 1)); !slices.Equal(titles(f.changes), []string{"0000000"}) {
+		t.Errorf("without a title: %q", titles(f.changes))
 	}
 	if n := len(ownFolder(commits(1, 1, 40, "Change %d (#%d)")...).changes); n != maxChanges {
 		t.Errorf("%d of 40 kept", n)
 	}
 }
 
-// TestBuildFile: the theme and the package a build file names.
-func TestBuildFile(t *testing.T) {
+// TestThemeBumps: a theme's bumps are the extension's too since it got the theme, in order, each once.
+func TestThemeBumps(t *testing.T) {
 	t.Parallel()
-	for text, want := range map[string][2]string{
-		"keiyoushi {\n    name = \"X\"\n    theme = \"example-theme_2\"\n}":       {"example-theme_2", ""},
-		"ext {\n    extName = 'X'\n    themePkg = 'exampletheme'\n}":              {"exampletheme", ""},
-		"x {\n    pkgName = \"en.oldname\"\n    theme = \"exampletheme\"\n}":      {"exampletheme", "en.oldname"},
-		"// theme = \"exampletheme\"\nmytheme = \"other\"\nbaseTheme = \"other\"": {"", ""},
-		"theme = \"../../secret\"": {"", ""},
-		"theme = \"" + strings.Repeat("a", 51) + "\"\npkgName = \"en.x](https://a.b)\"": {"", ""},
-		"theme = \"Upper\"": {"", ""},
-	} {
-		f := newFolder(&githubapi.History{Repo: source, Files: []string{"", text}}, ownQuery(), nil)
-		if !f.built || f.theme != want[0] || f.pkg != want[1] {
-			t.Errorf("%q: %+v, want %q", text, f, want)
-		}
-	}
-	if f := newFolder(&githubapi.History{Files: []string{"", ""}}, ownQuery(), nil); f.built {
-		t.Error("built without a build file")
-	}
-}
-
-// TestThemeChanges: which of a theme's commits show, how many, and in which order with 0, 2 and 10 of the
-// extension's own.
-func TestThemeChanges(t *testing.T) {
-	t.Parallel()
-	shared := commit(9, 4, "ExampleTheme: in both (#8)", 3)
-	theme := newFolder(&githubapi.History{Repo: source, Commits: []githubapi.Commit{
-		commit(2, 1, "Add Other Scans (#1)", 3), commit(2, 2, "ExampleTheme: forty-one", 41), commit(2, 3, "ExampleTheme: forty (#2)", 40),
-		shared, commit(2, 5, "[Example Theme] five", 1), commit(2, 6, "exampletheme - six", 1), commit(2, 7, "ExampleTheme: seven", 1),
-		commit(2, 90, "ExampleTheme: old", 1),
-	}}, themeQuery(), nil)
-	if want := []string{"Forty", "In both", "Five", "Six", "Seven", "Old"}; !slices.Equal(titles(theme.changes), want) {
+	shared := commit(9, 4, "ExampleTheme: in both (#8)", 4)
+	theme := newFolder(themed("", []githubapi.Commit{
+		commit(2, 1, "Add Other Scans (#1)", 6), commit(2, 2, "Clean up", 5), commit(2, 3, "[Example Theme] three", 5), shared,
+		commit(2, 5, "exampletheme - Example Scans (EN): five", 3), commit(2, 90, "ExampleTheme: old", 2),
+	}), themeQuery())
+	if want := []string{"Add Other Scans", "Three", "In both", "Example Scans (EN): five", "Old"}; !slices.Equal(titles(theme.changes), want) {
 		t.Fatalf("theme's = %q, want %q", titles(theme.changes), want)
 	}
-	clean := commit(1, 60, "Clean up", 500) // the extension's first, not shown
+	joined := func(cs ...githubapi.Commit) *folder { // the last two are of another theme and of none
+		h := themed(themeName, cs)
+		cs[len(cs)-2].Build.Theme, cs[len(cs)-1].Build.Theme = "other", ""
+		return newFolder(h, ownQuery())
+	}
 	for name, c := range map[string]struct {
-		own  []githubapi.Commit
+		own  *folder
 		want []string
 	}{
-		"none of its own": {[]githubapi.Commit{clean}, []string{"Forty", "In both", "Five"}},
-		"two":             {[]githubapi.Commit{commit(1, 2, "Own A", 1), commit(1, 6, "Own B", 1), clean}, []string{"Own A", "Forty", "In both", "Five", "Own B"}},
-		"one in both":     {[]githubapi.Commit{shared, clean}, []string{"Forty", "In both", "Five", "Six"}},
-		"younger than some": {
-			[]githubapi.Commit{commit(1, 5, "Add source", 9)},
-			[]string{"Forty", "In both", "Add source", "Five"},
-		},
-		"ten": {commits(1, 4, 10, "Own %d (#%d)"), []string{
-			"Forty", "Own 1", "In both", "Own 2", "Five", "Own 3", "Own 4", "Own 5", "Own 6", "Own 7", "Own 8", "Own 9", "Own 10",
-		}},
+		"older than some": {ownFolder(commit(1, 3, "Own", 2), commit(1, 60, "Add source", 1)), []string{"Add Other Scans", "Own", "Three", "In both", "Five", "Add source"}},
+		"one in both":     {ownFolder(shared, commit(1, 60, "Add source", 1)), []string{"Add Other Scans", "Three", "In both", "Five", "Add source"}},
+		"younger":         {ownFolder(commit(1, 4, "Add source", 1)), []string{"Add Other Scans", "Three", "Add source", "In both"}},
+		"another before":  {joined(commit(1, 1, "Own", 5), commit(1, 3, "Move", 4), commit(1, 60, "Other", 3), commit(1, 70, "Add", 2)), []string{"Own", "Add Other Scans", "Move", "Three", "Other", "Add"}},
 	} {
-		own := ownFolder(c.own...)
-		if got := titles(merge(own, theme.changes, examplePkg)); !slices.Equal(got, c.want) {
+		if got := titles(merge(c.own, theme.changes)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
-	if n := len(merge(ownFolder(commits(1, 0, 40, "Own %d (#%d)")...), theme.changes, examplePkg)); n != maxChanges {
+	if n := len(merge(ownFolder(commits(1, 0, 40, "Own %d (#%d)")...), theme.changes)); n != maxChanges {
 		t.Errorf("%d shown", n)
-	}
-}
-
-// TestThemeNamesOthers: a theme's change that names other extensions shows only under those.
-func TestThemeNamesOthers(t *testing.T) {
-	t.Parallel()
-	g := newFakeGitHub()
-	h, _ := testHistory(g)
-	h.index = fakeCatalog{
-		{Pkg: examplePkg, Names: []string{"Example Scans"}},
-		{Pkg: "org.en.first", Names: []string{"First Reader", "Leser"}},
-		{Pkg: "org.en.second", Names: []string{"Fast", "Example Theme"}},
-	}
-	build := "theme = \"exampletheme\""
-	g.put(examplePath, build, commit(1, 90, "Add source", 1))
-	g.put("src/en/first", build, commit(3, 90, "Add source", 1))
-	g.put(themePath(themeName), "", commit(2, 1, "ExampleTheme: fix FirstReader and others", 1), commit(2, 2, "ExampleTheme: fix First Reader, Example Scans", 1),
-		commit(2, 3, "ExampleTheme (multi): fast paging", 1), commit(2, 4, "ExampleTheme: keep the first readers", 1), commit(2, 5, "ExampleTheme: neuer Leser", 1))
-	for _, c := range []struct {
-		pkg  *extindex.Package
-		want []string
-	}{
-		{pkg("Example Scans", examplePkg), []string{"Fix First Reader, Example Scans", "Fast paging", "Keep the first readers", "Add source"}},
-		{pkg("First Reader", "org.en.first"), []string{"Fix FirstReader and others", "Fix First Reader, Example Scans", "Fast paging", "Add source"}},
-	} {
-		if got, err := h.changes(t.Context(), source, c.pkg, false); err != nil || !slices.Equal(titles(got.list), c.want) {
-			t.Errorf("%s: %q, %v; want %q", c.pkg.Name, titles(got.list), err, c.want)
-		}
-	}
-}
-
-// TestFolderSize: a kept folder doesn't hold its build file.
-func TestFolderSize(t *testing.T) {
-	t.Parallel()
-	const line = "theme = \""
-	text := line + themeName + "\"\n" + strings.Repeat("x", 1000)
-	f := newFolder(&githubapi.History{Files: []string{text}}, ownQuery(), nil)
-	if f.theme != themeName || unsafe.StringData(f.theme) == unsafe.StringData(text[len(line):]) {
-		t.Errorf("theme %q, or it is the build file's own bytes", f.theme)
 	}
 }
 
@@ -304,12 +272,12 @@ func TestChangesGolden(t *testing.T) {
 	seed := answerWith(ownFolder(commit(1, 1, "Add source", 9)).changes)
 	seed.ext.VersionAt = nil
 	show("not seen published, a commit without a pull request", seed, firstChanges)
-	gone := answerWith(ownFolder(commit(1, 9, "Remove Example Scans (#12)", 9)).changes)
+	gone := answerWith(ownFolder(commit(1, 9, "Remove Example Scans (#12)", -1)).changes)
 	gone.ext.RemovedAt = gone.ext.VersionAt
 	show("removed", gone, firstChanges)
 	hostile := answerWith(ownFolder(
-		commit(1, 1, "@everyone **bold** <@5> `x` (#1)", 1), commit(1, 2, "join discord.gg/abc or https://example.org", 1),
-		commit(1, 3, "x](https://example.org) [y", 1), commit(1, 4, "# Heading (#1) in the middle", 1),
+		commit(1, 1, "@everyone **bold** <@5> `x` (#1)", 4), commit(1, 2, "join discord.gg/abc or https://example.org", 3),
+		commit(1, 3, "x](https://example.org) [y", 2), commit(1, 4, "# Heading (#1) in the middle", 1),
 	).changes)
 	hostile.ext.Package.Name = "Example [x](https://example.org)"
 	show("strangers' titles", hostile, firstChanges)
@@ -347,7 +315,7 @@ func TestChangesLimits(t *testing.T) {
 	for _, char := range []string{"*", "😀", "a"} {
 		cs := make([]githubapi.Commit, 20)
 		for i := range cs {
-			cs[i] = commit(1, i, strings.Repeat(char, 5000), 1)
+			cs[i] = commit(1, i, strings.Repeat(char, 5000), len(cs)-i)
 		}
 		a := answerWith(ownFolder(cs...).changes)
 		a.ext.Package.Name, a.ext.Package.Version = strings.Repeat("*", 300), strings.Repeat("*", 100)

@@ -18,7 +18,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
-	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
@@ -30,7 +29,7 @@ type fakeGitHub struct {
 	at       map[string]githubapi.History
 	fail     map[string]error // by path
 	rejected bool
-	asked    []string // "repo path", and "+build" when build files were asked for
+	asked    []string // "repo path"
 	// hold, when set, is received from before an answer.
 	hold chan struct{}
 }
@@ -47,14 +46,10 @@ func (g *fakeGitHub) TokenRejected() bool {
 	return g.rejected
 }
 
-func (g *fakeGitHub) History(ctx context.Context, repo, path string, files ...string) (githubapi.History, error) {
+func (g *fakeGitHub) History(ctx context.Context, repo, folder string) (githubapi.History, error) {
 	g.mu.Lock()
-	ask := repo + " " + path
-	if len(files) > 0 {
-		ask += "+build"
-	}
-	g.asked = append(g.asked, ask)
-	h, err, hold := g.at[path], g.fail[path], g.hold
+	g.asked = append(g.asked, repo+" "+folder)
+	h, err, hold := g.at[folder], g.fail[folder], g.hold
 	g.mu.Unlock()
 	if hold != nil {
 		select {
@@ -63,25 +58,15 @@ func (g *fakeGitHub) History(ctx context.Context, repo, path string, files ...st
 			return githubapi.History{}, githubapi.ErrTimeout
 		}
 	}
-	if err != nil {
-		return githubapi.History{}, err
-	}
 	h.Repo = repo
-	if len(h.Files) == 0 {
-		h.Files = make([]string, len(files))
-	}
-	return h, nil
+	return h, err
 }
 
-// put sets path's history, with build as its build file.
-func (g *fakeGitHub) put(path, build string, cs ...githubapi.Commit) {
+// put sets the whole history of path's build file, which names theme.
+func (g *fakeGitHub) put(path, theme string, cs ...githubapi.Commit) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	h := githubapi.History{Commits: cs}
-	if build != "" {
-		h.Files = []string{build, ""}
-	}
-	g.at[path] = h
+	g.at[path] = *themed(theme, cs)
 }
 
 func (g *fakeGitHub) set(path string, err error) {
@@ -99,19 +84,9 @@ func (g *fakeGitHub) queries() []string {
 	return out
 }
 
-// fakeCatalog is the index's extensions.
-type fakeCatalog []extmatch.Extension
-
-func (c fakeCatalog) Extensions(context.Context) (exts []extmatch.Extension, cut bool, err error) {
-	for _, e := range c {
-		exts = append(exts, extmatch.Extension{Pkg: e.Pkg, Names: slices.Clone(e.Names)})
-	}
-	return exts, false, nil
-}
-
 func testHistory(g *fakeGitHub) (*history, *clock) {
 	clk := &clock{t: changesNow()}
-	return newHistory(g, fakeCatalog{}, clk.now, slog.New(slog.DiscardHandler)), clk
+	return newHistory(g, clk.now, slog.New(slog.DiscardHandler)), clk
 }
 
 func pkg(name, id string) *extindex.Package { return &extindex.Package{Name: name, Pkg: id} }
@@ -124,7 +99,7 @@ func TestHistoryThemed(t *testing.T) {
 	t.Parallel()
 	g := newFakeGitHub()
 	h, clk := testHistory(g)
-	g.put(examplePath, "theme = \"exampletheme\"", commit(1, 2, "Own", 1), commit(1, 30, "Add source", 1))
+	g.put(examplePath, themeName, commit(1, 2, "Own", 2), commit(1, 30, "Add source", 1))
 	g.put("lib-multisrc/exampletheme", "", commit(2, 1, "ExampleTheme: paging", 9))
 	g.set("lib-multisrc/exampletheme", githubapi.ErrTimeout)
 	ask := func(want ...string) {
@@ -134,7 +109,7 @@ func TestHistoryThemed(t *testing.T) {
 			t.Errorf("%+v, %v; want %q", got, err, want)
 		}
 	}
-	const own, theme = source + " " + examplePath + "+build", source + " lib-multisrc/exampletheme"
+	const own, theme = source + " " + examplePath, source + " lib-multisrc/exampletheme"
 	queries := func(want ...string) {
 		t.Helper()
 		if got := g.queries(); !slices.Equal(got, want) {
@@ -158,23 +133,28 @@ func TestHistoryThemed(t *testing.T) {
 // name, and shown only when the build file there names the package; never the old folder's list.
 func TestHistoryMoved(t *testing.T) {
 	t.Parallel()
-	old := []githubapi.Commit{commit(1, 50, "Old", 1)}
+	old := []githubapi.Commit{commit(1, 50, "Move", -1), commit(1, 60, "Old", 1)}
 	for name, c := range map[string]struct {
-		shown, build string
-		path         string   // "" not found
-		queries      []string // beyond the old folder's
+		shown   string
+		pkg     string   // what the build file there sets; "-" there is none
+		path    string   // "" not found
+		queries []string // beyond the old folder's
 	}{
-		"found":             {"New Néme", "pkgName = \"en.examplescans\"", "src/en/newneme", []string{"src/en/newneme+build"}},
-		"another extension": {"New Néme", "name = \"New Neme\"", "", []string{"src/en/newneme+build"}},
-		"another package":   {"New Néme", "pkgName = \"es.examplescans\"", "", []string{"src/en/newneme+build"}},
-		"not there":         {"New Néme", "", "", []string{"src/en/newneme+build"}},
+		"found":             {"New Néme", "en.examplescans", "src/en/newneme", []string{"src/en/newneme"}},
+		"another extension": {"New Néme", "", "", []string{"src/en/newneme"}},
+		"another package":   {"New Néme", "es.examplescans", "", []string{"src/en/newneme"}},
+		"not there":         {"New Néme", "-", "", []string{"src/en/newneme"}},
 		"the same folder":   {"Example Scans", "", "", nil},
 		"no folder's name":  {"新しい", "", "", nil},
 	} {
 		g := newFakeGitHub()
 		h, _ := testHistory(g)
 		g.put(examplePath, "", old...)
-		g.put("src/en/newneme", c.build, commit(2, 1, "New Neme: moved", 1))
+		if c.pkg != "-" {
+			moved := commit(2, 1, "New Neme: moved", 1)
+			moved.Build.Pkg = c.pkg
+			g.put("src/en/newneme", "", moved)
+		}
 		got, err := h.changes(t.Context(), source, pkg(c.shown, examplePkg), false)
 		want := []string{}
 		if c.path != "" {
@@ -183,7 +163,7 @@ func TestHistoryMoved(t *testing.T) {
 		if err != nil || got.path != c.path || got.source != source || !slices.Equal(titles(got.list), want) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
-		asked := []string{source + " " + examplePath + "+build"}
+		asked := []string{source + " " + examplePath}
 		for _, q := range c.queries {
 			asked = append(asked, source+" "+q)
 		}
@@ -191,7 +171,7 @@ func TestHistoryMoved(t *testing.T) {
 			t.Errorf("%s: queries %q, want %q", name, q, asked)
 		}
 		// Removed, its folder is gone and its history is the answer.
-		if got, err := h.changes(t.Context(), source, pkg(c.shown, examplePkg), true); err != nil || !slices.Equal(titles(got.list), []string{"Old"}) {
+		if got, err := h.changes(t.Context(), source, pkg(c.shown, examplePkg), true); err != nil || !slices.Equal(titles(got.list), []string{"Move", "Old"}) {
 			t.Errorf("%s, removed: %+v, %v", name, got, err)
 		}
 	}
@@ -221,7 +201,7 @@ func TestHistoryManyAsk(t *testing.T) {
 			g := newFakeGitHub()
 			g.hold = make(chan struct{})
 			h, _ := testHistory(g)
-			g.put(examplePath, "name = 1", commit(1, 1, "Own", 1))
+			g.put(examplePath, "", commit(1, 1, "Own", 1))
 			g.set(examplePath, fail)
 			var first error
 			ctx, leave := context.WithCancel(t.Context())
@@ -472,11 +452,13 @@ func TestRecentChanges(t *testing.T) {
 		t.Errorf("health after a good read %+v", h)
 	}
 	e.clk.t = e.clk.t.Add(folderKept)
-	e.gh.put("src/en/nightreader", "name = 1", commit(1, 1, "Clean up", 900))
+	numberless := commit(1, 1, "Clean up", 0)
+	numberless.Build.Version = ""
+	e.gh.put("src/en/nightreader", "", numberless)
 	says("nothing to show", "No changes found.\n"+folderURL)
 	e.clk.t = e.clk.t.Add(folderKept)
 
-	e.gh.put("src/en/nightreader", "name = 1", commits(1, 1, 40, "Change %d (#%d)")...)
+	e.gh.put("src/en/nightreader", "", commits(1, 1, 40, "Change %d (#%d)")...)
 	e.gh.queries()
 	first := list(button)
 	if text := shownAnswer(first); strings.Count(text, "/pull/") != firstChanges || !strings.HasPrefix(text, "Night Reader\nVersion 1.4.1\n\n[Change 1]") {
@@ -516,7 +498,7 @@ func TestRecentChanges(t *testing.T) {
 	e.gh.rejected = false
 
 	// A removed extension has the button, and its folder's history without its theme's.
-	e.gh.put("src/en/oldexample", "", commit(3, 5, "Remove Old Example (#77)", 12))
+	e.gh.put("src/en/oldexample", "", commit(3, 5, "Remove Old Example (#77)", -1))
 	mc = e.ext(extOpts{name: "old example"})
 	if got := labels(&mc); !slices.Equal(got, []string{"Recent changes", "Post here"}) {
 		t.Fatalf("removed: %q", got)

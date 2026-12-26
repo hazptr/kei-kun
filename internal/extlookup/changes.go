@@ -30,14 +30,6 @@ import (
 const (
 	firstChanges = 6  // before More
 	maxChanges   = 15 // after it
-	// ownFiles and themeFiles are how many files a commit may change to be about the extension, or about
-	// its theme: a larger one is a clean-up of the whole repository. One that starts with the extension's
-	// name is about it whatever its size.
-	ownFiles   = 20
-	themeFiles = 40
-	// themeChanges is how many changes of its theme an extension shows, so that at least half of the
-	// first ones are its own.
-	themeChanges = 3
 )
 
 // How the list is written, in runes unless named otherwise.
@@ -65,18 +57,17 @@ type change struct {
 	number int    // its pull request's; 0: none
 	hash   string
 	at     time.Time
-	// about are the packages of the extensions a theme's change names (extmatch.Matcher.Find).
-	about []string
 }
 
 // folder is what is kept of an extension's or a theme's folder.
 type folder struct {
 	repo    string    // the repository's name on GitHub now
-	built   bool      // an extension's: its build file is there
+	built   bool      // its build file is there
 	pkg     string    // the package the build file sets, its last two parts; "": the folder's
 	theme   string    // the theme the build file names; "": none
-	first   time.Time // the oldest commit's
-	changes []change  // what may be shown, newest first, at most maxChanges
+	since   time.Time // when it got that theme
+	names   names     // what its titles may start with
+	changes []change  // the version bumps, newest first, at most maxChanges
 }
 
 // found are an extension's changes: in the folder path of the repository source; path "" is no folder.
@@ -94,9 +85,6 @@ func (f *found) url() string {
 }
 
 var (
-	// themeLine and pkgLine are the lines of a build file that name the theme and the package.
-	themeLine = regexp.MustCompile(`(?m)^\s*theme(?:Pkg)?\s*=\s*["']([a-z0-9_-]{1,50})["']`)
-	pkgLine   = regexp.MustCompile(`(?m)^\s*pkgName\s*=\s*["']([A-Za-z0-9_.]{1,200})["']`)
 	// closingNumber is a pull request's number at a title's end.
 	closingNumber = regexp.MustCompile(`\s*\(#([1-9]\d{0,8})\)$`)
 	// languageAfter is a language in brackets after a name, or another single word: "(EN)", "[multi]".
@@ -107,46 +95,52 @@ var (
 	word = regexp.MustCompile(`\p{L}\p{M}*\p{L}`)
 )
 
-// newFolder is what is kept of got, which q asked for; exts finds the extensions a theme's titles name.
-func newFolder(got *githubapi.History, q *query, exts *extmatch.Matcher) *folder {
+// newFolder is what is kept of got, which q asked for.
+func newFolder(got *githubapi.History, q *query) *folder {
 	f := &folder{repo: got.Repo}
-	if n := len(got.Commits); n > 0 {
-		f.first = got.Commits[n-1].At
+	if len(got.Commits) > 0 && got.Commits[0].Build != nil {
+		b := got.Commits[0].Build
+		f.built, f.pkg, f.theme = true, b.Pkg, b.Theme
 	}
-	for _, text := range got.Files {
-		if text != "" {
-			f.built, f.pkg, f.theme = true, submatch(pkgLine, text), submatch(themeLine, text)
-			break
-		}
-	}
-	base := q.path[strings.LastIndexByte(q.path, '/')+1:]
-	about := newNames(q.name, base)
-	inFront := newNames(q.name, base, f.theme)
 	for i := range got.Commits {
-		c := &got.Commits[i]
-		title, number := readTitle(c.Title)
-		after, named := about.cut(title)
-		small := c.Files >= 0 && (c.Files <= ownFiles || q.theme && c.Files <= themeFiles)
-		if q.theme && (!named || !small) || !q.theme && !named && !small {
-			continue
-		}
-		f.changes = append(f.changes, change{
-			title:  discordfmt.Truncate(cmp.Or(inFront.without(title), c.Hash[:min(len(c.Hash), 7)]), maxChangeTitle),
-			number: number, hash: c.Hash, at: c.At, about: exts.Find(after),
-		})
-		if len(f.changes) == maxChanges {
+		if b := got.Commits[i].Build; b != nil && b.Theme != f.theme {
 			break
 		}
+		f.since = got.Commits[i].At
+	}
+	f.names = newNames(q.name, q.path[strings.LastIndexByte(q.path, '/')+1:], f.theme)
+	for _, c := range bumps(got) {
+		title, number := readTitle(c.Title)
+		f.changes = append(f.changes, change{
+			title:  discordfmt.Truncate(cmp.Or(f.names.without(title), c.Hash[:min(len(c.Hash), 7)]), maxChangeTitle),
+			number: number, hash: c.Hash, at: c.At,
+		})
 	}
 	return f
 }
 
-// submatch is what re's group matches in s, without keeping s.
-func submatch(re *regexp.Regexp, s string) string {
-	if m := re.FindStringSubmatch(s); m != nil {
-		return strings.Clone(m[1])
+// bumps are the newest commits of got that changed the version, at most maxChanges: those after which it
+// isn't what it was after the commit before, the file's first, and first of all the one that removed the file.
+func bumps(got *githubapi.History) []*githubapi.Commit {
+	var out []*githubapi.Commit
+	var newer *githubapi.Commit // the last one seen that has a version
+	for i := range got.Commits {
+		c := &got.Commits[i]
+		switch {
+		case c.Build == nil && i == 0:
+			out = append(out, c)
+		case c.Build == nil || c.Build.Version == "":
+		default:
+			if newer != nil && newer.Build.Version != c.Build.Version {
+				out = append(out, newer)
+			}
+			newer = c
+		}
 	}
-	return ""
+	if newer != nil && got.Whole && newer == &got.Commits[len(got.Commits)-1] {
+		out = append(out, newer)
+	}
+	return out[:min(len(out), maxChanges)]
 }
 
 // readTitle is a commit's title on one line, without the pull request's number that ends it, and that
@@ -223,20 +217,15 @@ func (n names) without(title string) string {
 	return string(unicode.ToUpper(r)) + title[size:]
 }
 
-// merge is the changes of the extension pkg with its theme's newest, newest first: at most themeChanges, not
-// older than the extension, none that is its own too and none that names other extensions but not this one.
-func merge(own *folder, theme []change, pkg string) []change {
+// merge is an extension's own changes with its theme's since it got that, newest first, each once.
+// own.names in front of a theme's title are cut too.
+func merge(own *folder, theme []change) []change {
 	out := slices.Clone(own.changes)
-	added := 0
 	for _, c := range theme {
-		if added == themeChanges {
-			break
+		if !c.at.Before(own.since) && !slices.ContainsFunc(own.changes, func(o change) bool { return o.hash == c.hash }) {
+			c.title = own.names.without(c.title)
+			out = append(out, c)
 		}
-		if c.at.Before(own.first) || len(c.about) > 0 && !slices.Contains(c.about, pkg) || slices.ContainsFunc(own.changes, func(o change) bool { return o.hash == c.hash }) {
-			continue
-		}
-		out = append(out, c)
-		added++
 	}
 	slices.SortStableFunc(out, func(a, b change) int { return b.at.Compare(a.at) })
 	return out[:min(len(out), maxChanges)]
