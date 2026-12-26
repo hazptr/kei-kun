@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,26 +22,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
-
-// fakePeople names every ID "user <id>" and records each call's IDs.
-type fakePeople struct {
-	mu    sync.Mutex
-	calls [][]snowflake.ID
-}
-
-func (f *fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	f.mu.Lock()
-	f.calls = append(f.calls, slices.Clone(ids))
-	f.mu.Unlock()
-	out := make(map[snowflake.ID]people.Person, len(ids))
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "user " + id.String()}
-	}
-	return out
-}
 
 // searchHook is a caseStore whose Search runs a hook first.
 type searchHook struct {
@@ -207,7 +189,7 @@ func TestSectionProvider(t *testing.T) {
 
 func TestListCases(t *testing.T) {
 	t.Parallel()
-	ppl := &fakePeople{}
+	ppl := &peopletest.Names{}
 	e := newEnvWith(t, envOpts{people: ppl})
 	seedSection(t, e)
 	member, other := memberID.String(), otherMember.String()
@@ -255,7 +237,7 @@ func TestListCases(t *testing.T) {
 
 func TestListCasesRows(t *testing.T) {
 	t.Parallel()
-	ppl := &fakePeople{}
+	ppl := &peopletest.Names{}
 	e := newEnvWith(t, envOpts{people: ppl})
 	seedSection(t, e)
 	stored, _, err := e.svc.Get(t.Context(), e.pool, discordtest.GuildID, 6)
@@ -276,7 +258,7 @@ func TestListCasesRows(t *testing.T) {
 		t.Errorf("ban row %+v", ban)
 	}
 	// One lookup for the page, each person once.
-	last := ppl.calls[len(ppl.calls)-1]
+	last := ppl.Last()
 	if want := []snowflake.ID{staffID, otherMember, ownerID}; !sameIDs(last, want) {
 		t.Errorf("resolved %v, want %v", last, want)
 	}
@@ -416,7 +398,7 @@ func TestListCasesTooBroad(t *testing.T) {
 
 func TestGetCase(t *testing.T) {
 	t.Parallel()
-	ppl := &fakePeople{}
+	ppl := &peopletest.Names{}
 	e := newEnvWith(t, envOpts{people: ppl})
 	created := seedSection(t, e)
 	// Case 1 posted to the mod log, then its reason edited.

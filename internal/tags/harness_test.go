@@ -3,7 +3,6 @@ package tags
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
@@ -48,23 +47,6 @@ func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 }
 
-// fakePeople names every ID "user <id>" and records the calls.
-type fakePeople struct {
-	mu    sync.Mutex
-	calls [][]snowflake.ID
-}
-
-func (f *fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	f.mu.Lock()
-	f.calls = append(f.calls, append([]snowflake.ID(nil), ids...))
-	f.mu.Unlock()
-	out := make(map[snowflake.ID]people.Person, len(ids))
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "user " + id.String()}
-	}
-	return out
-}
-
 // env is the module over a fresh database and faked Discord, its tags loaded, its settings
 // live (shadow off) unless changed.
 type env struct {
@@ -77,7 +59,6 @@ type env struct {
 	clk    *clocktest.Clock
 	logs   *logtest.Buffer
 	would  shadowlogtest.Log
-	people *fakePeople
 	// doc is the access document the host's gate reads (newCmdEnv).
 	doc *accesstest.Doc
 	// envelope renders the section's error envelopes; English when nil.
@@ -115,14 +96,14 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		c.Caches.AddMember(discord.Member{User: discord.User{ID: id, Username: "u" + id.String()[15:]}, GuildID: g, RoleIDs: roles})
 	}
 	e := &env{
-		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logtest.Buffer{}, people: &fakePeople{},
+		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logtest.Buffer{},
 		set: settingstest.NewLive(Settings{Prefix: "!", Cooldown: 5 * time.Second}),
 	}
 	e.doc = accesstest.NewDoc(accesstest.Roles([]snowflake.ID{staffRole}, nil))
 	e.m = New(Deps{
 		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
-		Locales: i18ntest.Fixed{Printer: o.printer}, People: e.people, Would: &e.would, Now: e.clk.Now,
+		Locales: i18ntest.Fixed{Printer: o.printer}, People: &peopletest.Names{}, Would: &e.would, Now: e.clk.Now,
 		PostHere: postheretest.With(t, c, i18ntest.Fixed{Printer: o.printer}, nil, e.clk.Now),
 		Taken:    o.taken, TakenFix: core.FixSetting("other", "names"),
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),

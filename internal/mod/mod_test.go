@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -103,7 +104,7 @@ func newEnv(t *testing.T) testEnv {
 }
 
 // envOpts change the module newEnvWith builds: a store wrapped around the cases service, the
-// module's log handler, the section's resolver (a fakePeople when nil), the module's locales
+// module's log handler, the section's resolver (peopletest.Names when nil), the module's locales
 // (testLocales when nil), its clock (testNow when nil), what it calls of Discord wrapped, and the
 // global rate limit.
 type envOpts struct {
@@ -184,7 +185,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		return db.Read(ctx, pool, fn)
 	}}
 	if sec.People == nil {
-		sec.People = &fakePeople{}
+		sec.People = &peopletest.Names{}
 	}
 	if o.locales == nil {
 		o.locales = testLocales(t)

@@ -15,7 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -32,17 +32,6 @@ func (r *revisions) History(_ context.Context, f settings.HistoryFilter) ([]sett
 	return r.rows[:min(len(r.rows), f.Limit)], nil
 }
 
-// named names everyone "name-<id>".
-type named struct{}
-
-func (named) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := map[snowflake.ID]people.Person{}
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "name-" + id.String()}
-	}
-	return out
-}
-
 func at(day int) time.Time { return time.Date(2026, 12, day, 12, 0, 0, 123456000, time.UTC) }
 
 // historyOf serves GET /history?query to v over rows.
@@ -57,7 +46,7 @@ func historyOn(t *testing.T, c settingsapi.Cache, v webapi.Viewer, query string,
 	t.Helper()
 	a, err := settingsapi.New(settingsapi.Deps{
 		Groups: groups, Cache: c, GuildID: guild,
-		Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: rev, People: named{},
+		Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{},
 		Description: noDescription,
 	})
 	if err != nil {
@@ -175,7 +164,7 @@ func TestHistoryWording(t *testing.T) {
 			if !reflect.DeepEqual(got.Items[0], want) {
 				t.Errorf("entry =\n%+v, want\n%+v", got.Items[0], want)
 			}
-			if got.People[777].Name != "name-777" {
+			if got.People[777].Name != "user 777" {
 				t.Errorf("people = %v", got.People)
 			}
 		})

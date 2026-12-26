@@ -589,6 +589,8 @@ linters:
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/settings/settingstest$
               desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/people/peopletest$
+              desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/extindex/extindextest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/posthere/postheretest$

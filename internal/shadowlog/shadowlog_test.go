@@ -23,7 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/internal/queries"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -90,17 +90,6 @@ func testCaches(tb testing.TB) cache.Caches {
 	return c
 }
 
-// idNames names everyone by their ID.
-type idNames struct{}
-
-func (idNames) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := map[snowflake.ID]people.Person{}
-	for _, id := range ids {
-		out[id] = people.Person{Name: "u" + id.String()}
-	}
-	return out
-}
-
 func features() []FeatureInfo {
 	return []FeatureInfo{
 		{Name: "tags", Label: msgKindTag(), Group: "tags"},
@@ -112,7 +101,7 @@ func features() []FeatureInfo {
 func newService(tb testing.TB, pool *pgxpool.Pool, now func() time.Time) *Service {
 	tb.Helper()
 	return New(Deps{
-		Pool: pool, GuildID: guildID, Caches: testCaches(tb), People: idNames{},
+		Pool: pool, GuildID: guildID, Caches: testCaches(tb), People: &peopletest.Names{},
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, Features: features(), Now: now, Log: slog.New(slog.DiscardHandler),
 	})
 }

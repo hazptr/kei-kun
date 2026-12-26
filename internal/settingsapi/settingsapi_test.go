@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
@@ -238,7 +239,7 @@ func newAPIOn(t *testing.T, c settingsapi.Cache, p *i18n.Printer, groups ...sett
 func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
 	a, err := settingsapi.New(settingsapi.Deps{
-		Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}, Revisions: &revisions{}, People: named{},
+		Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}, Revisions: &revisions{}, People: &peopletest.Names{},
 		Description: noDescription,
 	})
 	if err != nil {
@@ -1067,7 +1068,7 @@ func TestDescription(t *testing.T) {
 	asked, answer := 0, error(nil)
 	a, err := settingsapi.New(settingsapi.Deps{
 		Cache: testCache(t), GuildID: guild, Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{},
-		Revisions: &revisions{}, People: named{},
+		Revisions: &revisions{}, People: &peopletest.Names{},
 		Description: func(context.Context) (string, error) { asked++; return "one\ntwo", answer },
 	})
 	if err != nil {
@@ -1102,14 +1103,14 @@ func TestNew(t *testing.T) {
 	p := i18ntest.Fixed{Printer: english(t)}
 	rev, desc := &revisions{}, noDescription
 	for _, d := range []settingsapi.Deps{
-		{GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
-		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
-		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Revisions: rev, People: named{}, Description: desc},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, People: named{}, Description: desc},
+		{GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{}, Description: desc},
+		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Revisions: rev, People: &peopletest.Names{}, Description: desc},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, People: &peopletest.Names{}, Description: desc},
 		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, Description: desc},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}, Description: desc, Groups: []settingsapi.Editor{nil}},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: named{}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{}, Description: desc, Groups: []settingsapi.Editor{nil}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Revisions: rev, People: &peopletest.Names{}},
 	} {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)

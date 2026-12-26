@@ -25,7 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/logtest"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/tagtext"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -57,17 +57,6 @@ const (
 
 func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
-}
-
-// fakePeople names every ID "user <id>".
-type fakePeople struct{}
-
-func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := make(map[snowflake.ID]people.Person, len(ids))
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "user " + id.String()}
-	}
-	return out
 }
 
 // fakeReader is the image reader: each image reads as lines. Its step hands a wanted image's text over
@@ -171,7 +160,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches,
 		Access:  accesstest.Live(t, doc, accesstest.Declaring(Name, Capabilities(), Scopes()), editor),
-		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Tags: e.tags, Would: &e.would, Now: e.clk.Now,
+		Locales: i18ntest.Fixed{Printer: p}, People: &peopletest.Names{}, Images: e.images, Issues: e.issues, Index: e.index, Tags: e.tags, Would: &e.would, Now: e.clk.Now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err := e.m.refresh(t.Context()); err != nil {

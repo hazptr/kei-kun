@@ -105,7 +105,7 @@ func TestEntries(t *testing.T) {
 		t.Errorf("entries %+v\nwant %+v", got.Items, want)
 	}
 	if !reflect.DeepEqual(got.Channels, map[snowflake.ID]string{openCh: "c1"}) || !reflect.DeepEqual(got.Roles, map[snowflake.ID]string{staffRole: "Staff"}) ||
-		len(got.People) != 1 || got.People[7].Name != "u7" {
+		len(got.People) != 1 || got.People[7].Name != "user 7" {
 		t.Errorf("channels %v, roles %v, people %v", got.Channels, got.Roles, got.People)
 	}
 	if f := got.Features; len(f) != 3 || f[0] != (Feature{Name: "tags", Label: "Tag", Group: "tags"}) || f[2].Group != "" {

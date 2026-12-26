@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 )
 
 // otherBot is another moderation bot.
@@ -849,7 +850,7 @@ func TestNativeTempban(t *testing.T) {
 // the entry names nobody.
 func TestNativeRow(t *testing.T) {
 	t.Parallel()
-	ppl := &fakePeople{}
+	ppl := &peopletest.Names{}
 	e := newNativeEnv(t, envOpts{people: ppl})
 	at := testNow().Add(-time.Hour)
 	e.event(entry(discord.AuditLogEventMemberBanAdd, memberID, 0, at, 0))
@@ -857,7 +858,7 @@ func TestNativeRow(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ModeratorID != nil || !page.Items[0].CreatedAt.Equal(at) || page.Items[0].Source != cases.SourceAudit {
 		t.Fatalf("rows %+v", page.Items)
 	}
-	if last := ppl.calls[len(ppl.calls)-1]; !slices.Equal(last, []snowflake.ID{memberID}) {
+	if last := ppl.Last(); !slices.Equal(last, []snowflake.ID{memberID}) {
 		t.Errorf("resolved %v, want the member alone", last)
 	}
 }

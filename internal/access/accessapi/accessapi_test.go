@@ -25,7 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -116,17 +116,6 @@ func (members) Member(_ context.Context, user snowflake.ID) (core.Member, error)
 	return core.Member{}, errors.New("discord down")
 }
 
-// directory names everyone "name-<id>".
-type directory struct{}
-
-func (directory) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := map[snowflake.ID]people.Person{}
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "name-" + id.String()}
-	}
-	return out
-}
-
 // posts records the posts.
 type posts struct {
 	mu  sync.Mutex
@@ -202,7 +191,7 @@ func newEnvWith(t *testing.T, roles cache.Caches, pre func(pool *pgxpool.Pool)) 
 	svc := access.New(testCatalog(t), src, rep.Problems, log)
 	p := &posts{}
 	api, err := accessapi.New(accessapi.Deps{
-		Service: svc, Group: g, GuildID: guild, Roles: roles, Members: members{}, People: directory{},
+		Service: svc, Group: g, GuildID: guild, Roles: roles, Members: members{}, People: &peopletest.Names{},
 		Posts: p, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer(language.English)},
 		Picker:  func() map[core.CapID]bool { return map[core.CapID]bool{capBan: true} },
@@ -766,7 +755,7 @@ func TestCheck(t *testing.T) {
 	rec, _ = e.call(t, staff(), http.MethodGet, accessapi.PathCheck, memberID.String(), "")
 	wantStatus(t, rec, http.StatusOK, "")
 	got := decode[accessapi.Check](t, rec)
-	if got.Person.Name != "name-"+memberID.String() || !slices.Equal(got.Groups, []string{"helpers"}) {
+	if got.Person.Name != "user "+memberID.String() || !slices.Equal(got.Groups, []string{"helpers"}) {
 		t.Errorf("check = %+v", got)
 	}
 	caps := map[string]accessapi.CapCheck{}

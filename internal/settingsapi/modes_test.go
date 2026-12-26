@@ -7,6 +7,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 )
@@ -115,7 +116,7 @@ func TestModeRestart(t *testing.T) {
 			antispam := moduleAs{fakeGroup: sampleGroup(t), module: "antispam"}
 			a, err := settingsapi.New(settingsapi.Deps{
 				Groups: []settingsapi.Editor{mods, antispam}, Cache: testCache(t), GuildID: guild,
-				Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: &revisions{}, People: named{}, Running: tt.running,
+				Locales: i18ntest.Fixed{Printer: english(t)}, Scopes: scopeNames{}, Revisions: &revisions{}, People: &peopletest.Names{}, Running: tt.running,
 				Description: noDescription,
 			})
 			if err != nil {

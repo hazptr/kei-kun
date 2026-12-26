@@ -25,7 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
@@ -274,17 +274,6 @@ type envOpts struct {
 	self identity
 }
 
-// fakePeople names every ID "user <id>", gone members too.
-type fakePeople struct{}
-
-func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := map[snowflake.ID]people.Person{}
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "user " + id.String()}
-	}
-	return out
-}
-
 func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC))
 }
@@ -323,7 +312,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: who, AppID: discordtest.SelfID, Posts: e.posts,
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Settings: e.set,
-		Locales:  i18ntest.Fixed{Printer: p}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: fakePeople{},
+		Locales:  i18ntest.Fixed{Printer: p}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: &peopletest.Names{},
 		Log: slog.New(slog.DiscardHandler),
 	})
 	return e

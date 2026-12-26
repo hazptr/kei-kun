@@ -21,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
-	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/people/peopletest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -40,17 +40,6 @@ const (
 	forbidden = snowflake.ID(1215000000000000054) // the bot may not send there
 	unknown   = snowflake.ID(1215000000000000059) // not in the cache
 )
-
-// fakePeople names every ID "user <id>".
-type fakePeople struct{}
-
-func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake.ID]people.Person) map[snowflake.ID]people.Person {
-	out := make(map[snowflake.ID]people.Person, len(ids))
-	for _, id := range ids {
-		out[id] = people.Person{ID: id, Name: "user " + id.String()}
-	}
-	return out
-}
 
 // errLost is a call whose answer never came.
 var errLost = fmt.Errorf("connection reset: %w", context.DeadlineExceeded)
@@ -160,7 +149,7 @@ func (e *env) build() {
 	e.t.Helper()
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Self: e.client,
-		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Would: &e.would, Now: e.clk.Now,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: &peopletest.Names{}, Would: &e.would, Now: e.clk.Now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 }
