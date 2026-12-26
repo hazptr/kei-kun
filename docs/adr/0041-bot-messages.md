@@ -19,7 +19,8 @@ Stickies move, and tags need a caller.
    the row. The same press twice is one message; one changed in between is refused, not dropped. A clear refusal takes the row out.
 4. **No answer is said, not guessed.** Such a message is *Not confirmed*. Nothing sends it again by itself; a person does, and
    the bot first looks whether it is there.
-5. **It pings nobody.**
+5. **Nothing pings by accident.** A mention in the text or the embed pings nobody. One role can be picked, by who could ping it there
+   themselves, and the dashboard asks before each sending. @everyone and @here can't be, and an edit never pings.
 6. **A row lives as long as its message.** Deleted on the dashboard or in Discord, both go. When a channel is deleted the rows
    stay, so the texts can be copied: by who sent them, the owner and Administrators, as the channel may have been private.
 

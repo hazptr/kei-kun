@@ -11,6 +11,7 @@ import {
   message,
   one,
   page,
+  readers,
   row,
   sentAt,
   sentMessages,
@@ -28,6 +29,8 @@ const values = [
   "Read first",
   "Be kind",
   "#rules",
+  "@readers",
+  "readers",
   relativeTime(sentAt, now),
   relativeTime(editedAt, now),
   fullTime(sentAt),
@@ -51,7 +54,7 @@ describe("bot messages in en-XA", () => {
   });
 
   it.each([
-    ["a sent message", {}, "#rules"],
+    ["a sent message", { ping: { roleId: readers, name: "readers" } }, "#rules"],
     ["one not confirmed", { confirmed: false, url: "" }, "#rules"],
     ["one of a deleted channel", { channel: "", url: "" }, pseudo("Deleted channel")],
   ])("leaves no English on the page of %s and its delete dialog", async (_, over, title) => {

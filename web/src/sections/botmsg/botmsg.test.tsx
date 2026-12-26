@@ -10,6 +10,7 @@ import {
   news,
   one,
   page,
+  readers,
   row,
   rules,
   sentMessages,
@@ -85,6 +86,7 @@ describe("a new message", () => {
       id: expect.stringMatching(/^[0-9a-f]{32}$/),
       channelId: rules,
       message: { content: "Hello", embed: { title: "Read first" } },
+      pingRoleId: null,
     };
     expect(sent).toEqual([{ method: "POST", path: list, body }]);
   });
@@ -228,6 +230,7 @@ describe("a sent message", () => {
     const body = sent[0]?.body as SendMessage;
     expect(body).toMatchObject({
       channelId: news,
+      pingRoleId: null,
       message: {
         content: "",
         embed: { title: "Read first!", description: "Be kind", color: 0x5865f2 },
@@ -260,6 +263,156 @@ describe("a sent message", () => {
   });
 });
 
+describe("a ping", () => {
+  const pickRole = async (user: User, name: string) => {
+    await user.click(await screen.findByRole("button", { name: /^Ping/ }));
+    await user.click(await screen.findByRole("option", { name }));
+  };
+  const dialog = (name = "Ping @readers in #rules?") => screen.findByRole("alertdialog", { name });
+  const press = async (user: User, name: string, title?: string) =>
+    user.click(within(await dialog(title)).getByRole("button", { name }));
+  const closed = () => waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  /** A new message that pings readers in rules. */
+  async function pinging(answer: Parameters<typeof botmsgApi>[1]) {
+    const { api, sent } = botmsgApi({ [one]: message() }, answer);
+    const app = render(api, "/m/botmsg/new");
+    await pick(app.user, "rules");
+    await pickRole(app.user, "readers");
+    await app.user.type(textbox("Text"), "Hello");
+    return { ...app, sent };
+  }
+
+  it("is asked about first, and sent once", async () => {
+    const { user, sent } = await pinging(() => deferred<unknown>().promise);
+    expect(screen.getByRole("region", { name: "Preview" }).textContent).toContain("@readers");
+    await user.click(button("Send to #rules"));
+    await press(user, "Cancel");
+    await closed();
+    expect(sent).toEqual([]);
+    expect(textbox("Text").value).toBe("Hello");
+    await user.click(button("Send to #rules"));
+    const confirm = within(await dialog()).getByRole("button", { name: "Send" });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ pingRoleId: readers, message: { content: "Hello" } });
+  });
+
+  it("is asked about for Enter in a field too", async () => {
+    const { user, sent } = await pinging(() => message());
+    await user.type(textbox("Title"), "T{Enter}");
+    await dialog();
+    expect(sent).toEqual([]);
+  });
+
+  it("is asked about when the page is left with Save", async () => {
+    const { user, sent, router } = await pinging(() => message());
+    await user.click(within(screen.getByRole("main")).getByRole("link", { name: "Bot messages" }));
+    await press(user, "Save", "Unsaved changes");
+    await dialog();
+    expect(sent).toEqual([]);
+    await press(user, "Send");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/m/botmsg/sent"));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is asked about again after a lost answer and a changed text", async () => {
+    const refused = new ApiError(409, {
+      code: "already_sent",
+      message: "Already sent to #rules.",
+      fields: [],
+      data: { id: uuid },
+    });
+    const answers: unknown[] = [apiError(0, CodeNetwork, ""), refused, message()];
+    const { user, sent } = await pinging(() => answers.shift());
+    await user.click(button("Send to #rules"));
+    await press(user, "Send");
+    await screen.findByText("Server unreachable");
+    await user.type(textbox("Text"), " all");
+    await user.click(button("Send to #rules"));
+    await dialog();
+    expect(sent).toHaveLength(1);
+    await press(user, "Send");
+    await screen.findByText("Already sent to #rules.");
+    // Now it would be a second message with a second ping.
+    await user.click(button("Send to #rules"));
+    await dialog();
+    expect(sent).toHaveLength(2);
+    await press(user, "Cancel");
+    await closed();
+    expect(sent).toHaveLength(2);
+    await user.click(button("Send to #rules"));
+    await press(user, "Send");
+    await waitFor(() => expect(sent).toHaveLength(3));
+  });
+
+  it("offers the roles the viewer may ping in the channel, never @everyone", async () => {
+    const { user } = render(botmsgApi({}).api, "/m/botmsg/new");
+    const offered = async () => {
+      await user.click(await screen.findByRole("button", { name: /^Ping/ }));
+      await screen.findByRole("option", { name: "readers" });
+      const names = screen.getAllByRole("option").map((o) => o.textContent);
+      await user.keyboard("{Escape}");
+      return names;
+    };
+    expect((await screen.findByRole("button", { name: /^Ping/ })).textContent).toBe("No role");
+    await pick(user, "news");
+    expect(await offered()).toEqual(["readers"]);
+    await pick(user, "rules");
+    expect(await offered()).toEqual(["helpers", "readers"]);
+  });
+
+  it("says why it can't be sent, at the field and by the button", async () => {
+    const { user } = render(botmsgApi({}).api, "/m/botmsg/new");
+    await pick(user, "rules");
+    await pickRole(user, "helpers");
+    await user.type(textbox("Text"), "Hello");
+    expect(button("Send to #rules").disabled).toBe(false);
+    await pick(user, "news");
+    expect(screen.getAllByText("You can't ping this role here.")).toHaveLength(2);
+    expect(button("Send to #news").disabled).toBe(true);
+    await pick(user, "bare");
+    expect(screen.getAllByText("Missing: Mention Everyone.")).toHaveLength(2);
+    expect(button("Send to #bare").disabled).toBe(true);
+    await user.click(button("Clear Ping"));
+    expect(button("Send to #bare").disabled).toBe(false);
+  });
+
+  it("shows on the sent message, and Copy leaves it out", async () => {
+    const pinged = message({ ping: { roleId: readers, name: "readers" } });
+    const { api, sent } = botmsgApi({ [one]: pinged }, () => pinged);
+    const { user } = render(api, page);
+    await screen.findByText("Pinged @readers");
+    expect(screen.queryByRole("button", { name: /^Ping/ })).toBeNull();
+    // An edit pings nobody, so nothing is asked.
+    await user.type(textbox("Title"), "!");
+    await user.click(button("Copy"));
+    await screen.findByRole("heading", { level: 1, name: "New message" });
+    expect(screen.getByRole("button", { name: /^Ping/ }).textContent).toBe("No role");
+    await pick(user, "news");
+    await user.click(button("Send to #news"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ pingRoleId: null });
+  });
+
+  it("is asked about before a message that isn't confirmed is sent if missing", async () => {
+    const ping = { roleId: readers, name: "readers" };
+    const { api, sent } = botmsgApi({ [one]: message({ confirmed: false, url: "", ping }) }, () =>
+      message({ ping, updatedAt: "2026-12-14T00:00:00Z" }),
+    );
+    const { user } = render(api, page);
+    await user.click(await screen.findByRole("button", { name: "Send if missing" }));
+    await dialog();
+    expect(screen.queryByText("Pinged @readers")).toBeNull();
+    expect(sent).toEqual([]);
+    await press(user, "Send");
+    await screen.findByText("Pinged @readers");
+    expect(sent).toEqual([{ method: "POST", path: `${one}/send`, body: { pingRoleId: readers } }]);
+  });
+});
+
 /** The form can be read only: Copy and Delete stay. */
 function expectSealed() {
   expect(textbox("Title").matches(":disabled")).toBe(true);
@@ -284,7 +437,7 @@ describe("a message that isn't confirmed", () => {
     await waitFor(() => expect(button("Send if missing").disabled).toBe(true));
     answer.resolve(message({ updatedAt: "2026-12-14T00:00:00Z" }));
     await waitFor(() => expect(screen.queryByText("Not confirmed")).toBeNull());
-    expect(sent).toEqual([{ method: "POST", path: `${one}/send`, body: {} }]);
+    expect(sent).toEqual([{ method: "POST", path: `${one}/send`, body: { pingRoleId: null } }]);
     expect(button("Save")).toBeDefined();
     expect(textbox("Title").matches(":disabled")).toBe(false);
   });

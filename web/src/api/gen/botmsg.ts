@@ -20,8 +20,8 @@ export const PathMessages = "/messages";
  */
 export const PathMessage = "/messages/{id}";
 /**
- * PathSend is POST: a message that isn't confirmed is looked for, and sent when it isn't there;
- * answered with the Message.
+ * PathSend is POST (SendIfMissing): a message that isn't confirmed is looked for, and sent when it isn't
+ * there; answered with the Message. 409 conflict when it pings another role than the request says.
  */
 export const PathSend = "/messages/{id}/send";
 /**
@@ -58,6 +58,10 @@ export interface Channels {
    * Targets are those of them the viewer may send a message to.
    */
   targets: Target[];
+  /**
+   * Roles are the server's but @everyone, highest first.
+   */
+  roles: Role[];
 }
 /**
  * Target is a channel a message may be sent to.
@@ -70,6 +74,24 @@ export interface Target {
    */
   missing: string[];
   missingEmbed: string[];
+  /**
+   * Pings says the viewer may ping every role there, not only the mentionable ones; MissingPing are the
+   * permissions the bot lacks there for one that isn't mentionable.
+   */
+  pings: boolean;
+  missingPing: string[];
+}
+/**
+ * Role is a role a message may ping.
+ */
+export interface Role {
+  id: string;
+  name: string;
+  color: number /* int */; // RGB; 0 is none
+  /**
+   * Mentionable says everyone may ping it.
+   */
+  mentionable: boolean;
 }
 /**
  * Messages is GET /messages.
@@ -126,6 +148,19 @@ export interface SendMessage {
   id: string;
   channelId: string;
   message: Input;
+  /**
+   * PingRoleID is the role it pings; null for none.
+   */
+  pingRoleId: string | null;
+}
+/**
+ * SendIfMissing is POST /messages/{id}/send.
+ */
+export interface SendIfMissing {
+  /**
+   * PingRoleID is the role the page said it pings; null for none.
+   */
+  pingRoleId: string | null;
 }
 /**
  * EditMessage is PATCH /messages/{id}: what it says from now on, and the UpdatedAt the editor started
@@ -143,6 +178,10 @@ export interface Message {
   channelId: string;
   channel: string; // as Row's
   input: Input;
+  /**
+   * Ping is the role it pinged when it was sent; null for none.
+   */
+  ping: Ping | null;
   confirmed: boolean; // as Row's
   /**
    * URL is the message's link; "" while it isn't confirmed or when its channel is deleted.
@@ -163,6 +202,13 @@ export interface Message {
    * People names who sent and who edited it, keyed by ID.
    */
   people: { [key: string]: people.Person};
+}
+/**
+ * Ping is the role a message pings: its name "" for one deleted since.
+ */
+export interface Ping {
+  roleId: string;
+  name: string;
 }
 /**
  * Deleted is DELETE /messages/{id}.

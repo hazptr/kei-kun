@@ -7,6 +7,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,6 +23,7 @@ type message struct {
 	channel snowflake.ID
 	posted  snowflake.ID // its ID in Discord; 0: not confirmed
 	body    reply.Body
+	ping    snowflake.ID // the role it pings when it is sent; 0: none
 	// sentBy sent it at sentAt; editedBy edited it last, 0 for nobody.
 	sentBy, editedBy snowflake.ID
 	sentAt           time.Time
@@ -29,12 +31,29 @@ type message struct {
 	updatedAt time.Time
 }
 
+// withPing is a message's text as posted: under the mention of the role it pings, on a line of its own, so a
+// heading or a list in it stays one.
+func withPing(role snowflake.ID, content string) string {
+	switch {
+	case role == 0:
+		return content
+	case content == "":
+		return discord.RoleMention(role)
+	}
+	return discord.RoleMention(role) + "\n" + content
+}
+
+// posts is what m posts: its body, with the mention of the role it pings.
+func (m *message) posts() reply.Body {
+	return reply.Body{Content: withPing(m.ping, m.body.Content), Embed: m.body.Embed}
+}
+
 func dbID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 func fromRow(r *queries.MessageRow) message {
 	return message{
 		id: r.ID.Bytes, channel: db.FromDB(r.ChannelID), posted: db.FromDB(db.OrZero(r.MessageID)),
-		body: reply.Body{Content: r.Content, Embed: reply.DecodeEmbed(r.Embed)}, sentBy: db.FromDB(r.CreatedBy),
+		body: reply.Body{Content: r.Content, Embed: reply.DecodeEmbed(r.Embed)}, ping: db.FromDB(db.OrZero(r.PingRoleID)), sentBy: db.FromDB(r.CreatedBy),
 		editedBy: db.FromDB(db.OrZero(r.UpdatedBy)), sentAt: r.CreatedAt, updatedAt: r.UpdatedAt,
 	}
 }
@@ -57,8 +76,12 @@ func insert(ctx context.Context, q db.DBTX, guild snowflake.ID, m *message) erro
 	if err != nil {
 		return err
 	}
+	var ping *int64
+	if m.ping != 0 {
+		ping = new(db.ID64(m.ping))
+	}
 	if err := queries.New().Insert(ctx, q, queries.InsertParams{
-		ID: dbID(m.id), GuildID: db.ID64(guild), ChannelID: db.ID64(m.channel), Content: m.body.Content, Embed: embed,
+		ID: dbID(m.id), GuildID: db.ID64(guild), ChannelID: db.ID64(m.channel), Content: m.body.Content, Embed: embed, PingRoleID: ping,
 		CreatedBy: db.ID64(m.sentBy), At: m.sentAt,
 	}); err != nil {
 		return fmt.Errorf("store a bot message: %w", err)

@@ -25,8 +25,8 @@ const (
 	// and answers Message, 409 conflict when it changed since baseUpdatedAt or isn't confirmed; DELETE
 	// deletes it in Discord too and answers Deleted.
 	PathMessage = "/messages/{id}"
-	// PathSend is POST: a message that isn't confirmed is looked for, and sent when it isn't there;
-	// answered with the Message.
+	// PathSend is POST (SendIfMissing): a message that isn't confirmed is looked for, and sent when it isn't
+	// there; answered with the Message. 409 conflict when it pings another role than the request says.
 	PathSend = "/messages/{id}/send"
 	// PathChannels is GET: Channels.
 	PathChannels = "/channels"
@@ -52,6 +52,8 @@ type Channels struct {
 	Channels []pickers.Channel `json:"channels"`
 	// Targets are those of them the viewer may send a message to.
 	Targets []Target `json:"targets"`
+	// Roles are the server's but @everyone, highest first.
+	Roles []Role `json:"roles"`
 }
 
 // Target is a channel a message may be sent to.
@@ -61,6 +63,19 @@ type Target struct {
 	// those for an embed.
 	Missing      []string `json:"missing"`
 	MissingEmbed []string `json:"missingEmbed"`
+	// Pings says the viewer may ping every role there, not only the mentionable ones; MissingPing are the
+	// permissions the bot lacks there for one that isn't mentionable.
+	Pings       bool     `json:"pings"`
+	MissingPing []string `json:"missingPing"`
+}
+
+// Role is a role a message may ping.
+type Role struct {
+	ID    snowflake.ID `json:"id"`
+	Name  string       `json:"name"`
+	Color int          `json:"color"` // RGB; 0 is none
+	// Mentionable says everyone may ping it.
+	Mentionable bool `json:"mentionable"`
 }
 
 // Messages is GET /messages.
@@ -101,6 +116,14 @@ type SendMessage struct {
 	ID        string       `json:"id"`
 	ChannelID snowflake.ID `json:"channelId"`
 	Message   Input        `json:"message"`
+	// PingRoleID is the role it pings; null for none.
+	PingRoleID *snowflake.ID `json:"pingRoleId" tstype:"string | null,required"`
+}
+
+// SendIfMissing is POST /messages/{id}/send.
+type SendIfMissing struct {
+	// PingRoleID is the role the page said it pings; null for none.
+	PingRoleID *snowflake.ID `json:"pingRoleId" tstype:"string | null,required"`
 }
 
 // EditMessage is PATCH /messages/{id}: what it says from now on, and the UpdatedAt the editor started
@@ -116,7 +139,9 @@ type Message struct {
 	ChannelID snowflake.ID `json:"channelId"`
 	Channel   string       `json:"channel"` // as Row's
 	Input     Input        `json:"input"`
-	Confirmed bool         `json:"confirmed"` // as Row's
+	// Ping is the role it pinged when it was sent; null for none.
+	Ping      *Ping `json:"ping" tstype:"Ping | null,required"`
+	Confirmed bool  `json:"confirmed"` // as Row's
 	// URL is the message's link; "" while it isn't confirmed or when its channel is deleted.
 	URL    string       `json:"url"`
 	SentAt time.Time    `json:"sentAt"`
@@ -128,6 +153,12 @@ type Message struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	// People names who sent and who edited it, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Ping is the role a message pings: its name "" for one deleted since.
+type Ping struct {
+	RoleID snowflake.ID `json:"roleId"`
+	Name   string       `json:"name"`
 }
 
 // Deleted is DELETE /messages/{id}.

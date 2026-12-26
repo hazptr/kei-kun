@@ -49,6 +49,15 @@ func msgAuditSent(channel string) core.Msg {
 	}
 }
 
+// msgAuditSentPing: "bot message {channel}: send, ping @{role}"
+func msgAuditSentPing(channel, role string) core.Msg {
+	return core.Msg{
+		ID:      "botmsg.audit_sent_ping",
+		Args:    []core.Arg{{Name: "channel", Value: channel}, {Name: "role", Value: role}},
+		Pattern: "bot message {channel}: send, ping @{role}",
+	}
+}
+
 // msgCapSend: "Send bot messages"
 func msgCapSend() core.Msg {
 	return core.Msg{
@@ -120,6 +129,14 @@ func msgOffNote() core.Msg {
 	return core.Msg{
 		ID:      "botmsg.off_note",
 		Pattern: "Off leaves the messages up.",
+	}
+}
+
+// msgPingNotHere: "You can't ping this role here."
+func msgPingNotHere() core.Msg {
+	return core.Msg{
+		ID:      "botmsg.ping_not_here",
+		Pattern: "You can't ping this role here.",
 	}
 }
 

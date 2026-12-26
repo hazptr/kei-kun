@@ -10,6 +10,8 @@ export const sora = "1188000000000000101";
 export const rules = "1188000000000000201";
 export const news = "1188000000000000202";
 export const bare = "1188000000000000205";
+export const helpers = "1188000000000000301";
+export const readers = "1188000000000000302";
 export const uuid = "0f8b6c1e-3a52-4d7b-9c10-5e2f7a9b4d31";
 export const one = `${list}/${uuid}`;
 export const page = `/m/botmsg/${uuid}`;
@@ -47,6 +49,7 @@ export function message(over: Partial<Message> = {}): Message {
       content: "",
       embed: { title: "Read first", description: "Be kind", color: 0x5865f2 },
     },
+    ping: null,
     confirmed: true,
     url: `https://discord.com/channels/1/${rules}/7`,
     sentAt,
@@ -61,7 +64,8 @@ export function message(over: Partial<Message> = {}): Message {
 
 const info = "1188000000000000200";
 
-/** What the viewer sees: rules and news to send to, embeds missing in bare, the rest only by name. */
+/** What the viewer sees: rules and news to send to, embeds missing in bare, the rest only by name.
+ * The viewer may ping every role in rules and bare, where the bot can't; in news only readers. */
 export const channels: Channels = {
   channels: [
     { id: info, name: "Info", type: 4, position: 0, parentId: null },
@@ -72,9 +76,19 @@ export const channels: Channels = {
     { id: bare, name: "bare", type: 0, position: 5, parentId: info },
   ],
   targets: [
-    { channelId: rules, missing: [], missingEmbed: [] },
-    { channelId: news, missing: [], missingEmbed: [] },
-    { channelId: bare, missing: [], missingEmbed: ["Embed Links"] },
+    { channelId: rules, missing: [], missingEmbed: [], pings: true, missingPing: [] },
+    { channelId: news, missing: [], missingEmbed: [], pings: false, missingPing: [] },
+    {
+      channelId: bare,
+      missing: [],
+      missingEmbed: ["Embed Links"],
+      pings: true,
+      missingPing: ["Mention Everyone"],
+    },
+  ],
+  roles: [
+    { id: helpers, name: "helpers", color: 0x57f287, mentionable: false },
+    { id: readers, name: "readers", color: 0, mentionable: true },
   ],
 };
 

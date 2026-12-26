@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { bare, channels, rules, uuid } from "./fixtures";
+import type { Channels } from "@/api/gen/botmsg";
+import { bare, channels, helpers, readers, rules, uuid } from "./fixtures";
 import {
   channelName,
+  channelProblem,
   type Draft,
   draftOf,
   draftOk,
   inputOf,
   isMessageId,
   messagePath,
-  missingIn,
+  pingable,
+  pingProblem,
   sendPath,
 } from "./model";
 
@@ -57,11 +60,49 @@ describe("bot message model", () => {
 
   it("names what the bot lacks, for an embed only with one", () => {
     const embed: Draft = { ...empty, embed: { title: "t" } };
-    expect(missingIn(channels, bare, { ...empty, content: "hi" })).toEqual([]);
-    expect(missingIn(channels, bare, embed)).toEqual(["Embed Links"]);
-    expect(missingIn(channels, rules, embed)).toEqual([]);
-    expect(missingIn(channels, null, embed)).toEqual([]);
-    expect(missingIn(undefined, bare, embed)).toEqual([]);
+    expect(channelProblem(channels, bare, { ...empty, content: "hi" })).toBeUndefined();
+    expect(channelProblem(channels, bare, embed)).toBe("Missing: Embed Links.");
+    expect(channelProblem(channels, rules, embed)).toBeUndefined();
+    expect(channelProblem(channels, null, embed)).toBeUndefined();
+    expect(channelProblem(undefined, bare, embed)).toBeUndefined();
+  });
+
+  it.each([true, false])("counts the ping to the text (at the limit: %s)", (fits) => {
+    const room = 2000 - `<@&${readers}>\n`.length;
+    const d = { ...empty, content: "x".repeat(fits ? room : room + 1) };
+    expect(draftOk(d, readers)).toBe(fits);
+    expect(draftOk(d)).toBe(true);
+    expect(draftOk(empty, readers)).toBe(false);
+  });
+
+  it.each<[boolean, boolean, boolean, string | undefined]>([
+    [true, false, false, undefined],
+    [true, false, true, undefined],
+    [true, true, false, undefined],
+    [true, true, true, undefined],
+    [false, false, false, "You can't ping this role here."],
+    [false, false, true, "You can't ping this role here."],
+    [false, true, false, "Missing: Mention Everyone."],
+    [false, true, true, undefined],
+  ])("knows a ping: mentionable %s, sender %s, bot %s", (mentionable, sender, bot, want) => {
+    const some: Channels = {
+      channels: [],
+      targets: [
+        {
+          channelId: rules,
+          missing: [],
+          missingEmbed: [],
+          pings: sender,
+          missingPing: bot ? [] : ["Mention Everyone"],
+        },
+      ],
+      roles: [{ id: helpers, name: "helpers", color: 0, mentionable }],
+    };
+    expect(pingProblem(some, rules, helpers)).toBe(want);
+    expect(pingable(some, rules)).toHaveLength(mentionable || sender ? 1 : 0);
+    expect(pingProblem(some, rules, "5")).toBe("You can't ping this role here.");
+    expect(pingProblem(some, rules, null)).toBeUndefined();
+    expect(pingProblem(undefined, rules, helpers)).toBeUndefined();
   });
 
   it("names a channel, a deleted one too", () => {

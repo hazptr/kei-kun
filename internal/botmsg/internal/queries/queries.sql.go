@@ -71,18 +71,19 @@ func (q *Queries) Edit(ctx context.Context, db DBTX, arg EditParams) (int64, err
 }
 
 const insert = `-- name: Insert :exec
-INSERT INTO bot_messages (id, guild_id, channel_id, content, embed, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz)
+INSERT INTO bot_messages (id, guild_id, channel_id, content, embed, ping_role_id, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $8::timestamptz)
 `
 
 type InsertParams struct {
-	ID        pgtype.UUID
-	GuildID   int64
-	ChannelID int64
-	Content   string
-	Embed     []byte
-	CreatedBy int64
-	At        time.Time
+	ID         pgtype.UUID
+	GuildID    int64
+	ChannelID  int64
+	Content    string
+	Embed      []byte
+	PingRoleID *int64
+	CreatedBy  int64
+	At         time.Time
 }
 
 func (q *Queries) Insert(ctx context.Context, db DBTX, arg InsertParams) error {
@@ -92,6 +93,7 @@ func (q *Queries) Insert(ctx context.Context, db DBTX, arg InsertParams) error {
 		arg.ChannelID,
 		arg.Content,
 		arg.Embed,
+		arg.PingRoleID,
 		arg.CreatedBy,
 		arg.At,
 	)
@@ -124,7 +126,7 @@ func (q *Queries) Known(ctx context.Context, db DBTX, ids []int64) ([]int64, err
 }
 
 const message = `-- name: Message :one
-SELECT id, channel_id, message_id, content, embed, created_by, created_at, updated_by, updated_at
+SELECT id, channel_id, message_id, content, embed, ping_role_id, created_by, created_at, updated_by, updated_at
 FROM bot_messages WHERE id = $1 AND guild_id = $2
 `
 
@@ -134,15 +136,16 @@ type MessageParams struct {
 }
 
 type MessageRow struct {
-	ID        pgtype.UUID
-	ChannelID int64
-	MessageID *int64
-	Content   string
-	Embed     []byte
-	CreatedBy int64
-	CreatedAt time.Time
-	UpdatedBy *int64
-	UpdatedAt time.Time
+	ID         pgtype.UUID
+	ChannelID  int64
+	MessageID  *int64
+	Content    string
+	Embed      []byte
+	PingRoleID *int64
+	CreatedBy  int64
+	CreatedAt  time.Time
+	UpdatedBy  *int64
+	UpdatedAt  time.Time
 }
 
 func (q *Queries) Message(ctx context.Context, db DBTX, arg MessageParams) (MessageRow, error) {
@@ -154,6 +157,7 @@ func (q *Queries) Message(ctx context.Context, db DBTX, arg MessageParams) (Mess
 		&i.MessageID,
 		&i.Content,
 		&i.Embed,
+		&i.PingRoleID,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedBy,
@@ -176,7 +180,7 @@ func (q *Queries) MessagesDeleted(ctx context.Context, db DBTX, ids []int64) (in
 }
 
 const page = `-- name: Page :many
-SELECT id, channel_id, message_id, content, embed, created_by, created_at, updated_by, updated_at
+SELECT id, channel_id, message_id, content, embed, ping_role_id, created_by, created_at, updated_by, updated_at
 FROM bot_messages
 WHERE guild_id = $1 AND channel_id <> ALL($2::bigint[])
   AND (channel_id = ANY($3::bigint[]) OR $4::bigint IS NULL OR created_by = $4::bigint)
@@ -195,15 +199,16 @@ type PageParams struct {
 }
 
 type PageRow struct {
-	ID        pgtype.UUID
-	ChannelID int64
-	MessageID *int64
-	Content   string
-	Embed     []byte
-	CreatedBy int64
-	CreatedAt time.Time
-	UpdatedBy *int64
-	UpdatedAt time.Time
+	ID         pgtype.UUID
+	ChannelID  int64
+	MessageID  *int64
+	Content    string
+	Embed      []byte
+	PingRoleID *int64
+	CreatedBy  int64
+	CreatedAt  time.Time
+	UpdatedBy  *int64
+	UpdatedAt  time.Time
 }
 
 // The messages in the channels open, and those in neither these nor hidden, whose channel is deleted: all of
@@ -231,6 +236,7 @@ func (q *Queries) Page(ctx context.Context, db DBTX, arg PageParams) ([]PageRow,
 			&i.MessageID,
 			&i.Content,
 			&i.Embed,
+			&i.PingRoleID,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedBy,

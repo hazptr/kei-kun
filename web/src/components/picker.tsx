@@ -125,6 +125,8 @@ interface SingleProps extends PickerBase {
   readonly value: string | null;
   /** Unset turns the feature off (Field.unsetOff): the trigger reads Off, not Not set. */
   readonly unsetOff?: boolean;
+  /** What the trigger reads without a value; else Not set. */
+  readonly unset?: string;
   readonly onChange: (v: string | null) => void;
 }
 
@@ -194,7 +196,7 @@ export function SinglePicker(p: SingleProps) {
               )}
             >
               {p.value === null ? (
-                t(p.unsetOff ? "settings.off" : "settings.notSet")
+                (p.unset ?? t(p.unsetOff ? "settings.off" : "settings.notSet"))
               ) : (
                 <ValueName kind={p} id={p.value} />
               )}

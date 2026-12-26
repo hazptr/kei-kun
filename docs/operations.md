@@ -219,16 +219,17 @@ migrations, with the old version as `KEIKUN_VERSION` in `.env`,
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00088_bot_messages 00087_emoji_use 00086_quotes 00085_filings_fixed 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
+  for m in 00089_bot_messages_ping 00088_bot_messages 00087_emoji_use 00086_quotes 00085_filings_fixed 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
     00076_extannounce_unread 00075_extindex_unread 00074_levels_unread 00073_antispam_unread 00072_modlog_unread 00070_member_events_names; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 88;' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 89;' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction. The columns `00072` to `00078` dropped come back empty or with the time of the rollback; no version shows them.
+`00089` takes which role each [bot message](botmsg.md) pinged.
 `00088` takes the list of [bot messages](botmsg.md): they stay up, and can be deleted in Discord only.
 `00087` takes how often each emoji was used; the counting starts over after an upgrade.
 `00086` takes who refuses to be quoted, and which messages were quoted: the quotes stay up.

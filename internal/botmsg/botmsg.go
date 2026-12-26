@@ -32,6 +32,10 @@ const Name = "botmsg"
 const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
 	discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory
 
+// pingPermission is what pinging a role takes that not everyone may ping, of the sender and of the bot. The
+// module doesn't ask for it: a server gives it in the channel where it wants such pings.
+const pingPermission = discord.PermissionMentionEveryone
+
 // queueBytes bounds the deletions waiting for their handler (ADR 0014 G9).
 const queueBytes = 4 << 20
 
@@ -49,6 +53,7 @@ type guildCache interface {
 	core.RoleCache
 	IsGuildUnready(guildID snowflake.ID) bool
 	IsGuildUnavailable(guildID snowflake.ID) bool
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions

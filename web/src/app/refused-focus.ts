@@ -78,12 +78,17 @@ export function useRefusedFocus<E extends HTMLElement>(saving: boolean, refusal:
 }
 
 /** Sends a record form: `send`, and the form's own part of its <form>, whose Save does the same. It goes
- * once the form is `ready`, once until the answer, and a refusal keeps the focus. */
-export function useSubmit<T, D>(form: RecordForm<T, D>, ready: boolean) {
+ * once the form is `ready` and `ask` runs what it is given, once until the answer, and a refusal keeps the
+ * focus. */
+export function useSubmit<T, D>(
+  form: RecordForm<T, D>,
+  ready: boolean,
+  ask: (go: () => void) => void = (go) => go(),
+) {
   const { root, give, send: once } = useRefusedFocus<HTMLFormElement>(form.saving, form.errors);
   const send = () => {
     if (ready) {
-      once(form.submit);
+      ask(() => once(form.submit));
     }
   };
   return {

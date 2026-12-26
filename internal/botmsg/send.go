@@ -61,10 +61,12 @@ const (
 	fieldChannel = "channelId"
 	fieldContent = "content"
 	fieldEmbed   = "embed"
+	fieldPing    = "pingRoleId"
 )
 
-// clean is in as sent, with every refusal of its fields.
-func clean(in *Input) (reply.Body, webapi.Refusals) {
+// clean is in as sent, with every refusal of its fields. ping is the role it pings, whose mention counts to
+// the text.
+func clean(in *Input, ping snowflake.ID) (reply.Body, webapi.Refusals) {
 	var bad webapi.Refusals
 	embed, msg := reply.CleanEmbed(in.Embed)
 	bad.Add(fieldEmbed, msg)
@@ -73,7 +75,7 @@ func clean(in *Input) (reply.Body, webapi.Refusals) {
 		b.Content = ""
 	}
 	switch {
-	case discordfmt.Units(b.Content) > MaxContent:
+	case discordfmt.Units(withPing(ping, b.Content)) > MaxContent:
 		bad.Add(fieldContent, msgContentLong(MaxContent))
 	case b.Content == "" && in.Embed == nil, b.Content == "" && len(bad) == 0 && embed == nil:
 		bad.Add(fieldContent, msgNothing())
@@ -155,12 +157,21 @@ func (m *Module) again(ctx context.Context, msg message) (message, error) {
 	return m.post(ctx, msg)
 }
 
+// create is msg's post. It pings its role and nobody else, whatever its texts mention.
+func create(msg *message) discord.MessageCreate {
+	mc := msg.posts().Create(nonce(msg.id))
+	if msg.ping != 0 {
+		mc.AllowedMentions.Roles = []snowflake.ID{msg.ping}
+	}
+	return mc
+}
+
 // post posts msg, which has a row. An error is a refusal: it isn't there. Without a clear answer msg
 // comes back as it was.
 func (m *Module) post(ctx context.Context, msg message) (message, error) {
 	var posted *discord.Message
 	err := call(ctx, func(opt rest.RequestOpt) (err error) {
-		posted, err = m.rest.CreateMessage(msg.channel, msg.body.Create(nonce(msg.id)), opt)
+		posted, err = m.rest.CreateMessage(msg.channel, create(&msg), opt)
 		return err //nolint:wrapcheck // named by failure
 	})
 	if err != nil {
@@ -197,7 +208,7 @@ func (m *Module) find(ctx context.Context, msg *message) (snowflake.ID, error) {
 	if err != nil {
 		return 0, m.failure(ctx, "look for a bot message", msg, err)
 	}
-	got = slices.DeleteFunc(got, func(p discord.Message) bool { return !says(&p, m.self.ID(), msg.body) })
+	got = slices.DeleteFunc(got, func(p discord.Message) bool { return !says(&p, m.self.ID(), msg.posts()) })
 	ids := make([]snowflake.ID, len(got))
 	for i := range got {
 		ids[i] = got[i].ID
@@ -228,10 +239,11 @@ func says(p *discord.Message, self snowflake.ID, b reply.Body) bool {
 	return slices.ContainsFunc(p.Embeds, func(e discord.Embed) bool { return reply.Match("", []discord.Embed{e}) == want })
 }
 
-// change edits msg to say b, by by. One no longer in Discord loses its row.
+// change edits msg to say b, by by; it pings nobody. One no longer in Discord loses its row.
 func (m *Module) change(ctx context.Context, msg message, b reply.Body, by snowflake.ID) (message, error) {
+	msg.body = b
 	err := call(ctx, func(opt rest.RequestOpt) error {
-		_, err := m.rest.UpdateMessage(msg.channel, msg.posted, b.Update(), opt)
+		_, err := m.rest.UpdateMessage(msg.channel, msg.posted, msg.posts().Update(), opt)
 		return err //nolint:wrapcheck // named by failure
 	})
 	if discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownMessage {
@@ -255,7 +267,7 @@ func (m *Module) change(ctx context.Context, msg message, b reply.Body, by snowf
 	if !ok { // deleted in Discord meanwhile
 		return message{}, errGone
 	}
-	msg.body, msg.editedBy, msg.updatedAt = b, by, at
+	msg.editedBy, msg.updatedAt = by, at
 	return msg, nil
 }
 

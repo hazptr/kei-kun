@@ -48,7 +48,7 @@ in Go with Postgres, as one container.
   posted again once the channel is quiet or after a number of messages. Made on the dashboard. Off by
   default, with a shadow mode.
 - **Bot messages** ([docs](docs/botmsg.md)): staff write a text or an embed on the dashboard and the bot posts it in a
-  channel they can write in. It can be edited, copied and deleted later. Off by default.
+  channel they can write in. It can ping one role, and be edited, copied and deleted later. Off by default.
 - **Welcome** ([docs](docs/welcome.md)): one of the server's tags posted for each new member, once they accepted
   the rules where the server asks for that, at most 10 in 10 minutes. Off by default, with a shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or

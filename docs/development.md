@@ -284,7 +284,7 @@ const form = useRecordForm<Rule, RuleInput>({
 - A record with a page of its own uses `usePageForm` (`src/app/record.tsx`) instead: `useRecordForm` and `useSubmit` in one, `ok`
   being the form's own checks, and the page asks before it is left unsaved. Give the form to its `RecordPage` and to `useDelete`, and
   let `onSaved` only say where to go next, through its `open`. `readOnly` is a viewer without the right to save: a page that sends
-  such a viewer away (`<Navigate>`) does so only while `form.guard.leaving.held` is false. A second form on the page is `useSentForm`, passed as `beside`: the router takes one guard at a time.
+  such a viewer away (`<Navigate>`) does so only while `form.guard.leaving.held` is false. What must be asked before it is sent goes in `ask`: every way to send passes through it. A second form on the page is `useSentForm`, passed as `beside`: the router takes one guard at a time.
 - Any other page whose form can be left unsaved uses `useGuard` and `LeaveForms` (`src/app/leave.tsx`).
 - `form.base` for anything else of the record the form shows, never the query's data: two versions on
   one page are how an edit gets lost.

@@ -104,8 +104,8 @@ Permission integer: `573242037365910`.
 
 <!-- permissions:end -->
 
-Not in the set: Mention Everyone, which the bot needs in the reports channel only to ping a role not everyone may mention
-([reports.md](reports.md#setting-up)).
+Not in the set: Mention Everyone, which the bot needs only to ping a role not everyone may mention, in the reports channel
+([reports.md](reports.md#setting-up)) and where [bot messages](botmsg.md) ping one.
 
 The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The

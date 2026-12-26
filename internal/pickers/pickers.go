@@ -60,6 +60,12 @@ func Writes(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord
 	return func(ch discord.GuildChannel) bool { return !core.IsThread(ch.Type()) && writes(ch) }
 }
 
+// Pings reports for each channel of the server guild, threads aside, whether v may ping every role in it, not
+// only the mentionable ones: Mention Everyone, everywhere for the owner and Administrators.
+func Pings(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
+	return may(c, guild, v, func(discord.ChannelType) discord.Permissions { return discord.PermissionMentionEveryone })
+}
+
 // may reports for each channel of guild whether v has there what takes says for its type.
 func may(c ChannelCache, guild snowflake.ID, v webapi.Viewer, takes func(discord.ChannelType) discord.Permissions) func(ch discord.GuildChannel) bool {
 	if v.Member.OwnerOrAdmin() {

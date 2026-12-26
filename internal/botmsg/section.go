@@ -183,7 +183,11 @@ func (m *Module) sendMessage(r *http.Request, req SendMessage) (Message, error) 
 	if !ok {
 		return Message{}, webapi.BadRequest()
 	}
-	body, bad := clean(&req.Message)
+	ping, ok := pingOf(req.PingRoleID)
+	if !ok {
+		return Message{}, webapi.BadRequest()
+	}
+	body, bad := clean(&req.Message, ping)
 	ctx, end, err := m.begin(r)
 	if err != nil {
 		return Message{}, err
@@ -191,18 +195,26 @@ func (m *Module) sendMessage(r *http.Request, req SendMessage) (Message, error) 
 	defer end()
 	msg, ch, err := m.sent(ctx, r, id)
 	switch {
-	case err == nil && (msg.channel != req.ChannelID || msg.body.Sum() != body.Sum()):
+	case err == nil && (msg.channel != req.ChannelID || msg.ping != ping || msg.body.Sum() != body.Sum()):
 		return Message{}, already(&msg, ch)
 	case errors.Is(err, errGone):
-		msg, ch, err = m.sendNew(ctx, r, &message{id: id, channel: req.ChannelID, body: body, sentBy: v.UserID}, bad)
+		msg, ch, err = m.sendNew(ctx, r, &message{id: id, channel: req.ChannelID, body: body, ping: ping, sentBy: v.UserID}, bad)
 		if err == nil {
-			m.audit(r, &msg, ch, msgAuditSent)
+			m.auditSent(r, &msg, ch)
 		}
 	}
 	if err != nil {
 		return Message{}, m.answer(r, err)
 	}
 	return m.view(r, &msg, ch), nil
+}
+
+// pingOf is the role a request pings, 0 for none; false for a role 0.
+func pingOf(role *snowflake.ID) (snowflake.ID, bool) {
+	if role == nil {
+		return 0, true
+	}
+	return *role, *role != 0
 }
 
 // already refuses a request with the ID of msg, in ch, that says something else or goes elsewhere: the
@@ -223,8 +235,15 @@ func (m *Module) sendNew(ctx context.Context, r *http.Request, msg *message, bad
 	}
 	if ch == nil || !m.sends(r)(ch) {
 		bad = slices.Insert(bad, 0, webapi.Refusal{Field: fieldChannel, Msg: msgChannelInvalid()})
-	} else if missing := m.missing(ch, toSend(msg.body)); len(missing) > 0 {
-		bad = slices.Insert(bad, 0, webapi.Refusal{Field: fieldChannel, Msg: missingMsg(missing)})
+	} else {
+		if missing := m.missing(ch, toSend(msg.body)); len(missing) > 0 {
+			bad = slices.Insert(bad, 0, webapi.Refusal{Field: fieldChannel, Msg: missingMsg(missing)})
+		}
+		no, refErr := m.pingRefusal(r, ch, msg.ping)
+		if refErr != nil {
+			return message{}, nil, refErr
+		}
+		bad.Add(fieldPing, no)
 	}
 	if refused := bad.Err(); refused != nil {
 		return message{}, nil, refused
@@ -235,20 +254,55 @@ func (m *Module) sendNew(ctx context.Context, r *http.Request, msg *message, bad
 	return out, ch, err
 }
 
+// pingRefusal is why the viewer can't have the bot ping role in ch, the zero message when they can: the role is
+// there, and mentionable, or both they and the bot may ping every role there. @everyone's ID is the server's.
+func (m *Module) pingRefusal(r *http.Request, ch discord.GuildChannel, role snowflake.ID) (core.Msg, error) {
+	if role == 0 {
+		return core.Msg{}, nil
+	}
+	known, ok := m.caches.Role(m.guild, role)
+	if !ok {
+		if err := m.cached(); err != nil {
+			return core.Msg{}, err
+		}
+	}
+	switch {
+	case !ok || role == m.guild:
+		return msgPingNotHere(), nil
+	case known.Mentionable:
+		return core.Msg{}, nil
+	case !pickers.Pings(m.caches, m.guild, webapi.ViewerOf(r))(ch):
+		return msgPingNotHere(), nil
+	}
+	if missing := m.missing(ch, pingPermission); len(missing) > 0 {
+		return missingMsg(missing), nil
+	}
+	return core.Msg{}, nil
+}
+
 // sendAgain answers POST /messages/{id}/send; one confirmed meanwhile is answered as it is.
-func (m *Module) sendAgain(r *http.Request, _ struct{}) (Message, error) {
+// It pings only the role the sender was shown.
+func (m *Module) sendAgain(r *http.Request, req SendIfMissing) (Message, error) {
+	ping, ok := pingOf(req.PingRoleID)
+	if !ok {
+		return Message{}, webapi.BadRequest()
+	}
 	ctx, end, err := m.begin(r)
 	if err != nil {
 		return Message{}, err
 	}
 	defer end()
 	msg, ch, err := m.target(ctx, r)
-	if err == nil && msg.posted == 0 {
-		if err = m.refuse(ch, toSend(msg.body)); err == nil {
+	switch {
+	case err != nil || msg.posted != 0:
+	case msg.ping != ping:
+		err = errStale
+	default:
+		if err = m.refuseAgain(r, ch, &msg); err == nil {
 			msg, err = m.again(ctx, msg)
 		}
 		if err == nil {
-			m.audit(r, &msg, ch, msgAuditSent)
+			m.auditSent(r, &msg, ch)
 		}
 	}
 	if err != nil {
@@ -257,15 +311,26 @@ func (m *Module) sendAgain(r *http.Request, _ struct{}) (Message, error) {
 	return m.view(r, &msg, ch), nil
 }
 
+// refuseAgain is why msg can't be sent again in ch by the viewer, who has it ping its role as if they had
+// written it.
+func (m *Module) refuseAgain(r *http.Request, ch discord.GuildChannel, msg *message) error {
+	if err := m.refuse(ch, toSend(msg.body)); err != nil {
+		return err
+	}
+	no, err := m.pingRefusal(r, ch, msg.ping)
+	if err != nil {
+		return err
+	}
+	var bad webapi.Refusals
+	bad.Add(fieldPing, no)
+	return bad.Err()
+}
+
 // editMessage answers PATCH /messages/{id}.
 func (m *Module) editMessage(r *http.Request, req EditMessage) (Message, error) {
 	v, err := webapi.Changer(r)
 	if err != nil {
 		return Message{}, err //nolint:wrapcheck // the gate lets no request through without one
-	}
-	body, bad := clean(&req.Message)
-	if err = bad.Err(); err != nil {
-		return Message{}, m.answer(r, err)
 	}
 	ctx, end, err := m.begin(r)
 	if err != nil {
@@ -278,6 +343,10 @@ func (m *Module) editMessage(r *http.Request, req EditMessage) (Message, error) 
 	case msg.posted == 0 || !msg.updatedAt.Equal(req.BaseUpdatedAt):
 		err = errStale
 	default:
+		body, bad := clean(&req.Message, msg.ping)
+		if err = bad.Err(); err != nil {
+			break
+		}
 		if err = m.refuse(ch, toEdit(body)); err == nil {
 			msg, err = m.change(ctx, msg, body, v.UserID)
 		}
@@ -323,8 +392,8 @@ func (m *Module) deleteMessage(r *http.Request) (Deleted, error) {
 
 // channels answers GET /channels. For display only: a message's channel is checked again.
 func (m *Module) channels(r *http.Request) (Channels, error) {
-	out := Channels{Channels: pickers.ChannelsFor(m.caches, m.guild, webapi.ViewerOf(r)).Channels, Targets: []Target{}}
-	sends := m.sends(r)
+	out := Channels{Channels: pickers.ChannelsFor(m.caches, m.guild, webapi.ViewerOf(r)).Channels, Targets: []Target{}, Roles: []Role{}}
+	sends, pings := m.sends(r), pickers.Pings(m.caches, m.guild, webapi.ViewerOf(r))
 	for i := range out.Channels {
 		ch, ok := m.caches.Channel(out.Channels[i].ID)
 		if !ok || !sends(ch) {
@@ -332,7 +401,13 @@ func (m *Module) channels(r *http.Request) (Channels, error) {
 		}
 		out.Targets = append(out.Targets, Target{
 			ChannelID: ch.ID(), Missing: m.missing(ch, toSend(reply.Body{})), MissingEmbed: m.missing(ch, Permissions),
+			Pings: pings(ch), MissingPing: m.missing(ch, pingPermission),
 		})
+	}
+	for _, role := range pickers.RolesFor(m.caches, m.guild).Roles {
+		if known, ok := m.caches.Role(m.guild, role.ID); ok {
+			out.Roles = append(out.Roles, Role{ID: role.ID, Name: role.Name, Color: role.Color, Mentionable: known.Mentionable})
+		}
 	}
 	return out, nil
 }
@@ -378,6 +453,10 @@ func (m *Module) view(r *http.Request, msg *message, ch discord.GuildChannel) Me
 			by = append(by, msg.editedBy)
 		}
 	}
+	if msg.ping != 0 {
+		role, _ := m.caches.Role(m.guild, msg.ping)
+		out.Ping = &Ping{RoleID: msg.ping, Name: role.Name}
+	}
 	if ch != nil {
 		out.Channel = ch.Name()
 		if msg.posted != 0 {
@@ -391,6 +470,19 @@ func (m *Module) view(r *http.Request, msg *message, ch discord.GuildChannel) Me
 // audit sets the audit summary of a change to msg, in ch.
 func (m *Module) audit(r *http.Request, msg *message, ch discord.GuildChannel, summary func(channel string) core.Msg) {
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(summary(channelName(msg, ch))))
+}
+
+// auditSent is audit for msg sent, which names the role it pings: by its ID when it was deleted meanwhile.
+func (m *Module) auditSent(r *http.Request, msg *message, ch discord.GuildChannel) {
+	if msg.ping == 0 {
+		m.audit(r, msg, ch, msgAuditSent)
+		return
+	}
+	name := msg.ping.String()
+	if role, ok := m.caches.Role(m.guild, msg.ping); ok {
+		name = role.Name
+	}
+	m.audit(r, msg, ch, func(channel string) core.Msg { return msgAuditSentPing(channel, name) })
 }
 
 // channelName is ch, msg's channel, as texts name it: a deleted one by its ID.

@@ -163,14 +163,20 @@ export function useStored<T extends Versioned>(kind: RecordKind<T>) {
 /** A record form as its page uses it: `ready` counts the form's own checks too. */
 export type SentForm<T, D> = RecordForm<T, D> & ReturnType<typeof useSubmit>;
 
-/** useRecordForm with what its <form> takes (`element`); `ok` says whether the fields may be sent. */
+/** useRecordForm with what its <form> takes (`element`); `ok` says whether the fields may be sent. `ask`,
+ * when given, gets every sending first, whichever button or dialog it comes from, and runs `go` for it, at once
+ * or once the viewer agreed. */
 export function useSentForm<T, D extends object, A extends T = T>({
   ok,
+  ask = (_, go) => go(),
   ...options
-}: RecordOptions<T, D, A> & { readonly ok: (value: D) => boolean }): SentForm<T, D> {
+}: RecordOptions<T, D, A> & {
+  readonly ok: (value: D) => boolean;
+  readonly ask?: (value: D, go: () => void) => void;
+}): SentForm<T, D> {
   const form = useRecordForm<T, D, A>(options);
   const ready = form.ready && ok(form.value);
-  return { ...form, ...useSubmit(form, ready), ready };
+  return { ...form, ...useSubmit(form, ready, (go) => ask(form.value, go)), ready };
 }
 
 /** A form its page asks about before it is left. */

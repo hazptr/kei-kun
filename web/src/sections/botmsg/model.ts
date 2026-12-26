@@ -9,6 +9,8 @@ import {
   PathMessage,
   PathMessages,
   PathSend,
+  type Ping,
+  type Role,
   type Row,
 } from "@/api/gen/botmsg";
 import type { Embed } from "@/api/gen/reply";
@@ -85,23 +87,30 @@ function saysSomething(d: Draft): boolean {
   return d.content.trim() !== "" || trimEmbed(d.embed) !== null;
 }
 
-/** Whether `d` may be sent: a text or an embed, within their limits. */
-export function draftOk(d: Draft): boolean {
-  return d.content.length <= MaxContent && embedOk(d.embed) && saysSomething(d);
-}
-
-/** What `d` lacks to be sent, else what the bot lacks (`missing`), for next to the button; undefined for
- * nothing. What is over its limit says so at its field. */
-export function lacks(d: Draft, missing: readonly string[] = []): string | undefined {
-  if (!saysSomething(d)) {
-    return t("botmsg.nothing");
+/** `content` as posted: under the mention of the role `ping`, which counts to its limit. */
+export function withPing(ping: string | null, content: string): string {
+  if (ping === null) {
+    return content;
   }
-  return missing.length > 0 ? missingText(missing) : undefined;
+  return content.trim() === "" ? `<@&${ping}>` : `<@&${ping}>\n${content}`;
 }
 
-/** The permissions `missing` as shown. */
-export function missingText(missing: readonly string[]): string {
-  return t("botmsg.missing", { permissions: missing.join(", ") });
+/** Whether `d` may be sent, pinging the role `ping`: a text or an embed, within their limits. */
+export function draftOk(d: Draft, ping: string | null = null): boolean {
+  return withPing(ping, d.content).length <= MaxContent && embedOk(d.embed) && saysSomething(d);
+}
+
+/** What `d` lacks to be sent, for next to the button; undefined for nothing. What is over its limit says so at
+ * its field. */
+export function lacks(d: Draft): string | undefined {
+  return saysSomething(d) ? undefined : t("botmsg.nothing");
+}
+
+/** The permissions `missing` as shown; undefined for none. */
+function missingText(missing: readonly string[]): string | undefined {
+  return missing.length === 0
+    ? undefined
+    : t("botmsg.missing", { permissions: missing.join(", ") });
 }
 
 /** The message a 409 says was sent before from the same form; undefined for another error. */
@@ -111,14 +120,45 @@ export function sentBefore(error: unknown): string | undefined {
     : undefined;
 }
 
-/** What the bot lacks to send `d` in `channel`, by Discord's names; none while the channels load. */
-export function missingIn(
+/** Why the bot can't send `d` in `channel`: what it lacks there; undefined for nothing, and while the channels
+ * load. */
+export function channelProblem(
   channels: Channels | undefined,
   channel: string | null,
   d: Draft,
-): readonly string[] {
+): string | undefined {
   const to = channels?.targets.find((c) => c.channelId === channel);
-  return (trimEmbed(d.embed) === null ? to?.missing : to?.missingEmbed) ?? [];
+  return missingText((trimEmbed(d.embed) === null ? to?.missing : to?.missingEmbed) ?? []);
+}
+
+/** The roles the viewer may ping in `channel`; while none is picked, those they may ping in some. */
+export function pingable(channels: Channels | undefined, channel: string | null): readonly Role[] {
+  const to = channels?.targets.find((c) => c.channelId === channel);
+  const every = to?.pings ?? channels?.targets.some((c) => c.pings);
+  return (channels?.roles ?? []).filter((r) => r.mentionable || every);
+}
+
+/** Why the role `ping` can't be pinged in `channel`, by the viewer or by the bot; undefined when it can, and
+ * while that isn't known. */
+export function pingProblem(
+  channels: Channels | undefined,
+  channel: string | null,
+  ping: string | null,
+): string | undefined {
+  if (channels === undefined || ping === null) {
+    return undefined;
+  }
+  const role = pingable(channels, channel).find((r) => r.id === ping);
+  if (role === undefined) {
+    return t("botmsg.pingNotHere");
+  }
+  const to = channels.targets.find((c) => c.channelId === channel);
+  return role.mentionable ? undefined : missingText(to?.missingPing ?? []);
+}
+
+/** A role a message pinged, as shown. */
+export function pingName({ name }: Pick<Ping, "name">): string {
+  return name === "" ? t("botmsg.deletedRole") : name;
 }
 
 /** A message's channel as shown: "#rules", Deleted channel for one Discord lacks. */

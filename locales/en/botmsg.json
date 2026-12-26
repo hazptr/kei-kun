@@ -43,6 +43,10 @@
       }
     }
   },
+  "ping_not_here": "You can't ping this role here.",
+  "@ping_not_here": {
+    "description": "Refusal: the role a message is to ping isn't there, or not everyone may ping it and the viewer lacks Mention Everyone in the channel."
+  },
   "refused": "Discord: {reason}",
   "@refused": {
     "description": "Refusal: Discord's own English message, which may end in a full stop, so none follows.",
@@ -83,6 +87,18 @@
     "description": "Dashboard audit trail: a message was sent through the bot.",
     "placeholders": {
       "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_sent_ping": "bot message {channel}: send, ping @{role}",
+  "@audit_sent_ping": {
+    "description": "Dashboard audit trail: a message that pings a role was sent through the bot.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "role": {
         "type": "String"
       }
     }

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import type { EditMessage, Message, SendMessage } from "@/api/gen/botmsg";
+import type { EditMessage, Message, SendIfMissing, SendMessage } from "@/api/gen/botmsg";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
 import { useReread } from "@/app/form-base";
@@ -21,14 +21,16 @@ import {
   useStored,
 } from "@/app/record";
 import { t } from "@/app/strings";
+import { ConfirmDialog } from "@/components/confirm";
 import { ChangedBy, ConflictNotice, Problem } from "@/components/form";
 import { ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Back } from "./back";
-import { ChannelField, MessageFields, useChannels } from "./fields";
+import { ChannelField, MessageFields, PingField, useChannels } from "./fields";
 import {
   channelName,
+  channelProblem,
   type Draft,
   draftOf,
   draftOk,
@@ -41,8 +43,9 @@ import {
   messagePath,
   messages,
   messagesPath,
-  missingIn,
   newPath,
+  pingName,
+  pingProblem,
   sendPath,
   sentBefore,
 } from "./model";
@@ -51,14 +54,15 @@ import {
 
 interface NewDraft extends Draft {
   readonly channelId: string | null;
+  readonly pingRoleId: string | null;
 }
 
-const empty: NewDraft = { channelId: null, content: "", embed: {} };
+const empty: NewDraft = { channelId: null, pingRoleId: null, content: "", embed: {} };
 const blank = () => empty;
 const fieldsOf = (m: Message) => draftOf(m.input);
 const updatedAt = (m: Message) => m.updatedAt;
 
-/** What Copy hands to the new message's page. */
+/** What Copy hands to the new message's page: no channel, and no ping. */
 interface Copied {
   readonly copied: Draft;
 }
@@ -71,18 +75,35 @@ export function NewMessagePage() {
   // sender was told that the first was sent and that what they changed since wasn't.
   const [messageId, setMessageId] = useState(onceId);
   const channels = useChannels().data;
+  const confirmPing = useConfirmPing();
+  const nameOf = (channel: string | null) => channels?.channels.find((c) => c.id === channel)?.name;
   const form = usePageForm<Message | null, NewDraft, Message>({
     kind: messages,
     current: null,
     fields: blank,
     ok: (d) => {
-      return d.channelId !== null && draftOk(d) && missingIn(channels, d.channelId, d).length === 0;
+      return (
+        d.channelId !== null &&
+        draftOk(d, d.pingRoleId) &&
+        channelProblem(channels, d.channelId, d) === undefined &&
+        pingProblem(channels, d.channelId, d.pingRoleId) === undefined
+      );
     },
-    save: async ({ channelId, ...draft }) => {
+    // Each time anew, also after a refusal: nothing pings unasked.
+    ask: ({ channelId, pingRoleId }, go) => {
+      if (pingRoleId === null) {
+        go();
+        return;
+      }
+      const role = channels?.roles.find((r) => r.id === pingRoleId)?.name ?? "";
+      confirmPing.ask(role, `#${nameOf(channelId) ?? ""}`, go);
+    },
+    save: async ({ channelId, pingRoleId, ...draft }) => {
       const body: SendMessage = {
         id: messageId,
         channelId: channelId ?? "",
         message: inputOf(draft),
+        pingRoleId,
       };
       try {
         return await api.send<Message>("POST", messagesPath, body);
@@ -103,26 +124,60 @@ export function NewMessagePage() {
       form.change(copied);
     }
   });
-  const { channelId } = form.value;
-  const missing = missingIn(channels, channelId, form.value);
-  const name = channels?.channels.find((c) => c.id === channelId)?.name;
+  const { channelId, pingRoleId } = form.value;
+  const noChannel = channelProblem(channels, channelId, form.value);
+  const noPing = pingProblem(channels, channelId, pingRoleId);
+  const name = nameOf(channelId);
   return (
     <RecordPage back={<Back />} title={t("botmsg.new")} form={form}>
       <MessageForm
         form={form}
+        ping={pingRoleId}
         submitLabel={name === undefined ? t("botmsg.send") : t("botmsg.sendTo", { channel: name })}
-        lacks={channelId === null ? t("botmsg.noChannel") : lacks(form.value, missing)}
+        lacks={
+          channelId === null ? t("botmsg.noChannel") : (lacks(form.value) ?? noChannel ?? noPing)
+        }
       >
         <ChannelField
           id={`${id}-channel`}
           value={channelId}
-          missing={missing}
+          problem={noChannel}
           errors={form.errors.channelId}
-          onChange={(to) => form.change({ channelId: to })}
+          onChange={(to) => form.change({ channelId: to }, ["pingRoleId"])}
+        />
+        <PingField
+          id={`${id}-pingRoleId`}
+          value={pingRoleId}
+          channel={channelId}
+          problem={noPing}
+          errors={form.errors.pingRoleId}
+          onChange={(role) => form.change({ pingRoleId: role }, ["content"])}
         />
       </MessageForm>
+      {confirmPing.dialog}
     </RecordPage>
   );
+}
+
+/** The dialog before a message that pings a role is sent: `ask` opens it, and `go` runs once it is confirmed. */
+function useConfirmPing() {
+  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState({ title: "", go: () => {} });
+  return {
+    ask: (role: string, channel: string, go: () => void) => {
+      setAsked({ title: t("botmsg.pingTitle", { role, channel }), go });
+      setOpen(true);
+    },
+    dialog: (
+      <ConfirmDialog
+        open={open}
+        title={asked.title}
+        confirm={t("botmsg.send")}
+        onConfirm={asked.go}
+        onOpenChange={setOpen}
+      />
+    ),
+  };
 }
 
 /** /m/botmsg/<id>. */
@@ -151,6 +206,7 @@ function MessageEditor({ message, gone }: { readonly message: Message; readonly 
   const api = useApi();
   const id = useId();
   const navigate = useNavigate();
+  const ping = message.ping?.roleId ?? null;
   const sealed = !message.confirmed || message.channel === "";
   const form = usePageForm<Message, Draft, Message>({
     kind: messages,
@@ -160,7 +216,7 @@ function MessageEditor({ message, gone }: { readonly message: Message; readonly 
     gone,
     reread: useReread<Message>(messageKey(message.id)),
     fields: fieldsOf,
-    ok: draftOk,
+    ok: (draft) => draftOk(draft, ping),
     save: (draft, base) => {
       const body: EditMessage = { message: inputOf(draft), baseUpdatedAt: base.updatedAt };
       return api.send<Message>("PATCH", messagePath(message.id), body);
@@ -186,6 +242,7 @@ function MessageEditor({ message, gone }: { readonly message: Message; readonly 
       {!message.confirmed && message.channel !== "" && <SendAgain message={message} />}
       <MessageForm
         form={form}
+        ping={ping}
         {...(!sealed && { submitLabel: t("botmsg.save"), lacks: lacks(form.value) })}
         notice={
           <>
@@ -229,18 +286,28 @@ function SendAgain({ message }: { readonly message: Message }) {
   const api = useApi();
   const stored = useStored(messages);
   const send = useMutation({
-    mutationFn: () => api.send<Message>("POST", sendPath(message.id), {}),
+    mutationFn: (pingRoleId: string | null) => {
+      const body: SendIfMissing = { pingRoleId };
+      return api.send<Message>("POST", sendPath(message.id), body);
+    },
     onSuccess: stored,
   });
+  const confirmPing = useConfirmPing();
+  const { ping } = message;
+  const press = () =>
+    ping === null
+      ? send.mutate(null)
+      : confirmPing.ask(pingName(ping), channelName(message), () => send.mutate(ping.roleId));
   return (
     <div className="flex flex-col gap-3">
       {send.isError && <Problem error={send.error} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm">{t("botmsg.noAnswer")}</p>
-        <Button size="sm" disabled={send.isPending} onClick={() => send.mutate()}>
+        <Button size="sm" disabled={send.isPending} onClick={press}>
           {t("botmsg.sendAgain")}
         </Button>
       </div>
+      {confirmPing.dialog}
     </div>
   );
 }
@@ -249,12 +316,14 @@ function SendAgain({ message }: { readonly message: Message }) {
  * reading. What it `lacks` stands by the button. A refusal shows at its fields, one naming none above the buttons, as does `notice`. */
 function MessageForm<T>({
   form,
+  ping,
   submitLabel,
   lacks: lacking,
   notice,
   children,
 }: {
   readonly form: PageForm<T, Draft>;
+  readonly ping: string | null;
   readonly submitLabel?: string;
   readonly lacks?: string | undefined;
   readonly notice?: ReactNode;
@@ -269,7 +338,13 @@ function MessageForm<T>({
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
       >
         {children}
-        <MessageFields id={id} value={form.value} errors={form.errors} onChange={form.change} />
+        <MessageFields
+          id={id}
+          value={form.value}
+          ping={ping}
+          errors={form.errors}
+          onChange={form.change}
+        />
         {notice}
         {form.problem !== null && (
           <Problem
@@ -331,6 +406,9 @@ function History({ message }: { readonly message: Message }) {
       <dd className="flex flex-wrap items-center gap-x-3">
         <When at={message.sentAt} />
         {by(message.sentBy)}
+        {message.ping !== null && message.confirmed && (
+          <span>{t("botmsg.pinged", { role: pingName(message.ping) })}</span>
+        )}
         {message.url !== "" && <MessageLink href={message.url} />}
       </dd>
       {message.editedAt !== null && (

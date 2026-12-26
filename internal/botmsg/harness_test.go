@@ -355,7 +355,7 @@ func deleteReq(id string) request {
 }
 
 func againReq(id string) request {
-	return request{method: http.MethodPost, pattern: PathSend, id: id, body: struct{}{}}
+	return request{method: http.MethodPost, pattern: PathSend, id: id, body: SendIfMissing{}}
 }
 
 func listReq() request { return request{method: http.MethodGet, pattern: PathMessages} }
