@@ -24,7 +24,7 @@ import (
 )
 
 const allIntents = gateway.IntentGuilds | gateway.IntentGuildMessages | gateway.IntentGuildMembers |
-	gateway.IntentGuildModeration | gateway.IntentMessageContent
+	gateway.IntentGuildModeration | gateway.IntentMessageContent | gateway.IntentGuildMessageReactions
 
 func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC))

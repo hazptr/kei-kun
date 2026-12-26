@@ -238,7 +238,7 @@ type HostStats struct {
 	QueuedBytes int64
 	// Dropped counts events dropped because a shard's queue was full.
 	Dropped int64
-	// DroppedProtected counts the dropped events that weren't message creates or edits:
+	// DroppedProtected counts the dropped events that weren't message creates, edits or reactions:
 	// deletes, member events, audit entries and guild events.
 	DroppedProtected int64
 	// Discarded counts events still queued when shutdown ran out of time.

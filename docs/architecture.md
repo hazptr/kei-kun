@@ -18,8 +18,8 @@ On start, `cmd/kei-kun/main.go`:
 3. connects to Postgres, retrying once a second for up to a minute, and applies the migrations in the binary;
    reads the binding (`binding.Store.Load`), none being unbound. A set `GUILD_ID` chooses no server, but with none bound
    it ends the start ([Server binding](#server-binding));
-4. builds the disgo client. Its intents are Guilds, Guild Members, Guild Messages, Message Content, Guild
-   Moderation and Guild Expressions. It caches guilds, channels, roles, emoji and members; the bound server's members are requested on connect.
+4. builds the disgo client. Its intents are Guilds, Guild Members, Guild Messages, Guild Message Reactions, Message
+   Content, Guild Moderation and Guild Expressions. It caches guilds, channels, roles, emoji and members; the bound server's members are requested on connect.
    disgo's message cache is off, since `modlog` keeps its own in Postgres. The [guard](#server-binding) is the
    client's first listener and the bot's presence the second;
    - **unbound (setup mode)**: runs the setup host until the bot is added to a server. It holds the guard,
@@ -234,7 +234,7 @@ Discord gateway ──> disgo (listeners run on the gateway loop, in order)
 - **Bounds.** A module's queues hold at most 10,000 events and 24 MiB together, by `memsize`'s estimate; a module may
   ask for less (`core.Limited`). When a queue is full the new event is dropped for that module only. The drop is
   counted, logged at most once a minute, and shows in the module's health. The last quarter of a queue is kept for
-  events other than new and edited messages, so a flood of messages can't push out deletes and member events
+  events other than new and edited messages and reactions, so a flood of those can't push out deletes and member events
   ([ADR 0014](adr/0014-action-queue.md) G9). A module that is a `core.DropObserver` is told what it missed.
 - **Time limits.** A call has 30 s from when its turn comes, unless the module sets another limit. Its database
   statements have 2 s together ([Database](#database)). Every call runs under `recover`: a panic or an error is logged

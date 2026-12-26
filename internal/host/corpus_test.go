@@ -271,6 +271,20 @@ type pair[A, B any] struct {
 	B B `json:"b"`
 }
 
+// superReaction is what a super reaction carries of its emoji.
+type superReaction struct {
+	Emoji  discord.PartialEmoji `json:"emoji"`
+	Colors []string             `json:"colors"`
+}
+
+func reactionEmoji(c *corp) obj {
+	colors := make([]string, 5)
+	for i := range colors {
+		colors[i] = "#" + c.ASCII(6)
+	}
+	return obj{"emoji": obj{"id": id(7), "name": c.ASCII(32), "animated": true}, "colors": colors}
+}
+
 // worstShapes is the worst instance of each supported event other than a create, with the
 // caches the bot runs (no message cache, so deletes carry no message and an edit's old message
 // is zero; members cached, so a leave and an update carry the cached member).
@@ -298,6 +312,37 @@ func worstShapes() []shape {
 			tb.Helper()
 			return discordtest.BulkDelete(nil, g, 1, decode[[]snowflake.ID](tb, b)...)
 		}},
+		{
+			"super reaction, 250 roles", "GuildMessageReactionAdd",
+			func(c *corp) any { return obj{"a": reactionEmoji(c), "b": fullMember(c, 5)} },
+			func(tb testing.TB, b []byte) bot.Event {
+				tb.Helper()
+				p := decode[pair[superReaction, discord.Member]](tb, b)
+				ev := discordtest.ReactionAdd(nil, g, 1, 2, p.B, p.A.Emoji)
+				author := snowflake.ID(3)
+				ev.BurstColors, ev.Burst, ev.MessageAuthorID = p.A.Colors, true, &author
+				return ev
+			},
+		},
+		{
+			"reaction removed", "GuildMessageReactionRemove", func(c *corp) any { return reactionEmoji(c) },
+			func(tb testing.TB, b []byte) bot.Event {
+				tb.Helper()
+				// Without a super reaction's colors: strings of 7 bytes weigh twice their estimate under -race.
+				return discordtest.ReactionRemove(nil, g, 1, 2, 3, decode[superReaction](tb, b).Emoji)
+			},
+		},
+		{
+			"an emoji's reactions removed", "GuildMessageReactionRemoveEmoji", func(c *corp) any { return reactionEmoji(c) },
+			func(tb testing.TB, b []byte) bot.Event {
+				tb.Helper()
+				return discordtest.ReactionRemoveEmoji(nil, g, 1, 2, decode[superReaction](tb, b).Emoji)
+			},
+		},
+		{
+			"every reaction removed", "GuildMessageReactionRemoveAll", func(*corp) any { return obj{} },
+			func(testing.TB, []byte) bot.Event { return discordtest.ReactionRemoveAll(nil, g, 1, 2) },
+		},
 		{
 			"delete of a cached forum post", "ThreadDelete", func(c *corp) any { return thread(c) },
 			func(tb testing.TB, b []byte) bot.Event {

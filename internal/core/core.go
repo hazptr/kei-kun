@@ -122,8 +122,8 @@ type EventDrops struct {
 	// is set.
 	Since, Last time.Time
 	// Events maps a supported event's name (GuildMessageDelete, GuildMemberLeave, …) to the
-	// protected events of that type dropped in the period. Content events (message creates and
-	// edits) are never counted.
+	// protected events of that type dropped in the period. Content events (message creates
+	// and edits, reactions) are never counted.
 	Events map[string]int64
 	// Discarded, at shutdown only, counts the events of any type the host discarded unhandled
 	// when it missed its deadline: a lower bound, since shards coming free keep discarding.

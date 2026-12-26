@@ -37,6 +37,16 @@ func TestEveryEventInTheTable(t *testing.T) {
 		},
 		"GuildMessageDelete":     func(g snowflake.ID) bot.Event { return discordtest.GuildMessageDelete(nil, g, 2, 1) },
 		"GuildMessageDeleteBulk": func(g snowflake.ID) bot.Event { return discordtest.BulkDelete(nil, g, 2, 1) },
+		"GuildMessageReactionAdd": func(g snowflake.ID) bot.Event {
+			return discordtest.ReactionAdd(nil, g, 2, 1, discord.Member{User: discord.User{ID: 3}}, discord.PartialEmoji{})
+		},
+		"GuildMessageReactionRemove": func(g snowflake.ID) bot.Event {
+			return discordtest.ReactionRemove(nil, g, 2, 1, 3, discord.PartialEmoji{})
+		},
+		"GuildMessageReactionRemoveEmoji": func(g snowflake.ID) bot.Event {
+			return discordtest.ReactionRemoveEmoji(nil, g, 2, 1, discord.PartialEmoji{})
+		},
+		"GuildMessageReactionRemoveAll": func(g snowflake.ID) bot.Event { return discordtest.ReactionRemoveAll(nil, g, 2, 1) },
 		"ThreadDelete": func(g snowflake.ID) bot.Event {
 			return discordtest.ThreadDelete(nil, g, 2, 4, discord.GuildThread{})
 		},
@@ -67,6 +77,10 @@ func TestEveryEventInTheTable(t *testing.T) {
 				see[*events.GuildMessageUpdate](s, "GuildMessageUpdate", &got)
 				see[*events.GuildMessageDelete](s, "GuildMessageDelete", &got)
 				see[*gwext.GuildMessageDeleteBulk](s, "GuildMessageDeleteBulk", &got)
+				see[*events.GuildMessageReactionAdd](s, "GuildMessageReactionAdd", &got)
+				see[*events.GuildMessageReactionRemove](s, "GuildMessageReactionRemove", &got)
+				see[*events.GuildMessageReactionRemoveEmoji](s, "GuildMessageReactionRemoveEmoji", &got)
+				see[*events.GuildMessageReactionRemoveAll](s, "GuildMessageReactionRemoveAll", &got)
 				see[*events.ThreadDelete](s, "ThreadDelete", &got)
 				see[*events.GuildChannelDelete](s, "GuildChannelDelete", &got)
 				see[*events.GuildMemberJoin](s, "GuildMemberJoin", &got)

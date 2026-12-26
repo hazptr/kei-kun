@@ -44,6 +44,39 @@ func BulkDelete(c *bot.Client, guildID, channelID snowflake.ID, ids ...snowflake
 	}
 }
 
+// ReactionAdd returns the MESSAGE_REACTION_ADD event for member's reaction with e.
+func ReactionAdd(c *bot.Client, guildID, channelID, messageID snowflake.ID, member discord.Member, e discord.PartialEmoji) *events.GuildMessageReactionAdd {
+	member.GuildID = guildID
+	return &events.GuildMessageReactionAdd{
+		GenericGuildMessageReaction: reaction(c, guildID, channelID, messageID, member.User.ID, e), Member: member,
+	}
+}
+
+// ReactionRemove returns the MESSAGE_REACTION_REMOVE event for userID's reaction with e.
+func ReactionRemove(c *bot.Client, guildID, channelID, messageID, userID snowflake.ID, e discord.PartialEmoji) *events.GuildMessageReactionRemove {
+	return &events.GuildMessageReactionRemove{GenericGuildMessageReaction: reaction(c, guildID, channelID, messageID, userID, e)}
+}
+
+// ReactionRemoveEmoji returns the MESSAGE_REACTION_REMOVE_EMOJI event for every reaction with e.
+func ReactionRemoveEmoji(c *bot.Client, guildID, channelID, messageID snowflake.ID, e discord.PartialEmoji) *events.GuildMessageReactionRemoveEmoji {
+	return &events.GuildMessageReactionRemoveEmoji{
+		GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID, ChannelID: channelID, MessageID: messageID, Emoji: e,
+	}
+}
+
+// ReactionRemoveAll returns the MESSAGE_REACTION_REMOVE_ALL event for a message.
+func ReactionRemoveAll(c *bot.Client, guildID, channelID, messageID snowflake.ID) *events.GuildMessageReactionRemoveAll {
+	return &events.GuildMessageReactionRemoveAll{
+		GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID, ChannelID: channelID, MessageID: messageID,
+	}
+}
+
+func reaction(c *bot.Client, guildID, channelID, messageID, userID snowflake.ID, e discord.PartialEmoji) *events.GenericGuildMessageReaction {
+	return &events.GenericGuildMessageReaction{
+		GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID, ChannelID: channelID, MessageID: messageID, UserID: userID, Emoji: e,
+	}
+}
+
 // ThreadDelete returns the THREAD_DELETE event for a thread of parentID; thread is the cached one, zero
 // if it wasn't cached.
 func ThreadDelete(c *bot.Client, guildID, parentID, threadID snowflake.ID, thread discord.GuildThread) *events.ThreadDelete {

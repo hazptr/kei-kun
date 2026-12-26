@@ -18,9 +18,9 @@ const (
 	// protected events (deletes, member events, audit entries, guild events) are small and
 	// their loss is the worst for moderation: they may use every slot and byte of a shard.
 	protected class = iota
-	// content events (message creates and edits) are the large ones: for an owner subscribed
-	// to both classes they stop at three quarters of a shard, keeping the rest for protected
-	// events.
+	// content events are the large ones (message creates and edits) and the many (reactions): for
+	// an owner subscribed to both classes they stop at three quarters of a shard, keeping the rest
+	// for protected events.
 	content
 )
 
@@ -50,6 +50,15 @@ func supportedEvents() map[reflect.Type]eventInfo {
 		func(e *events.GuildMessageDelete) snowflake.ID { return e.GuildID })
 	add(t, "GuildMessageDeleteBulk", gateway.IntentGuildMessages, protected, 128<<10,
 		func(e *gwext.GuildMessageDeleteBulk) snowflake.ID { return e.GuildID })
+	// The largest reaction is an add: it carries the member, up to 250 roles.
+	add(t, "GuildMessageReactionAdd", gateway.IntentGuildMessageReactions, content, 8<<10,
+		func(e *events.GuildMessageReactionAdd) snowflake.ID { return e.GuildID })
+	add(t, "GuildMessageReactionRemove", gateway.IntentGuildMessageReactions, content, 4<<10,
+		func(e *events.GuildMessageReactionRemove) snowflake.ID { return e.GuildID })
+	add(t, "GuildMessageReactionRemoveEmoji", gateway.IntentGuildMessageReactions, content, 4<<10,
+		func(e *events.GuildMessageReactionRemoveEmoji) snowflake.ID { return e.GuildID })
+	add(t, "GuildMessageReactionRemoveAll", gateway.IntentGuildMessageReactions, content, 4<<10,
+		func(e *events.GuildMessageReactionRemoveAll) snowflake.ID { return e.GuildID })
 	add(t, "ThreadDelete", gateway.IntentGuilds, protected, 8<<10,
 		func(e *events.ThreadDelete) snowflake.ID { return e.GuildID })
 	add(t, "GuildChannelDelete", gateway.IntentGuilds, protected, 128<<10,

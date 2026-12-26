@@ -75,8 +75,8 @@ interactions, those in DMs included.
   the same key run in gateway order, one at a time. No key: any shard. The key is mixed first: a snowflake's low bits hardly
   vary, and would crowd two shards. Order across modules isn't guaranteed, only within the chain.
 - **Bounds.** A module's shards hold 10,000 events, far above a raid, and 24 MiB by estimate; a module may set its shards and
-  bytes, not the count. A module with both kinds keeps a quarter free of message creates and edits, for deletes, member
-  events and the like, whose loss is worse. A full shard drops the new event, never a queued one, which would reorder a key's
+  bytes, not the count. A module with both kinds keeps a quarter free of message creates and edits and of reactions, for deletes,
+  member events and the like, whose loss is worse. A full shard drops the new event, never a queued one, which would reorder a key's
   history.
 - **A drop is seen**: counted, warned about once a minute, a problem in health. A `DropObserver` is told what it missed, once
   per period and at shutdown.

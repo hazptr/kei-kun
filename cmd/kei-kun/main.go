@@ -87,10 +87,12 @@ import (
 )
 
 // Intents: GuildMembers, MessageContent are privileged (portal toggles); GuildModeration
-// carries bans and audit log entries, GuildExpressions the server's emoji.
+// carries bans and audit log entries, GuildExpressions the server's emoji, GuildMessageReactions the
+// reactions.
 const intents = gateway.IntentGuilds |
 	gateway.IntentGuildMembers |
 	gateway.IntentGuildMessages |
+	gateway.IntentGuildMessageReactions |
 	gateway.IntentMessageContent |
 	gateway.IntentGuildModeration |
 	gateway.IntentGuildExpressions

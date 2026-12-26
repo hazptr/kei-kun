@@ -233,10 +233,12 @@ The count alone bounds nothing: a typical message takes about 2 KiB, the largest
 - **Per shard**, so that one busy channel fills only its own.
 - `internal/memsize` estimates an event by walking it. The estimate is at least 0.9 of the heap, so 24 MiB are at most 26.7.
   The size of the JSON says little about the heap, and an estimator written by hand would go wrong when disgo adds a field.
-- **A reserve.** *Content* events (messages created and edited) take at most three quarters of a shard. The rest is for
-  *protected* ones: deletes, members, audit entries, the server. A lost message costs a row in the cache, a lost delete or
+- **A reserve.** *Content* events (messages created and edited, reactions) take at most three quarters of a shard. The rest is
+  for *protected* ones: deletes, members, audit entries, the server. A lost message costs a row in the cache, a lost delete or
   ban its log.
 - A module with small events sets its own bound (`Limits.QueueBytes`): `cmdsync`, `levels` and `shadowlog` take 4 MiB.
+- **Reactions** are small but many: on a server of 50,000, a post people like can bring dozens a second. One takes 1 KiB, and
+  3.5 KiB from a member with 250 roles, whom Discord sends along. A module that listens to them sets a bound of its own.
 
 ### G9b. Bounds on duplicate detection
 
