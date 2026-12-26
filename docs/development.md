@@ -1056,7 +1056,10 @@ production's database has it; migrations name its operator classes schema-qualif
 (`public.gin_trgm_ops`). `TestDatabaseLocale` in `db` fails when the database's `LC_CTYPE` isn't a
 UTF-8 locale ([operations.md](operations.md#postgres-version)).
 
-These helper packages are test-only (depguard rule `test-only`).
+The shared test helpers are packages of their own, which only tests may import (depguard rule `test-only`;
+[architecture.md](architecture.md) lists them). Use them before writing a local one: `goldentest.Check` for a golden file,
+`clocktest.New` for a clock, `logtest.Log` for what is logged, `settingstest.NewLive` for settings that change,
+`i18ntest.Fixed` for the locales, `peopletest.Names` for people's names, `discordtest.RESTError` for an answer of Discord's.
 
 Log posts are queued: a test that checks posts calls `Flush` on its `logpost.Poster` (built without the
 send job) before reading `discordtest.Rest`. Posts flushed together are coalesced as in production.
