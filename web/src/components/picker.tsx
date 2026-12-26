@@ -110,7 +110,13 @@ export interface PickerKind {
   readonly noteOf?: (id: string) => string | undefined;
   readonly addLabel: string;
   readonly searchLabel: string;
+  /** For values that are text of their own, which the options only suggest: what the search box's text
+   * adds; undefined for what can't be added. */
+  readonly typed?: (text: string) => PickerOption | undefined;
 }
+
+/** Whether a value's name waits for the list. */
+const unnamed = (kind: PickerKind) => kind.status === "pending" && kind.typed === undefined;
 
 interface PickerBase extends PickerKind {
   /** The focusable control's ID: the trigger (single) or the add button (list). */
@@ -139,7 +145,7 @@ interface ListProps extends PickerBase {
 
 /** A value's name, or "Loading" with a spinner while the list that names it loads. */
 function ValueName({ kind, id }: { readonly kind: PickerKind; readonly id: string }) {
-  if (kind.status === "pending") {
+  if (unnamed(kind)) {
     return (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
         <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
@@ -249,14 +255,14 @@ export function ListPicker(p: ListProps) {
       className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input p-1.5 dark:bg-input/30"
     >
       {p.value.map((id) => {
-        const name = p.status === "pending" ? id : p.nameOf(id);
+        const name = unnamed(p) ? id : p.nameOf(id);
         const note = p.noteOf?.(id);
         return (
           <span
             key={id}
             className="inline-flex items-center gap-1.5 rounded-md bg-secondary py-0.5 pr-0.5 pl-2 font-medium text-xs"
           >
-            {p.status !== "pending" && p.markerOf(id)}
+            {!unnamed(p) && p.markerOf(id)}
             <ValueName kind={p} id={id} />
             <Note text={note} />
             <Button
@@ -324,7 +330,8 @@ interface OptionListProps extends PickerKind {
 
 /**
  * The popover's search box, a combobox over a listbox of options: Arrow keys, Home and End move
- * the active option, Enter picks it (toggles it in a list), typing filters by name or category.
+ * the active option, Enter picks it (toggles it in a list), typing filters by name or category. What
+ * the text itself adds (PickerKind.typed) comes last.
  */
 function OptionList(p: OptionListProps) {
   const { listboxId, multiple, selected, onPick } = p;
@@ -336,11 +343,23 @@ function OptionList(p: OptionListProps) {
     ),
   );
   const base = useId();
-  const shown = filterGroups(p.groups, query);
+  const text = query.trim();
+  const typed = text === "" ? undefined : p.typed?.(text);
+  const shown = [
+    ...filterGroups(p.groups, query),
+    ...(typed === undefined ? [] : [{ id: "typed", options: [typed] }]),
+  ];
   const flat = shown.flatMap((g) => g.options);
   const current = Math.min(active, flat.length - 1);
   const optionId = (i: number) => `${base}-o${i}`;
 
+  const pick = (o: PickerOption) => {
+    onPick(o.id);
+    if (o === typed) {
+      setQuery("");
+      setActive(0);
+    }
+  };
   const move = (i: number) => {
     setActive(i);
     document.getElementById(optionId(i))?.scrollIntoView?.({ block: "nearest" });
@@ -363,7 +382,7 @@ function OptionList(p: OptionListProps) {
       Enter: () => {
         const o = flat[current];
         if (o !== undefined) {
-          onPick(o.id);
+          pick(o);
         }
       },
     };
@@ -405,7 +424,7 @@ function OptionList(p: OptionListProps) {
       {p.status === "error" && (
         <p className="px-2 py-1 text-destructive text-sm">{t("settings.pickerFailed")}</p>
       )}
-      {p.status === "success" && flat.length === 0 && (
+      {p.status === "success" && flat.length === 0 && (p.typed === undefined || text !== "") && (
         <p className="px-2 py-1 text-muted-foreground text-sm">{t("settings.noMatches")}</p>
       )}
       <div
@@ -446,7 +465,7 @@ function OptionList(p: OptionListProps) {
                     tabIndex={-1}
                     data-active={i === current || undefined}
                     onMouseMove={() => setActive(i)}
-                    onClick={() => onPick(o.id)}
+                    onClick={() => pick(o)}
                     className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 text-sm data-active:bg-muted aria-selected:font-medium"
                   >
                     {multiple === true && (
