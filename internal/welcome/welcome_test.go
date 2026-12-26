@@ -458,7 +458,7 @@ func TestHealth(t *testing.T) {
 	e.tags.change(tagtext.StateLoading)
 	add("tags loading", e)
 	e = newEnv(t, false)
-	e.rest.Fail(discordtest.MethodCreateMessage, refusal())
+	e.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess))
 	e.join(member(newcomer, "Ann"))
 	e.work()
 	add("refused", e)
@@ -482,11 +482,6 @@ func TestFailedPost(t *testing.T) {
 	}
 }
 
-// refusal is Discord's answer to a post the bot may not make.
-func refusal() error {
-	return &rest.Error{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: rest.JSONErrorCodeMissingAccess}
-}
-
 // TestRefusedClears: Last post refused stays until a welcome is posted; a failed post isn't one.
 func TestRefusedClears(t *testing.T) {
 	t.Parallel()
@@ -496,7 +491,7 @@ func TestRefusedClears(t *testing.T) {
 		err  error
 		want string
 	}{
-		{refusal(), refused},
+		{discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), refused},
 		{errors.New("connection reset"), refused},
 		{nil, ""},
 		{errors.New("connection reset"), ""},

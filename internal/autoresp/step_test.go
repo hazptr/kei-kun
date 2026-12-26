@@ -23,14 +23,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
-func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
-	return &rest.Error{
-		Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code, Errors: []byte(errs),
-	}
-}
-
-func forbidden() *rest.Error {
-	return restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, "")
+func forbidden() error {
+	return discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction)
 }
 
 // trigger is the ID of the messages step posts.
@@ -375,7 +369,7 @@ func TestStepDelete(t *testing.T) {
 	}
 	// The response fails: the message stays.
 	var failed atomic.Bool
-	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody, "{}"),
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.FormError("{}"),
 		func(discordtest.Call) bool { return !failed.Swap(true) })
 	e.wantStep(core.Claim, chanA, "bad")
 	if got := e.rest.Methods()[2:]; !slices.Equal(got, []string{discordtest.MethodCreateMessage}) {
@@ -426,8 +420,7 @@ func TestStepReferenceGone(t *testing.T) {
 	in.Reply = true
 	id := e.add(in)
 	e.start()
-	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`),
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference,
 		func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
 	e.wantStep(core.Claim, chanA, "help")
 	created := e.rest.Created()
@@ -472,7 +465,7 @@ func TestStepGivesCooldownBack(t *testing.T) {
 		id := e.add(in)
 		e.start()
 		var failed atomic.Bool
-		e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody, "{}"),
+		e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.FormError("{}"),
 			func(discordtest.Call) bool { return !failed.Swap(true) })
 		e.wantStep(core.Claim, chanA, "help")
 		e.wantStep(core.Claim, chanA, "help")

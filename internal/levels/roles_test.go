@@ -37,10 +37,6 @@ const (
 	owner    = snowflake.ID(1215000000000000400)
 )
 
-func discordErr(status int, code rest.JSONErrorCode) *rest.Error {
-	return &rest.Error{Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code}
-}
-
 // TestPlan: what a sync changes, in both modes: a level-up from each level, two roles on one
 // level, a role removed by hand not re-added by a level-up and re-added by a full sync, a level
 // gone down; a reward the bot can't give neither added, removed nor counted, so replace keeps the
@@ -459,16 +455,16 @@ func TestSyncBacksOff(t *testing.T) {
 		h.db.setXP(member1, Cum(5))
 		h.cacheMember(member1)
 		h.db.merge(member1, true, 0)
-		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordErr(http.StatusBadGateway, 0),
+		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordtest.RESTError(http.StatusBadGateway, 0),
 			func(c discordtest.Call) bool { return c.UserID == member1 })
 		h.db.setXP(member2, Cum(5))
 		h.cacheMember(member2)
 		h.db.merge(member2, true, 0)
-		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
+		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
 			func(c discordtest.Call) bool { return c.UserID == member2 })
 		h.db.setXP(member3, Cum(5))
 		h.db.merge(member3, true, 0)
-		h.rest.Fail(discordtest.MethodGetMember, discordErr(http.StatusInternalServerError, 0))
+		h.rest.Fail(discordtest.MethodGetMember, discordtest.RESTError(http.StatusInternalServerError, 0))
 		h.syncNow(t)
 		calls := roleCalls(h.rest)
 		if len(calls[member1]) != 1 || len(calls[member2]) != 2 {
@@ -507,7 +503,7 @@ func TestSyncMergeWhileRunning(t *testing.T) {
 			t.Fatalf("after a merge mid-run: %+v, %v; want the merged row (gen 1, from 3)", s, ok)
 		}
 		// The back-off too: the next run fails transiently, merged again meanwhile.
-		h.rest.Fail(discordtest.MethodAddMemberRole, discordErr(http.StatusBadGateway, 0))
+		h.rest.Fail(discordtest.MethodAddMemberRole, discordtest.RESTError(http.StatusBadGateway, 0))
 		h.syncNow(t)
 		if s, ok := h.db.sync(member1); !ok || s.gen != 2 || s.attempts != 0 || s.due.After(time.Now()) {
 			t.Errorf("after a merge during a failed run: %+v, %v; want gen 2, no attempt, due", s, ok)
@@ -565,7 +561,7 @@ func TestSyncOff(t *testing.T) {
 		}
 		h.db.merge(member2, true, 0)
 		down := true
-		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordErr(http.StatusBadGateway, 0), func(discordtest.Call) bool { return down })
+		h.rest.FailWhere(discordtest.MethodAddMemberRole, discordtest.RESTError(http.StatusBadGateway, 0), func(discordtest.Call) bool { return down })
 		h.syncNow(t)
 		if s, ok := h.db.sync(member2); !ok || s.attempts != 1 {
 			t.Fatalf("member 2: %+v, %v; want backed off", s, ok)
@@ -700,7 +696,7 @@ func TestSyncPausedRoute(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newRoleHarness(t, roleSettings())
-		h.rest.Fail(discordtest.MethodAddMemberRole, discordErr(http.StatusBadGateway, 0))
+		h.rest.Fail(discordtest.MethodAddMemberRole, discordtest.RESTError(http.StatusBadGateway, 0))
 		all := make([]snowflake.ID, 0, 10)
 		for i := range 10 {
 			u := member1 + snowflake.ID(1000+i)

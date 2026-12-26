@@ -470,8 +470,8 @@ func TestLockNoAnswer(t *testing.T) {
 		}{
 			{"no answer", errors.New("connection reset"), false},
 			{"no answer, made", errors.New("connection reset"), true},
-			{"rate limited", discordError(http.StatusTooManyRequests, 0), false},
-			{"server error", discordError(http.StatusBadGateway, 0), false},
+			{"rate limited", discordtest.RESTError(http.StatusTooManyRequests, 0), false},
+			{"server error", discordtest.RESTError(http.StatusBadGateway, 0), false},
 		} {
 			t.Run(o.name+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -660,7 +660,7 @@ func TestLockGone(t *testing.T) {
 			o.forEachCall(t, func(m string) bool { return m == discordtest.MethodGetChannel }, "role", func(_ *testing.T, e lockEnv, do func() error) error {
 				err := do() // the bot reads it once more
 				e.rest.DropOverwrite(general, midRole)
-				e.rest.FailWhere(discordtest.MethodUpdatePermissionOverwrite, discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownRole),
+				e.rest.FailWhere(discordtest.MethodUpdatePermissionOverwrite, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownRole),
 					func(c discordtest.Call) bool { return c.UserID == midRole })
 				return err
 			}, func(t *testing.T, e lockEnv) {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -52,7 +53,7 @@ func (f fakeUsers) GetUser(id snowflake.ID, _ ...rest.RequestOpt) (*discord.User
 	if u, ok := f[id]; ok {
 		return &u, nil
 	}
-	return nil, &rest.Error{Response: &http.Response{StatusCode: http.StatusNotFound}, Code: rest.JSONErrorCodeUnknownUser}
+	return nil, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser)
 }
 
 // newPeople is a resolver over c and us; it can't fail with every dependency given.

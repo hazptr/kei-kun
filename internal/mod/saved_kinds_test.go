@@ -328,8 +328,8 @@ func TestSavedKickedTwice(t *testing.T) {
 // can't be opened sends no DM; cases that can't be read mean nothing is done.
 func TestSavedKindFailures(t *testing.T) {
 	t.Parallel()
-	down := &rest.Error{Response: &http.Response{StatusCode: http.StatusBadGateway}}
-	refused := &rest.Error{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: rest.JSONErrorCodeLackPermissionsToPerformAction}
+	down := discordtest.RESTError(http.StatusBadGateway, 0)
+	refused := discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction)
 	const unreadable, unwritable = `ALTER TABLE cases RENAME COLUMN created_at TO gone`, `ALTER TABLE cases ADD CHECK (moderator_id = 0) NOT VALID`
 	for _, tt := range []struct {
 		name, call  string
@@ -384,7 +384,7 @@ func TestSavedKickPaused(t *testing.T) {
 	defer stop()
 	stopped := make(chan error, 1)
 	go func() { stopped <- e.mod.savedQueue.Job().Run(running) }()
-	e.rest.Fail(discordtest.MethodRemoveMember, &rest.Error{Response: &http.Response{StatusCode: http.StatusBadGateway}})
+	e.rest.Fail(discordtest.MethodRemoveMember, discordtest.RESTError(http.StatusBadGateway, 0))
 	helper := memberOf(helperID, helperRole)
 	const pauses = 5
 	for i := range pauses + 1 {

@@ -14,10 +14,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/logtest"
 )
@@ -36,9 +36,9 @@ var (
 	onB  = []Route{routeB}
 	onAB = []Route{routeA, routeB}
 
-	errServer      = &rest.Error{Response: &http.Response{StatusCode: http.StatusServiceUnavailable}}
-	errRefused     = &rest.Error{Response: &http.Response{StatusCode: http.StatusForbidden}}
-	errRateLimited = &rest.Error{Response: &http.Response{StatusCode: http.StatusTooManyRequests}}
+	errServer      = discordtest.RESTError(http.StatusServiceUnavailable, 0)
+	errRefused     = discordtest.RESTError(http.StatusForbidden, 0)
+	errRateLimited = discordtest.RESTError(http.StatusTooManyRequests, 0)
 	errNetwork     = &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	errTimeout     = context.DeadlineExceeded
 	errOther       = errors.New("unreadable body")

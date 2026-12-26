@@ -89,11 +89,6 @@ func (q *queued) run(tb testing.TB) {
 	q.posts.Flush(ctx)
 }
 
-// notFoundErr is the 404 disgo returns with Discord's JSON code.
-func notFoundErr(code rest.JSONErrorCode) error {
-	return &rest.Error{Response: &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found"}, Code: code}
-}
-
 // unknownSender is the warning of an action whose app owner couldn't be resolved.
 const unknownSender = "app message sender unknown, not checked"
 
@@ -148,7 +143,7 @@ func TestUserInstalledApps(t *testing.T) {
 		{name: "uncached staff", by: userID, owners: userInstalled(), fetched: member(adminRole), wantCalls: []string{"GetMember"}},
 		{name: "uncached exempt", by: clicker, owners: userInstalled(), fetched: member(exemptRole), wantCalls: []string{"GetMember"}},
 		{
-			name: "uncached, fetch fails", by: userID, owners: userInstalled(), fetchErr: restErr(http.StatusServiceUnavailable),
+			name: "uncached, fetch fails", by: userID, owners: userInstalled(), fetchErr: discordtest.RESTError(http.StatusServiceUnavailable, 0),
 			wantCalls: []string{"GetMember"}, wantWarns: 1,
 		},
 		{
@@ -157,7 +152,7 @@ func TestUserInstalledApps(t *testing.T) {
 			wantDesc:  fmt.Sprintf("<@%d> (`%d`) in <#%d>", userID, userID, honeypotCh),
 		},
 		{
-			name: "uncached, unknown user", by: userID, owners: userInstalled(), fetchErr: notFoundErr(rest.JSONErrorCodeUnknownUser),
+			name: "uncached, unknown user", by: userID, owners: userInstalled(), fetchErr: discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser),
 			wantCalls: []string{"GetMember"}, wantWarns: 1,
 		},
 		{
@@ -346,7 +341,7 @@ func TestUserInstalledAppDuplicates(t *testing.T) {
 			wantTitle: "Duplicate spam: copies deleted (not in the server)", wantHeld: true,
 		},
 		{
-			name: "fetch fails", fetchErr: restErr(http.StatusBadGateway), wantCalls: []string{"GetMember"}, wantWarns: 1,
+			name: "fetch fails", fetchErr: discordtest.RESTError(http.StatusBadGateway, 0), wantCalls: []string{"GetMember"}, wantWarns: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -490,7 +485,7 @@ func TestUnresolvedDeleteBatch(t *testing.T) {
 			cfg.Shadow = tt.shadow
 			q := newQueued(t, cfg)
 			if tt.fail {
-				q.rest.Fail(discordtest.MethodGetMember, restErr(http.StatusInternalServerError))
+				q.rest.Fail(discordtest.MethodGetMember, discordtest.RESTError(http.StatusInternalServerError, 0))
 			}
 			for _, msg := range tt.msgs {
 				q.step(t, msg)

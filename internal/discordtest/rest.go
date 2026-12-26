@@ -459,6 +459,29 @@ func (r *Rest) Updated() []MessageEdit {
 	return append([]MessageEdit(nil), r.updates...)
 }
 
+// RESTError is Discord's answer with an HTTP status and a JSON code (0: none), as disgo returns it.
+func RESTError(status int, code rest.JSONErrorCode) error { return restError(status, code) }
+
+func restError(status int, code rest.JSONErrorCode) *rest.Error {
+	return &rest.Error{
+		Response: &http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status))},
+		Code:     code,
+	}
+}
+
+// FormError is the 400 Discord answers for a body it refuses, naming the refused fields as in its
+// JSON's errors.
+func FormError(errs string) error {
+	e := restError(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody)
+	e.Errors = []byte(errs)
+	return e
+}
+
+// ErrUnknownReference is the 400 Discord answers for a reply whose message is gone, as captured on
+// a test server on 2026-12-13.
+var ErrUnknownReference = FormError(
+	`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`)
+
 // ErrInvalidForm is the 400 Discord answers for a body it refuses, as disgo returns it.
 var ErrInvalidForm = &rest.Error{
 	Response: &http.Response{StatusCode: http.StatusBadRequest, Status: "400 Bad Request"},

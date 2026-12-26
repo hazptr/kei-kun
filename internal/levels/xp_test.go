@@ -114,7 +114,7 @@ func sectionOn(t *testing.T, pool *pgxpool.Pool) *harness {
 	h.rest.SetMember(discord.Member{User: discord.User{ID: member2}})
 	h.rest.SetMember(discord.Member{User: discord.User{ID: botUser, Bot: true}})
 	h.rest.SetUser(discord.User{ID: member3})
-	h.rest.FailWhere(discordtest.MethodGetUser, discordErr(http.StatusNotFound, rest.JSONErrorCodeUnknownUser),
+	h.rest.FailWhere(discordtest.MethodGetUser, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser),
 		func(c discordtest.Call) bool { return c.UserID == stranger })
 	return h
 }
@@ -213,7 +213,7 @@ func TestAdjustXPUnavailable(t *testing.T) {
 		}
 	}
 	down := true
-	h.rest.FailWhere(discordtest.MethodGetMember, discordErr(http.StatusInternalServerError, 0), func(discordtest.Call) bool { return down })
+	h.rest.FailWhere(discordtest.MethodGetMember, discordtest.RESTError(http.StatusInternalServerError, 0), func(discordtest.Call) bool { return down })
 	code(webapi.CodeDiscordUnavailable)
 	down = false
 	h.say(t, member2, chanA)

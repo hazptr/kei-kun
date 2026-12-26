@@ -141,14 +141,11 @@ func TestStaffMember(t *testing.T) {
 // isn't in the guild.
 func TestNewAccessDiscordFailing(t *testing.T) {
 	t.Parallel()
-	status := func(code int, json rest.JSONErrorCode) error {
-		return &rest.Error{Response: &http.Response{StatusCode: code, Status: http.StatusText(code)}, Code: json, Message: "x"}
-	}
 	for _, down := range []error{
 		errors.New("dial tcp: connection refused"),
-		status(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
-		status(http.StatusInternalServerError, 0),
-		status(http.StatusBadGateway, 0),
+		discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
+		discordtest.RESTError(http.StatusInternalServerError, 0),
+		discordtest.RESTError(http.StatusBadGateway, 0),
 	} {
 		for _, method := range []string{discordtest.MethodGetMember, discordtest.MethodGetGuild} {
 			r := accessGuild()
@@ -168,7 +165,7 @@ func TestNewAccessDiscordFailing(t *testing.T) {
 	}
 	// Unknown User (10013) is a refusal like Unknown Member.
 	r = accessGuild()
-	r.Fail(discordtest.MethodGetMember, status(http.StatusNotFound, rest.JSONErrorCodeUnknownUser))
+	r.Fail(discordtest.MethodGetMember, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser))
 	if _, err := dashboard.NewAccess(r, testGuild).Check(t.Context(), staffID); !errors.Is(err, dashboard.ErrRefused) {
 		t.Errorf("unknown user: err = %v, want ErrRefused", err)
 	}

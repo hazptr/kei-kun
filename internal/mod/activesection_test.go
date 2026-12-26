@@ -207,8 +207,8 @@ func TestActiveBanCause(t *testing.T) {
 		want string
 	}{
 		{"refused", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), "permissions"},
-		{"rate limited", discordError(http.StatusTooManyRequests, 0), "rate_limited"},
-		{"server error", discordError(http.StatusBadGateway, 0), "no_answer"},
+		{"rate limited", discordtest.RESTError(http.StatusTooManyRequests, 0), "rate_limited"},
+		{"server error", discordtest.RESTError(http.StatusBadGateway, 0), "no_answer"},
 		{"other", errors.New("password=hunter2"), "other"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

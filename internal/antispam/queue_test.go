@@ -62,11 +62,6 @@ func waitFor(tb testing.TB, ch <-chan struct{}, what string) {
 	}
 }
 
-// restErr is the error disgo returns for an HTTP status.
-func restErr(code int) error {
-	return &rest.Error{Response: &http.Response{StatusCode: code, Status: http.StatusText(code)}}
-}
-
 // typedNilErr is a nil *rest.Error as an error: the programmer error ADR 0014's G15 covers, bare as
 // a wrapper of ours returning one would.
 func typedNilErr() error {
@@ -94,10 +89,10 @@ func TestRefused(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{"403", fmt.Errorf("ban: %w", restErr(http.StatusForbidden)), true},
+		{"403", fmt.Errorf("ban: %w", discordtest.RESTError(http.StatusForbidden, 0)), true},
 		{"404", discordtest.ErrUnknownMember, true},
-		{"429", restErr(http.StatusTooManyRequests), false},
-		{"503", restErr(http.StatusServiceUnavailable), false},
+		{"429", discordtest.RESTError(http.StatusTooManyRequests, 0), false},
+		{"503", discordtest.RESTError(http.StatusServiceUnavailable, 0), false},
 		{"deadline", fmt.Errorf("error locking bucket in rest client: %w", context.DeadlineExceeded), false},
 		{"cancelled", context.Canceled, false},
 		{"eof", fmt.Errorf("error doing request in rest client: %w", io.ErrUnexpectedEOF), false},
@@ -236,15 +231,15 @@ func TestClaimRelease(t *testing.T) {
 		err      error // nil: the call is held until the action's timeout
 		wantRuns int   // bans or timeouts tried for two bursts, one alert each
 	}{
-		{"ban rate limited", discordtest.MethodAddBan, restErr(http.StatusTooManyRequests), 2},
+		{"ban rate limited", discordtest.MethodAddBan, discordtest.RESTError(http.StatusTooManyRequests, 0), 2},
 		{"ban timed out", discordtest.MethodAddBan, nil, 2},
-		{"ban server error", discordtest.MethodAddBan, restErr(http.StatusBadGateway), 2},
+		{"ban server error", discordtest.MethodAddBan, discordtest.RESTError(http.StatusBadGateway, 0), 2},
 		{"ban connection reset", discordtest.MethodAddBan, errors.New("read: connection reset by peer"), 2},
-		{"ban refused", discordtest.MethodAddBan, restErr(http.StatusForbidden), 1},
-		{"timeout rate limited", discordtest.MethodUpdateMember, restErr(http.StatusTooManyRequests), 2},
+		{"ban refused", discordtest.MethodAddBan, discordtest.RESTError(http.StatusForbidden, 0), 1},
+		{"timeout rate limited", discordtest.MethodUpdateMember, discordtest.RESTError(http.StatusTooManyRequests, 0), 2},
 		{"timeout timed out", discordtest.MethodUpdateMember, nil, 2},
-		{"timeout server error", discordtest.MethodUpdateMember, restErr(http.StatusInternalServerError), 2},
-		{"timeout refused", discordtest.MethodUpdateMember, restErr(http.StatusForbidden), 1},
+		{"timeout server error", discordtest.MethodUpdateMember, discordtest.RESTError(http.StatusInternalServerError, 0), 2},
+		{"timeout refused", discordtest.MethodUpdateMember, discordtest.RESTError(http.StatusForbidden, 0), 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -517,11 +512,11 @@ func TestBulkDeleteFails(t *testing.T) {
 		wantErr bool
 		want    []string
 	}{
-		{"refused", restErr(http.StatusBadRequest), false, []string{
+		{"refused", discordtest.RESTError(http.StatusBadRequest, 0), false, []string{
 			bulk, fmt.Sprintf("delete %d/%d", chanA, messageID(1)), fmt.Sprintf("delete %d/%d", chanA, messageID(2)),
 		}},
-		{"rate limited", restErr(http.StatusTooManyRequests), true, []string{bulk}},
-		{"server error", restErr(http.StatusServiceUnavailable), true, []string{bulk}},
+		{"rate limited", discordtest.RESTError(http.StatusTooManyRequests, 0), true, []string{bulk}},
+		{"server error", discordtest.RESTError(http.StatusServiceUnavailable, 0), true, []string{bulk}},
 		{"timed out", context.DeadlineExceeded, true, []string{bulk}},
 	}
 	for _, tt := range tests {

@@ -252,7 +252,7 @@ func TestCheckNewest(t *testing.T) {
 	for id := snowflake.ID(1000); id < 1100; id++ {
 		e.rest.SetMessage(discord.Message{ID: id, ChannelID: general})
 	}
-	refused := &rest.Error{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: rest.JSONErrorCodeMissingAccess}
+	refused := discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
 	e.rest.FailWhere(discordtest.MethodGetMessage, refused, func(c discordtest.Call) bool { return c.MessageID == 1099 })
 	slow := once()
 	e.rest.FailWhere(discordtest.MethodGetMessage, errTest, func(c discordtest.Call) bool { return c.MessageID == 1098 && slow(c) })

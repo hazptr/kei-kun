@@ -263,8 +263,8 @@ func TestStepDeleteCallSkipped(t *testing.T) {
 		}
 	})
 	for name, err := range map[string]error{
-		"missing permissions": restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""),
-		"refused":             restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody, `{}`),
+		"missing permissions": discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
+		"refused":             discordtest.FormError(`{}`),
 	} {
 		t.Run("send "+name, func(t *testing.T) {
 			t.Parallel()
@@ -290,9 +290,9 @@ func TestStepDeleteCallFails(t *testing.T) {
 	fail := func(id snowflake.ID, err error) {
 		e.rest.FailWhere(discordtest.MethodDeleteMessage, err, func(c discordtest.Call) bool { return c.MessageID == id })
 	}
-	fail(11, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
-	fail(12, restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMessage, ""))
-	fail(13, restErr(http.StatusInternalServerError, 0, ""))
+	fail(11, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
+	fail(12, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownMessage))
+	fail(13, discordtest.RESTError(http.StatusInternalServerError, 0))
 	e.step(chanA, "!cf", msgOpts{id: 11})
 	e.settle()
 	if got := methods(e); len(got) != 2 || !strings.HasPrefix(got[1], discordtest.MethodDeleteMessage) {
@@ -333,7 +333,7 @@ func TestStepDeleteCallPaused(t *testing.T) {
 	t.Parallel()
 	e := deleteEnv(t)
 	e.start()
-	e.rest.FailWhere(discordtest.MethodDeleteMessage, restErr(http.StatusInternalServerError, 0, ""),
+	e.rest.FailWhere(discordtest.MethodDeleteMessage, discordtest.RESTError(http.StatusInternalServerError, 0),
 		func(c discordtest.Call) bool { return c.MessageID < 100 })
 	deletes := func() int {
 		n := 0

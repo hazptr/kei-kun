@@ -366,7 +366,7 @@ func TestBanCommands(t *testing.T) {
 		{"unreadable", func(t *testing.T, e banEnv) {
 			t.Helper()
 			e.tempban(t, time.Hour)
-			e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
+			e.rest.Fail(discordtest.MethodGetBan, discordtest.RESTError(http.StatusBadGateway, 0))
 		}},
 	}
 	type cell struct{ answer, state string }
@@ -526,7 +526,7 @@ func TestTempbanUnanswered(t *testing.T) {
 		{"ban didn't", before + "AddBan", lost, "free cancelled"},
 		{"read back lost", after + "GetBan", lost, "banned pending tempban:open"},
 		// Refused or not, a read tells nothing about the ban.
-		{"read back refused", after + "GetBan", discordError(http.StatusForbidden, 0), "banned pending tempban:open"},
+		{"read back refused", after + "GetBan", discordtest.RESTError(http.StatusForbidden, 0), "banned pending tempban:open"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

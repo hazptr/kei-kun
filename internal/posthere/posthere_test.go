@@ -510,11 +510,6 @@ func TestPressTwiceAtOnce(t *testing.T) {
 	}
 }
 
-// forbidden is Discord's refusal for missing permissions.
-func forbidden() error {
-	return &rest.Error{Code: rest.JSONErrorCodeLackPermissionsToPerformAction, Response: &http.Response{StatusCode: http.StatusForbidden}}
-}
-
 // TestPressFails: a post that fails brings the button back. One that certainly didn't happen gives
 // the cooldown back; one that may have happened keeps it.
 func TestPressFails(t *testing.T) {
@@ -525,7 +520,9 @@ func TestPressFails(t *testing.T) {
 		want string // the follow-up
 		free bool
 	}{
-		{"refused", func(e *env) { e.rest.Fail(discordtest.MethodCreateMessage, forbidden()) }, "Can't post here.", true},
+		{"refused", func(e *env) {
+			e.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
+		}, "Can't post here.", true},
 		{"download failed", func(e *env) { e.files.Fail(errors.New("cut")) }, "Error. Logged.", true},
 		{"unknown outcome", func(e *env) { e.rest.Fail(discordtest.MethodCreateMessage, errors.New("cut")) }, "Error. Logged.", false},
 	} {
@@ -692,7 +689,7 @@ func TestOwnCooldown(t *testing.T) {
 	ok := postheretest.Click{}
 	e.refused(e.press(m, ok), fmt.Sprintf("Too soon. Try again <t:%d:R>.", own.until.Unix()), 0)
 	e.clk.Advance(5 * time.Second)
-	e.rest.FailWhere(discordtest.MethodCreateMessage, forbidden(), func(discordtest.Call) bool { return own.released == 0 })
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), func(discordtest.Call) bool { return own.released == 0 })
 	e.press(m, ok)
 	if own.taken != 1 || own.released != 1 {
 		t.Errorf("taken %d, released %d, want 1 and 1 after a refused post", own.taken, own.released)

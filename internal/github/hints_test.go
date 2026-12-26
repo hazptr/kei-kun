@@ -1096,8 +1096,7 @@ func TestHintsTrial(t *testing.T) {
 func TestHintsUnknownReferencedMessage(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	gone := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`)
+	gone := discordtest.ErrUnknownReference
 	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool {
 		return c.ChannelID == hintThread && c.Message.MessageReference != nil
 	})
@@ -1116,7 +1115,7 @@ func TestHintsUnknownReferencedMessage(t *testing.T) {
 		t.Errorf("Hints sent = %q", got)
 	}
 
-	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
+	h.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusInternalServerError, 0),
 		func(c discordtest.Call) bool { return c.ChannelID == hintChan })
 	before := len(h.rest.Calls())
 	h.post(hintMsg(2, hintChan, otherMember, "Example Scans is broken"))
@@ -1137,7 +1136,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	h.rest.FailWhere(discordtest.MethodCreateMessage,
-		restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""), func(discordtest.Call) bool { return true })
+		discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), func(discordtest.Call) bool { return true })
 	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&got), "channel 9001: Missing permissions") {
 		t.Errorf("health = %+v", got)
@@ -1282,7 +1281,7 @@ func TestHintsFailedSendInThread(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	var failed atomic.Bool
-	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
+	h.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusInternalServerError, 0),
 		func(discordtest.Call) bool { return failed.CompareAndSwap(false, true) })
 	h.post(hintMsg(500, hintThread, member, "Example Scans is broken"))
 	if rows := h.threadRows(hintThread); len(rows) != 0 {
@@ -1326,7 +1325,7 @@ func TestHintsWorkerPaused(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
 	h.rest.FailWhere(discordtest.MethodCreateMessage,
-		restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""), func(discordtest.Call) bool { return true })
+		discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), func(discordtest.Call) bool { return true })
 	h.step(hintMsg(501, hintThread, 1215000000000000911, "Example Scans is broken"))
 	h.step(hintMsg(502, hintThread, 1215000000000000912, "Other Reader is broken"))
 	h.flush()

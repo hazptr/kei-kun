@@ -12,16 +12,14 @@ import (
 	"testing"
 
 	"github.com/disgoorg/disgo/rest"
+
+	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
 // typedNil is a nil *rest.Error as an error: the programmer error ADR 0014's G15 reads as Other.
 func typedNil() error {
 	var re *rest.Error
 	return re
-}
-
-func restErr(status int, code rest.JSONErrorCode) *rest.Error {
-	return &rest.Error{Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code}
 }
 
 // TestClassify covers every row of anti-spam's TestRefused and every classifySend case in
@@ -37,10 +35,10 @@ func TestClassify(t *testing.T) {
 		{"nil", nil, Failure{}},
 
 		// anti-spam's TestRefused
-		{"403", fmt.Errorf("ban: %w", restErr(http.StatusForbidden, 0)), Failure{Kind: Refused, Status: 403}},
-		{"404 unknown member", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMember), Failure{Kind: Refused, Status: 404, Code: rest.JSONErrorCodeUnknownMember}},
-		{"429", restErr(http.StatusTooManyRequests, 0), Failure{Kind: RateLimited, Status: 429}},
-		{"503", restErr(http.StatusServiceUnavailable, 0), Failure{Kind: ServerError, Status: 503}},
+		{"403", fmt.Errorf("ban: %w", discordtest.RESTError(http.StatusForbidden, 0)), Failure{Kind: Refused, Status: 403}},
+		{"404 unknown member", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownMember), Failure{Kind: Refused, Status: 404, Code: rest.JSONErrorCodeUnknownMember}},
+		{"429", discordtest.RESTError(http.StatusTooManyRequests, 0), Failure{Kind: RateLimited, Status: 429}},
+		{"503", discordtest.RESTError(http.StatusServiceUnavailable, 0), Failure{Kind: ServerError, Status: 503}},
 		{"deadline", fmt.Errorf("error locking bucket in rest client: %w", context.DeadlineExceeded), Failure{Kind: Timeout}},
 		{"cancelled", context.Canceled, Failure{Kind: Cancelled}},
 		{"client closed", fmt.Errorf("error locking bucket in rest client: %w", rest.ErrRateLimiterClosed), Failure{Kind: Cancelled}},
@@ -50,25 +48,25 @@ func TestClassify(t *testing.T) {
 		// extannounce's classifySend cases
 		{"send timeout", fmt.Errorf("send: %w", context.DeadlineExceeded), Failure{Kind: Timeout}},
 		{"connection text", errors.New("connection reset"), Failure{Kind: Other}},
-		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), Failure{Kind: Refused, Status: 404, Code: rest.JSONErrorCodeUnknownChannel}},
-		{"missing access", restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), Failure{Kind: Refused, Status: 403, Code: rest.JSONErrorCodeMissingAccess}},
-		{"invalid form", restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody), Failure{Kind: Refused, Status: 400, Code: rest.JSONErrorCodeInvalidFormBody}},
-		{"other 400", restErr(http.StatusBadRequest, 50006), Failure{Kind: Refused, Status: 400, Code: 50006}},
-		{"400", restErr(http.StatusBadRequest, 0), Failure{Kind: Refused, Status: 400}},
-		{"other code", restErr(http.StatusForbidden, 20001), Failure{Kind: Refused, Status: 403, Code: 20001}},
-		{"5xx with a code", restErr(http.StatusInternalServerError, rest.JSONErrorCodeInvalidFormBody), Failure{Kind: ServerError, Status: 500, Code: rest.JSONErrorCodeInvalidFormBody}},
+		{"unknown channel", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), Failure{Kind: Refused, Status: 404, Code: rest.JSONErrorCodeUnknownChannel}},
+		{"missing access", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), Failure{Kind: Refused, Status: 403, Code: rest.JSONErrorCodeMissingAccess}},
+		{"invalid form", discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody), Failure{Kind: Refused, Status: 400, Code: rest.JSONErrorCodeInvalidFormBody}},
+		{"other 400", discordtest.RESTError(http.StatusBadRequest, 50006), Failure{Kind: Refused, Status: 400, Code: 50006}},
+		{"400", discordtest.RESTError(http.StatusBadRequest, 0), Failure{Kind: Refused, Status: 400}},
+		{"other code", discordtest.RESTError(http.StatusForbidden, 20001), Failure{Kind: Refused, Status: 403, Code: 20001}},
+		{"5xx with a code", discordtest.RESTError(http.StatusInternalServerError, rest.JSONErrorCodeInvalidFormBody), Failure{Kind: ServerError, Status: 500, Code: rest.JSONErrorCodeInvalidFormBody}},
 
 		// statuses outside 4xx and 5xx
-		{"3xx", restErr(http.StatusNotModified, 0), Failure{Kind: Other, Status: 304}},
-		{"above 599", restErr(600, 0), Failure{Kind: ServerError, Status: 600}},
+		{"3xx", discordtest.RESTError(http.StatusNotModified, 0), Failure{Kind: Other, Status: 304}},
+		{"above 599", discordtest.RESTError(600, 0), Failure{Kind: ServerError, Status: 600}},
 
 		// a *rest.Error without a response
 		{"no response", &rest.Error{}, Failure{Kind: Other}},
 		{"no response with a code", &rest.Error{Code: rest.JSONErrorCodeUnknownGuild}, Failure{Kind: Other, Code: rest.JSONErrorCodeUnknownGuild}},
 
 		// wrapped errors, read through errors.As and errors.Is
-		{"rest error wrapped twice", fmt.Errorf("a: %w", fmt.Errorf("b: %w", restErr(http.StatusNotFound, 10003))), Failure{Kind: Refused, Status: 404, Code: 10003}},
-		{"rest error joined with a deadline", errors.Join(context.DeadlineExceeded, restErr(http.StatusForbidden, 0)), Failure{Kind: Refused, Status: 403}},
+		{"rest error wrapped twice", fmt.Errorf("a: %w", fmt.Errorf("b: %w", discordtest.RESTError(http.StatusNotFound, 10003))), Failure{Kind: Refused, Status: 404, Code: 10003}},
+		{"rest error joined with a deadline", errors.Join(context.DeadlineExceeded, discordtest.RESTError(http.StatusForbidden, 0)), Failure{Kind: Refused, Status: 403}},
 		{"cancelled before deadline", errors.Join(context.DeadlineExceeded, context.Canceled), Failure{Kind: Cancelled}},
 		{"url error with a deadline", &url.Error{Op: "Post", URL: "https://discord.com", Err: context.DeadlineExceeded}, Failure{Kind: Timeout}},
 		{"url error cancelled", fmt.Errorf("x: %w", &url.Error{Op: "Post", URL: "https://discord.com", Err: context.Canceled}), Failure{Kind: Cancelled}},
@@ -159,32 +157,23 @@ func TestDefiniteTransient(t *testing.T) {
 	}
 }
 
-func formErr(errs string) *rest.Error {
-	e := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody)
-	e.Errors = []byte(errs)
-	return e
-}
-
 func TestUnknownReference(t *testing.T) {
 	t.Parallel()
-	// unknownRef is Discord's answer to a reply to a deleted message, as captured on a test
-	// server on 2026-12-13: 400, code 50035, errors.message_reference._errors[0].code.
-	const unknownRef = `{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`
 	tests := []struct {
 		name string
 		err  error
 		want bool
 	}{
 		{"nil", nil, false},
-		{"unknown referenced message", fmt.Errorf("send: %w", formErr(unknownRef)), true},
-		{"unknown message", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMessage), true},
-		{"another form error", formErr(`{"embeds":{"0":{"title":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}}}`), false},
-		{"older code", formErr(`{"message_reference":{"_errors":[{"code":"REPLIES_UNKNOWN_MESSAGE"}]}}`), true},
-		{"another reference error", formErr(`{"message_reference":{"_errors":[{"code":"REPLIES_CANNOT_REFERENCE_SYSTEM_MESSAGE"}]}}`), false},
-		{"the code under another field", formErr(`{"content":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE"}]}}`), false},
-		{"form error without errors", formErr(``), false},
-		{"form error with bad errors", formErr(`[1]`), false},
-		{"missing permissions", restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false},
+		{"unknown referenced message", fmt.Errorf("send: %w", discordtest.ErrUnknownReference), true},
+		{"unknown message", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownMessage), true},
+		{"another form error", discordtest.FormError(`{"embeds":{"0":{"title":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}}}`), false},
+		{"older code", discordtest.FormError(`{"message_reference":{"_errors":[{"code":"REPLIES_UNKNOWN_MESSAGE"}]}}`), true},
+		{"another reference error", discordtest.FormError(`{"message_reference":{"_errors":[{"code":"REPLIES_CANNOT_REFERENCE_SYSTEM_MESSAGE"}]}}`), false},
+		{"the code under another field", discordtest.FormError(`{"content":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE"}]}}`), false},
+		{"form error without errors", discordtest.FormError(``), false},
+		{"form error with bad errors", discordtest.FormError(`[1]`), false},
+		{"missing permissions", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false},
 		{"deadline", context.DeadlineExceeded, false},
 		{"typed nil", typedNil(), false},
 		{"typed nil wrapped", fmt.Errorf("send: %w", typedNil()), false},
@@ -205,11 +194,11 @@ func TestMissingPermissions(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, false},
-		{"50001", fmt.Errorf("send: %w", restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)), true},
-		{"50013", restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), true},
-		{"403 without a code", restErr(http.StatusForbidden, 0), false},
-		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), false},
-		{"5xx", restErr(http.StatusInternalServerError, 0), false},
+		{"50001", fmt.Errorf("send: %w", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)), true},
+		{"50013", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), true},
+		{"403 without a code", discordtest.RESTError(http.StatusForbidden, 0), false},
+		{"unknown channel", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), false},
+		{"5xx", discordtest.RESTError(http.StatusInternalServerError, 0), false},
 	}
 	for _, tt := range tests {
 		if got := MissingPermissions(tt.err); got != tt.want {
@@ -226,12 +215,12 @@ func TestUnknownMember(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, false},
-		{"10007", fmt.Errorf("fetch member: %w", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMember)), true},
-		{"10013", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownUser), false},
-		{"10004", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownGuild), false},
-		{"404 without a code", restErr(http.StatusNotFound, 0), false},
+		{"10007", fmt.Errorf("fetch member: %w", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownMember)), true},
+		{"10013", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser), false},
+		{"10004", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownGuild), false},
+		{"404 without a code", discordtest.RESTError(http.StatusNotFound, 0), false},
 		{"10007 without a response", &rest.Error{Code: rest.JSONErrorCodeUnknownMember}, false},
-		{"5xx", restErr(http.StatusInternalServerError, 0), false},
+		{"5xx", discordtest.RESTError(http.StatusInternalServerError, 0), false},
 		{"deadline", context.DeadlineExceeded, false},
 	}
 	for _, tt := range tests {

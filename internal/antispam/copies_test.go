@@ -305,7 +305,7 @@ func TestOneActionAfterFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, defaultRules())
-			h.rest.Fail(tt.fail, restErr(tt.code))
+			h.rest.Fail(tt.fail, discordtest.RESTError(tt.code, 0))
 			release := h.holdMember(t)
 			for _, m := range append(tt.first(1), tt.then(11)...) {
 				h.svc.host.OnEvent(discordtest.GuildMessage(h.client, m))
@@ -335,7 +335,7 @@ func TestRunWaitsForOneBan(t *testing.T) {
 	t.Parallel()
 	const ban, timeout = discordtest.MethodAddBan, discordtest.MethodUpdateMember
 	h := newHarness(t, defaultRules())
-	h.rest.Fail(ban, restErr(http.StatusBadGateway))
+	h.rest.Fail(ban, discordtest.RESTError(http.StatusBadGateway, 0))
 	send := func(msgs []discord.Message) {
 		for _, m := range msgs {
 			h.svc.host.OnEvent(discordtest.GuildMessage(h.client, m))

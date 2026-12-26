@@ -400,7 +400,7 @@ func TestOutageAppMember(t *testing.T) {
 			var fetches atomic.Int32
 			r := &fakeREST{member: func(context.Context, snowflake.ID) (*discord.Member, error) {
 				if fetches.Add(1) == 1 {
-					return nil, restErr(http.StatusServiceUnavailable)
+					return nil, discordtest.RESTError(http.StatusServiceUnavailable, 0)
 				}
 				return nil, discordtest.ErrUnknownMember
 			}}

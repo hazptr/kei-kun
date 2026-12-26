@@ -25,11 +25,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// discordError is Discord's answer with an HTTP status and a JSON code.
-func discordError(status int, code rest.JSONErrorCode) error {
-	return &rest.Error{Response: &http.Response{StatusCode: status}, Code: code, Message: "refused"}
-}
-
 // staffViewer is staffID on the dashboard: Staff and Moderators, as in the commands' tests.
 func staffViewer() webapi.Viewer {
 	return webapi.Viewer{
@@ -335,12 +330,12 @@ func TestLookupTarget(t *testing.T) {
 		warn, note string
 	}{
 		{"member", nil, "", ""},
-		{"not in the server", discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownMember), "409 refused: Not a member.", ""},
-		{"no account", discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser), "404 not_found: Not found.", "404 not_found: Not found."},
-		{"unknown guild", discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownGuild), down, down},
-		{"forbidden", discordError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), down, down},
-		{"rate limited", discordError(http.StatusTooManyRequests, 0), down, down},
-		{"server error", discordError(http.StatusBadGateway, 0), down, down},
+		{"not in the server", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownMember), "409 refused: Not a member.", ""},
+		{"no account", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser), "404 not_found: Not found.", "404 not_found: Not found."},
+		{"unknown guild", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownGuild), down, down},
+		{"forbidden", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), down, down},
+		{"rate limited", discordtest.RESTError(http.StatusTooManyRequests, 0), down, down},
+		{"server error", discordtest.RESTError(http.StatusBadGateway, 0), down, down},
 		{"no connection", errors.New("connection reset"), down, down},
 		{"too slow", context.DeadlineExceeded, down, down},
 	} {
@@ -499,7 +494,7 @@ func TestBanUnreadable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.discordMember(memberID)
-	e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
+	e.rest.Fail(discordtest.MethodGetBan, discordtest.RESTError(http.StatusBadGateway, 0))
 	got := e.send(t, change{path: PathBan, value: memberID.String(), body: `{}`})
 	if msg := got.problem(t); msg != "503 discord_unavailable: Discord unavailable." {
 		t.Error(msg)
@@ -524,9 +519,9 @@ func TestCarryOutDiscord(t *testing.T) {
 		want  string
 		audit string
 	}{
-		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), quiet, "502 discord_failed: Kick failed: missing permissions.", failed},
-		{"rate limited", discordError(http.StatusTooManyRequests, 0), loud, "502 discord_failed: Kick failed. DM already sent.", failed},
-		{"server error", discordError(http.StatusBadGateway, 0), quiet, "502 discord_no_answer: No answer from Discord. Check before trying again.", unknown},
+		{"refused", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), quiet, "502 discord_failed: Kick failed: missing permissions.", failed},
+		{"rate limited", discordtest.RESTError(http.StatusTooManyRequests, 0), loud, "502 discord_failed: Kick failed. DM already sent.", failed},
+		{"server error", discordtest.RESTError(http.StatusBadGateway, 0), quiet, "502 discord_no_answer: No answer from Discord. Check before trying again.", unknown},
 		{"no connection", errors.New("connection reset"), loud, "502 discord_no_answer: No answer from Discord. Check before trying again. DM already sent.", unknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

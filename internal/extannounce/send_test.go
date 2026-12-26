@@ -128,11 +128,6 @@ func (d *fakeDiscord) sent() []sentMessage {
 	return append([]sentMessage(nil), d.posted...)
 }
 
-// restErr is the error disgo returns for a Discord answer with status and code.
-func restErr(status int, code rest.JSONErrorCode) error {
-	return &rest.Error{Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code}
-}
-
 // postRow is an outbox row's sending state.
 type postRow struct {
 	attempts  int
@@ -327,7 +322,9 @@ func TestSendAmbiguous(t *testing.T) {
 		t.Parallel()
 		h := sendHarness(t, 7)
 		id := h.queue(testURL, update("Alpha"))
-		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error { return restErr(http.StatusBadGateway, 0) }
+		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
+			return discordtest.RESTError(http.StatusBadGateway, 0)
+		}
 		h.poll(runEvery)
 		r, _ := h.row(id)
 		// The call and its immediate retry are one attempt.
@@ -368,7 +365,7 @@ func TestSendMissingChannel(t *testing.T) {
 	h.queue(repoURL(1), update("B2"))
 	h.dc.fail = func(ch snowflake.ID, _ discord.MessageCreate) error {
 		if ch == 100 {
-			return restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel)
+			return discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel)
 		}
 		return nil
 	}
@@ -430,7 +427,7 @@ func TestSendMissingPermissions(t *testing.T) {
 	h := sendHarness(t, 7)
 	id := h.queue(testURL, update("Alpha"))
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
-		return restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction)
+		return discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction)
 	}
 	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute}
 	for i, w := range want {
@@ -490,7 +487,9 @@ func TestSendInvalid(t *testing.T) {
 		t.Parallel()
 		h := sendHarness(t, 7)
 		id := h.queue(testURL, update("Alpha"))
-		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error { return restErr(http.StatusBadRequest, 50006) }
+		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
+			return discordtest.RESTError(http.StatusBadRequest, 50006)
+		}
 		h.poll(runEvery)
 		r, ok := h.row(id)
 		if !ok || h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "Discord error 50006" ||
@@ -498,7 +497,7 @@ func TestSendInvalid(t *testing.T) {
 			t.Errorf("%d calls, row %+v (kept %v)", h.dc.callCount(), r, ok)
 		}
 	})
-	invalid := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody)
+	invalid := discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody)
 	t.Run("minimal sent", func(t *testing.T) {
 		t.Parallel()
 		h := sendHarness(t, 7)
@@ -592,7 +591,7 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 	h := sendHarness(t, 7)
 	old := h.queue(testURL, update("Old"), update("Older"))
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
-		return restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
+		return discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
 	}
 	h.poll(runEvery)
 	// Its repository was seeded before it, so only the age drops it.
@@ -699,14 +698,14 @@ func TestClassifySend(t *testing.T) {
 		{"timeout", fmt.Errorf("send: %w", context.DeadlineExceeded), sendFailure{reason: reasonTimeout, ambiguous: true, timeout: true}},
 		{"connection", errors.New("connection reset"), sendFailure{reason: reasonConnection, ambiguous: true}},
 		{"cancelled and timed out", errors.Join(context.Canceled, context.DeadlineExceeded), sendFailure{reason: reasonTimeout, ambiguous: true, timeout: true}},
-		{"5xx", restErr(http.StatusServiceUnavailable, 0), sendFailure{reason: "HTTP 503", ambiguous: true}},
-		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), sendFailure{reason: reasonUnknownChannel}},
-		{"missing access", restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), sendFailure{reason: reasonMissingAccess}},
-		{"invalid form", restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody), sendFailure{reason: "Discord error 50035", invalid: true}},
-		{"other 400", restErr(http.StatusBadRequest, 50006), sendFailure{reason: "Discord error 50006"}},
-		{"400", restErr(http.StatusBadRequest, 0), sendFailure{reason: "HTTP 400"}},
-		{"429", restErr(http.StatusTooManyRequests, 0), sendFailure{reason: "HTTP 429"}},
-		{"other code", restErr(http.StatusForbidden, 20001), sendFailure{reason: "Discord error 20001"}},
+		{"5xx", discordtest.RESTError(http.StatusServiceUnavailable, 0), sendFailure{reason: "HTTP 503", ambiguous: true}},
+		{"unknown channel", discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), sendFailure{reason: reasonUnknownChannel}},
+		{"missing access", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), sendFailure{reason: reasonMissingAccess}},
+		{"invalid form", discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody), sendFailure{reason: "Discord error 50035", invalid: true}},
+		{"other 400", discordtest.RESTError(http.StatusBadRequest, 50006), sendFailure{reason: "Discord error 50006"}},
+		{"400", discordtest.RESTError(http.StatusBadRequest, 0), sendFailure{reason: "HTTP 400"}},
+		{"429", discordtest.RESTError(http.StatusTooManyRequests, 0), sendFailure{reason: "HTTP 429"}},
+		{"other code", discordtest.RESTError(http.StatusForbidden, 20001), sendFailure{reason: "Discord error 20001"}},
 		{"typed nil", typedNilErr(), sendFailure{reason: "HTTP 0"}},
 	}
 	for _, tc := range cases {
@@ -749,7 +748,7 @@ func TestSendChannelChanged(t *testing.T) {
 	id := h.queue(testURL, update("Alpha"))
 	h.dc.fail = func(ch snowflake.ID, _ discord.MessageCreate) error {
 		if ch == 100 {
-			return restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
+			return discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
 		}
 		return nil
 	}
@@ -836,7 +835,9 @@ func TestSendBudget(t *testing.T) {
 		t.Parallel()
 		h := sendHarness(t, 7)
 		id := h.queue(testURL, update("Alpha"))
-		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error { return restErr(http.StatusServiceUnavailable, 0) }
+		h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
+			return discordtest.RESTError(http.StatusServiceUnavailable, 0)
+		}
 		h.poll(runEvery) // one attempt: the call and its retry
 		h.dc.fail = nil
 		var cut context.CancelFunc

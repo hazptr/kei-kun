@@ -87,7 +87,7 @@ func TestHoneypotDM(t *testing.T) {
 		{name: "shadow", cfg: func(c *Config) { c.Shadow = true }},
 		{name: "banned already", cfg: softban, prepare: func(h *harness) { h.rest.SetBan(userID, "by hand") }, calls: []string{getBan}},
 		{name: "DM fails", prepare: func(h *harness) { h.rest.Fail(open, errors.New("503")) }, calls: []string{open, ban}, dms: []string{"failed"}},
-		{name: "ban refused", prepare: func(h *harness) { h.rest.Fail(ban, restErr(403)) }, calls: []string{open, send, ban}, title: "Ban · Server\\_1", text: dmBanText},
+		{name: "ban refused", prepare: func(h *harness) { h.rest.Fail(ban, discordtest.RESTError(403, 0)) }, calls: []string{open, send, ban}, title: "Ban · Server\\_1", text: dmBanText},
 		// The ban is tried all the same: here Discord lets it through, so there is a case to look at.
 		{name: "member above the bot", msg: above, calls: []string{ban}, dms: []string{"skipped"}},
 		{
@@ -98,7 +98,7 @@ func TestHoneypotDM(t *testing.T) {
 			name: "bot not cached", calls: []string{ban}, dms: []string{"skipped"},
 			prepare: func(h *harness) { h.client.Caches.RemoveMember(guildID, discordtest.SelfID) },
 		},
-		{name: "member above the bot, ban refused", msg: above, prepare: func(h *harness) { h.rest.Fail(ban, restErr(403)) }, calls: []string{ban}},
+		{name: "member above the bot, ban refused", msg: above, prepare: func(h *harness) { h.rest.Fail(ban, discordtest.RESTError(403, 0)) }, calls: []string{ban}},
 		{
 			name: "app's owner not in the server",
 			msg:  appMessage(1, honeypotCh, spamText, userID, userInstalled()), calls: []string{discordtest.MethodGetMember, ban}, dms: []string{""},

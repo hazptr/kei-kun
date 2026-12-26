@@ -459,7 +459,7 @@ linters:
         # Discord failure classification is a leaf (ADR 0014 §3): anti-spam and extannounce both use it.
         discorderr-leaf:
           list-mode: strict
-          files: ["**/internal/discorderr/**"]
+          files: ["**/internal/discorderr/**", "!$test"]
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest

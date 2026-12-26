@@ -203,7 +203,7 @@ func TestAddDiscordCodes(t *testing.T) {
 		t.Run(fmt.Sprint(tt.code), func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			e.rest.Fail(discordtest.MethodCreateEmoji, discordError(tt.status, tt.code))
+			e.rest.Fail(discordtest.MethodCreateEmoji, discordtest.RESTError(tt.status, tt.code))
 			e.http.serve(rendition(emojiA, false, 128), served{body: pngImage(100)})
 			_, refusal := e.add(t.Context(), discordInput(emojiA, false, "code"), "")
 			if refusal.Kind != Refused || refusal.Msg.ID != tt.want.ID {
@@ -361,7 +361,7 @@ func TestAddAmbiguousCreate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOpts{rest: func(r *discordtest.Rest) emojiREST {
-				return &cancelOnCreate{Rest: r, create: tt.landed, err: discordError(http.StatusBadGateway, 0)}
+				return &cancelOnCreate{Rest: r, create: tt.landed, err: discordtest.RESTError(http.StatusBadGateway, 0)}
 			}})
 			e.rest.SetEmojiCreator(tt.creator)
 			e.http.serve(rendition(emojiA, false, 128), served{body: pngImage(100)})
@@ -389,7 +389,7 @@ func TestAddAmbiguousCreate(t *testing.T) {
 func TestAddRelistBackoff(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOpts{rest: func(r *discordtest.Rest) emojiREST {
-		return &cancelOnCreate{Rest: r, err: discordError(http.StatusBadGateway, 0)}
+		return &cancelOnCreate{Rest: r, err: discordtest.RESTError(http.StatusBadGateway, 0)}
 	}})
 	e.cancelOnCreate().cancel = func() { e.rest.Fail(discordtest.MethodGetEmojis, tooMany("30", "")) }
 	e.http.serve(rendition(emojiA, false, 128), served{body: pngImage(100)})

@@ -184,7 +184,7 @@ func tried(r *fakeREST) map[snowflake.ID]bool {
 func TestOutageHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fb := &failingBan{err: restErr(http.StatusServiceUnavailable)}
+		fb := &failingBan{err: discordtest.RESTError(http.StatusServiceUnavailable, 0)}
 		r := &orderedREST{fakeREST: &fakeREST{ban: fb.ban}}
 		m, logs, c, posts, _ := routeModule(r)
 		startQueue(t, m.queue)
@@ -300,7 +300,7 @@ func TestShutdownMidPause(t *testing.T) {
 	const held, deletes = 400, 50
 	setup := func(t *testing.T) (*Module, *failingBan, *fakeREST, *recordingPoster, func(), []snowflake.ID, []snowflake.ID) {
 		t.Helper()
-		fb := &failingBan{err: restErr(http.StatusBadGateway)}
+		fb := &failingBan{err: discordtest.RESTError(http.StatusBadGateway, 0)}
 		r := &fakeREST{ban: fb.ban}
 		m, _, c, posts, _ := routeModule(r)
 		endJob := startQueue(t, m.queue)
@@ -418,7 +418,7 @@ func TestRouteQueueFull(t *testing.T) {
 	t.Parallel()
 	fill := func(t *testing.T) (*Module, *failingBan, *recordingPoster, *logtest.Log, func(), snowflake.ID, time.Time) {
 		t.Helper()
-		fb := &failingBan{err: restErr(http.StatusInternalServerError)}
+		fb := &failingBan{err: discordtest.RESTError(http.StatusInternalServerError, 0)}
 		r := &fakeREST{ban: fb.ban}
 		m, logs, c, posts, _ := routeModule(r)
 		endJob := startQueue(t, m.queue)
@@ -546,7 +546,7 @@ func TestRoutePartialBans(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			if rnd.Float64() < 0.3 {
-				return restErr(http.StatusServiceUnavailable)
+				return discordtest.RESTError(http.StatusServiceUnavailable, 0)
 			}
 			return nil
 		}}
@@ -586,7 +586,7 @@ func TestRoutesPerAction(t *testing.T) {
 			failing.Store(true)
 			r := &fakeREST{timeout: func(context.Context) error {
 				if failing.Load() {
-					return restErr(http.StatusServiceUnavailable)
+					return discordtest.RESTError(http.StatusServiceUnavailable, 0)
 				}
 				return nil
 			}}
@@ -628,7 +628,7 @@ func TestRoutesPerAction(t *testing.T) {
 	t.Run("messages open", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			r := &fakeREST{del: func(context.Context) error { return restErr(http.StatusServiceUnavailable) }}
+			r := &fakeREST{del: func(context.Context) error { return discordtest.RESTError(http.StatusServiceUnavailable, 0) }}
 			m, _, c, _, _ := routeModule(r)
 			startQueue(t, m.queue)
 			hst := chainHost(t, m)
@@ -664,7 +664,7 @@ func TestDeleteBatchesHeld(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				fail := func(context.Context) error { return restErr(http.StatusServiceUnavailable) }
+				fail := func(context.Context) error { return discordtest.RESTError(http.StatusServiceUnavailable, 0) }
 				r := &fakeREST{bulk: fail, del: fail}
 				m, _, _, _, _ := routeModule(r)
 				n := 0
@@ -716,7 +716,7 @@ func TestDuplicatesFetchHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeREST{
 			member: func(context.Context, snowflake.ID) (*discord.Member, error) {
-				return nil, restErr(http.StatusBadGateway)
+				return nil, discordtest.RESTError(http.StatusBadGateway, 0)
 			},
 			timeout: func(context.Context) error { return nil },
 		}

@@ -154,9 +154,9 @@ func TestAfterBan(t *testing.T) {
 	}{
 		{name: "ban", wantLater: true, wantLeft: true},
 		{name: "softban", cfg: func(c *Config) { c.HoneypotAction = ActionSoftban }, wantLater: true, wantLeft: true},
-		{name: "ban whose answer was lost", fail: restErr(http.StatusBadGateway), landed: true, wantLater: true, wantLeft: true},
-		{name: "failed ban", fail: restErr(http.StatusBadGateway)},
-		{name: "refused ban", fail: restErr(http.StatusForbidden)},
+		{name: "ban whose answer was lost", fail: discordtest.RESTError(http.StatusBadGateway, 0), landed: true, wantLater: true, wantLeft: true},
+		{name: "failed ban", fail: discordtest.RESTError(http.StatusBadGateway, 0)},
+		{name: "refused ban", fail: discordtest.RESTError(http.StatusForbidden, 0)},
 		{name: "softban of a banned user", cfg: func(c *Config) { c.HoneypotAction = ActionSoftban }, banned: true},
 		{name: "delete messages 0", cfg: func(c *Config) { c.HoneypotDeleteSpan = 0 }},
 		{name: "delete messages shorter than the message's age", cfg: func(c *Config) { c.HoneypotDeleteSpan = time.Minute }, wantLater: true},

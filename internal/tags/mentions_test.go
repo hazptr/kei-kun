@@ -213,7 +213,7 @@ func TestStepMentionsReply(t *testing.T) {
 			if want := (discord.AllowedMentions{Users: tt.users, RepliedUser: tt.replied}); !reflect.DeepEqual(*mc.AllowedMentions, want) {
 				t.Errorf("reply's allowed mentions %+v, want %+v", *mc.AllowedMentions, want)
 			}
-			e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+			e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference, func(c discordtest.Call) bool {
 				return c.Message.MessageReference != nil
 			})
 			mc = e.call(tt.content, o)
@@ -277,7 +277,7 @@ func TestStepSentBy(t *testing.T) {
 		t.Errorf("a full text is %d units, ends %q", n, long[len(long)-40:])
 	}
 	// Sent without its reference, the message keeps the line last.
-	e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference, func(c discordtest.Call) bool {
 		return c.Message.MessageReference != nil
 	})
 	if got, want := e.call("!cf "+staff, reply).Content, mgr+" "+staff+" Cloudflare"+line; got != want {

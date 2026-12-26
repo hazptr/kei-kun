@@ -585,7 +585,7 @@ func TestPurgeStops(t *testing.T) {
 			"Purge: 100 of 340 deleted: channel deleted.", StatePartial, "unknown_channel", false, 100, 2, "100 of 340 deleted: channel deleted",
 		},
 		{
-			"rate limited", 2, discordError(http.StatusTooManyRequests, 0),
+			"rate limited", 2, discordtest.RESTError(http.StatusTooManyRequests, 0),
 			"Purge: 100 of 340 deleted: rate limited.", StatePartial, "rate_limited", false, 100, 2, "100 of 340 deleted: rate limited",
 		},
 		{
@@ -597,7 +597,7 @@ func TestPurgeStops(t *testing.T) {
 			"Purge: 200 of 340 confirmed. No answer from Discord.", StatePartial, "", true, 200, 3, "200 of 340 confirmed, no answer from Discord",
 		},
 		{
-			"no answer at once", 1, discordError(http.StatusBadGateway, 0),
+			"no answer at once", 1, discordtest.RESTError(http.StatusBadGateway, 0),
 			"Purge: 0 of 340 confirmed. No answer from Discord.", StatePartial, "", true, 0, 1, "0 of 340 confirmed, no answer from Discord",
 		},
 	} {
@@ -1431,7 +1431,7 @@ func TestSlowmodeFails(t *testing.T) {
 		err                         error
 	}{
 		{"permissions", "Slowmode failed: missing permissions.", StateFailed, "Failed: missing permissions", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction)},
-		{"archived meanwhile", "Slowmode failed: archived.", StateFailed, "Failed: archived", discordError(http.StatusBadRequest, rest.JSONErrorCodeOperationOnArchivedThread)},
+		{"archived meanwhile", "Slowmode failed: archived.", StateFailed, "Failed: archived", discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeOperationOnArchivedThread)},
 		{"no answer", "No answer from Discord. Check before trying again.", StateInterrupted, "30s, no answer from Discord", errors.New("connection reset")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -479,7 +479,7 @@ func TestMayStillFile(t *testing.T) {
 		}, "rejected blocked", "Not filed: you can't file issues now."},
 		{"left, kicked or banned", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, discordtest.ErrUnknownMember) }, "rejected left", "Not filed: member left the server."},
 		{"account deleted", func(e *env) {
-			e.rest.Fail(discordtest.MethodGetMember, &rest.Error{Code: rest.JSONErrorCodeUnknownUser, Response: &http.Response{StatusCode: http.StatusNotFound}})
+			e.rest.Fail(discordtest.MethodGetMember, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser))
 		}, "rejected left", "Not filed: member left the server."},
 		{"not a selected member now", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "rejected not_allowed", "Not filed: you can't file issues now."},
 		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "rejected not_allowed", "Not filed: you can't file issues now."},

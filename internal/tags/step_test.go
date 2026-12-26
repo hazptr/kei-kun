@@ -26,18 +26,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
-func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
-	return &rest.Error{
-		Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code, Errors: []byte(errs),
-	}
-}
-
-// unknownReference is Discord's answer to a reply whose message is gone.
-func unknownReference() *rest.Error {
-	return restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`)
-}
-
 // msgOpts shape a test message.
 type msgOpts struct {
 	typ       discord.MessageType
@@ -289,7 +277,7 @@ func TestStepReplyReference(t *testing.T) {
 		t.Error("the reply pings its author")
 	}
 	// The message it replies to is gone: sent again without the reference.
-	e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference, func(c discordtest.Call) bool {
 		return c.Message.MessageReference != nil
 	})
 	e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref})
@@ -375,7 +363,7 @@ func TestStepReplyPingUnknownReference(t *testing.T) {
 			e.create("cf", tt.body)
 			e.set.Change(func(s *Settings) { s.ReplyPing = true })
 			e.start()
-			e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+			e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference, func(c discordtest.Call) bool {
 				return c.Message.MessageReference != nil
 			})
 			e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: &discord.User{ID: asker, Username: "asker"}})
@@ -460,7 +448,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	e.create("cf", "Cloudflare")
 	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
-	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""),
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
 		func(c discordtest.Call) bool { return c.ChannelID == chanA })
 	e.step(chanA, "!cf")
 	e.settle()
@@ -493,7 +481,7 @@ func TestStepFailedSendReleasesCooldown(t *testing.T) {
 	id := e.create("cf", "Cloudflare")
 	e.start()
 	var failed atomic.Bool
-	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody, `{}`),
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.FormError(`{}`),
 		func(discordtest.Call) bool { return !failed.Swap(true) })
 	e.step(chanA, "!cf")
 	e.settle()

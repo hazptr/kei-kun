@@ -130,7 +130,7 @@ func TestReferencesAllRefused(t *testing.T) {
 	h := newRefsHarness(t)
 	h.allChannels()
 	h.start()
-	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
+	h.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
 	for i := range snowflake.ID(5) {
 		h.post(i+1, unlisted, member+i, fmt.Sprintf("#%d", i+1))
 		h.clk.Advance(time.Minute)
@@ -197,7 +197,7 @@ func TestReferencesSelectedClosedChannel(t *testing.T) {
 	s.ReferenceScope, s.ReferenceChannels = ReferencesSelected, []snowflake.ID{8100}
 	h.set.Set(s)
 	h.channel(8100, discord.ChannelTypeGuildText, 0, discord.PermissionSendMessages, false)
-	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
+	h.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
 	h.start()
 	h.post(1, 8100, member, "#1")
 	if got := len(h.rest.Created()); got != 1 {

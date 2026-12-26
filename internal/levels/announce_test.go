@@ -33,10 +33,6 @@ func annSettings(mode AnnounceMode) Settings {
 	return s
 }
 
-func restErr(status int, code rest.JSONErrorCode) *rest.Error {
-	return &rest.Error{Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code}
-}
-
 // annEnv runs a harness's jobs inside a synctest bubble.
 type annEnv struct {
 	*harness
@@ -471,7 +467,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 			t.Errorf("health %+v with a cached channel, want OK", h)
 		}
 		var sends atomic.Int32
-		e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel),
+		e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel),
 			func(discordtest.Call) bool { return sends.Add(1) == 1 })
 		e.say(t, member2, chanA)
 		e.flush()
@@ -502,7 +498,7 @@ func TestAnnouncePermissionsPause(t *testing.T) {
 		ctx := t.Context()
 		var refuse atomic.Bool
 		refuse.Store(true)
-		e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
+		e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction),
 			func(c discordtest.Call) bool { return refuse.Load() && c.ChannelID == chanA })
 		e.say(t, member1, chanA)
 		e.flush()

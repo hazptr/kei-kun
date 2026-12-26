@@ -46,8 +46,6 @@ func (r *failingRest) CreateMessage(_ snowflake.ID, mc discord.MessageCreate, _ 
 	return &discord.Message{ID: 1}, nil
 }
 
-func status(code int) error { return &rest.Error{Response: &http.Response{StatusCode: code}} }
-
 // TestTriedAgain: a post that fails for the moment goes out once more, its file whole and ahead of the next
 // post; one Discord refuses, or that fails twice, is given up.
 func TestTriedAgain(t *testing.T) {
@@ -57,10 +55,10 @@ func TestTriedAgain(t *testing.T) {
 		err   error
 		want  []string
 	}{
-		"5xx once":     {1, status(http.StatusBadGateway), []string{"a+file", "a+file", "b"}},
-		"5xx twice":    {2, status(http.StatusBadGateway), []string{"a+file", "a+file", "b"}},
+		"5xx once":     {1, discordtest.RESTError(http.StatusBadGateway, 0), []string{"a+file", "a+file", "b"}},
+		"5xx twice":    {2, discordtest.RESTError(http.StatusBadGateway, 0), []string{"a+file", "a+file", "b"}},
 		"out of time":  {1, context.DeadlineExceeded, []string{"a+file", "a+file", "b"}},
-		"refused":      {1, status(http.StatusForbidden), []string{"a+file", "b"}},
+		"refused":      {1, discordtest.RESTError(http.StatusForbidden, 0), []string{"a+file", "b"}},
 		"another kind": {1, errors.New("boom"), []string{"a+file", "b"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -102,7 +100,7 @@ func (r *lostAnswer) CreateMessage(channel snowflake.ID, mc discord.MessageCreat
 	r.tries++
 	msg, err := r.Rest.CreateMessage(channel, mc, opts...)
 	if r.tries == 1 {
-		return nil, status(http.StatusBadGateway)
+		return nil, discordtest.RESTError(http.StatusBadGateway, 0)
 	}
 	return msg, err
 }

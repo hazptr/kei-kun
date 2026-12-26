@@ -515,7 +515,7 @@ func TestLockUncached(t *testing.T) {
 	if got := e.command(t, general, "unlock", "", threadOld); got != "Unknown channel." {
 		t.Errorf("deleted: %q", got)
 	}
-	e.rest.Fail(discordtest.MethodGetChannel, discordError(http.StatusBadGateway, 0))
+	e.rest.Fail(discordtest.MethodGetChannel, discordtest.RESTError(http.StatusBadGateway, 0))
 	if got := e.command(t, general, "unlock", "", threadOld); !strings.HasPrefix(got, "Discord unavailable") {
 		t.Errorf("unreadable: %q", got)
 	}

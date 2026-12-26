@@ -127,7 +127,7 @@ func TestLook(t *testing.T) {
 					e.rest.SetBan(memberID, tt.ban)
 				}
 				if tt.unread {
-					e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusServiceUnavailable, 0))
+					e.rest.Fail(discordtest.MethodGetBan, discordtest.RESTError(http.StatusServiceUnavailable, 0))
 				}
 				next := testNow().Add(time.Hour)
 				switch {

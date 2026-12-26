@@ -67,9 +67,9 @@ func reasoned(number int, reason string) sent {
 func refusal(code rest.JSONErrorCode) error {
 	switch code {
 	case rest.JSONErrorCodeUnknownUser, rest.JSONErrorCodeUnknownMember, rest.JSONErrorCodeUnknownBan:
-		return discordError(http.StatusNotFound, code)
+		return discordtest.RESTError(http.StatusNotFound, code)
 	default:
-		return discordError(http.StatusForbidden, code)
+		return discordtest.RESTError(http.StatusForbidden, code)
 	}
 }
 
@@ -178,7 +178,7 @@ func scenarios() []scenario {
 		scenario{name: "untimeout not timed out", cmd: act("untimeout", func(a *actionArgs) { a.timedOut = nil })},
 		scenario{name: "ban banned", cmd: act("ban", nil), setup: func(_ *testing.T, e testEnv) { e.rest.SetBanned(memberID) }},
 		scenario{name: "ban lookup failed", cmd: act("ban", nil), setup: func(_ *testing.T, e testEnv) {
-			e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
+			e.rest.Fail(discordtest.MethodGetBan, discordtest.RESTError(http.StatusBadGateway, 0))
 		}},
 		scenario{name: "ban span", cmd: act("ban", func(a *actionArgs) { a.span = ptr("7d") })},
 		scenario{name: "ban bad span", cmd: act("ban", func(a *actionArgs) { a.span = ptr("x") })},

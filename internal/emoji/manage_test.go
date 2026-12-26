@@ -186,8 +186,8 @@ func TestManageDelete(t *testing.T) {
 		t.Errorf("gone from the list: %+v", refusal)
 	}
 	// Gone between the list (a fresh cache) and the delete.
-	e.rest.FailWhere(discordtest.MethodDeleteEmoji, discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownEmoji), nil)
-	e.rest.FailWhere(discordtest.MethodUpdateEmoji, discordError(http.StatusNotFound, rest.JSONErrorCodeUnknownEmoji), nil)
+	e.rest.FailWhere(discordtest.MethodDeleteEmoji, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownEmoji), nil)
+	e.rest.FailWhere(discordtest.MethodUpdateEmoji, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownEmoji), nil)
 	if _, refusal := e.change(t.Context(), Change{Kind: ChangeRename, ID: emojiB, Name: "gone"}); refusal.Kind != NotFound || refusal.Msg.ID != msgEmojiNotFound().ID {
 		t.Errorf("rename 10014: %+v", refusal)
 	}
@@ -221,8 +221,8 @@ func TestManageCodes(t *testing.T) {
 		e := newEnv(t)
 		e.server()
 		e.cachedRoles()
-		e.rest.Fail(discordtest.MethodUpdateEmoji, discordError(http.StatusBadRequest, tt.code))
-		e.rest.Fail(discordtest.MethodDeleteEmoji, discordError(http.StatusBadRequest, tt.code))
+		e.rest.Fail(discordtest.MethodUpdateEmoji, discordtest.RESTError(http.StatusBadRequest, tt.code))
+		e.rest.Fail(discordtest.MethodDeleteEmoji, discordtest.RESTError(http.StatusBadRequest, tt.code))
 		if _, ref := e.change(t.Context(), Change{Kind: tt.kind, ID: emojiA, Name: "other", Roles: []snowflake.ID{rolePlain}}); ref.Msg.ID != tt.want {
 			t.Errorf("%s %d: %+v, want %s", tt.kind, tt.code, ref, tt.want)
 		}
@@ -338,7 +338,7 @@ func TestManageAmbiguous(t *testing.T) {
 				t.Parallel()
 				var lw *landOnWrite
 				e := newEnv(t, envOpts{rest: func(r *discordtest.Rest) emojiREST {
-					lw = &landOnWrite{Rest: r, land: land, err: discordError(http.StatusBadGateway, 0)}
+					lw = &landOnWrite{Rest: r, land: land, err: discordtest.RESTError(http.StatusBadGateway, 0)}
 					return lw
 				}})
 				e.server()

@@ -153,12 +153,6 @@ func (h *refsHarness) replies(ch snowflake.ID) [][]string {
 	return out
 }
 
-func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
-	return &rest.Error{
-		Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code, Errors: []byte(errs),
-	}
-}
-
 // claimer is a chain step before references that claims every message saying "claim".
 type claimer struct{}
 
@@ -433,7 +427,7 @@ func TestReferencesMissingPermissions(t *testing.T) {
 			t.Parallel()
 			h := newRefsHarness(t)
 			h.start()
-			h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, code, ""), func(c discordtest.Call) bool {
+			h.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, code), func(c discordtest.Call) bool {
 				return c.ChannelID == refsA
 			})
 			h.post(1, refsA, member, "#1")
@@ -489,8 +483,7 @@ func TestReferencesUnknownReferencedMessage(t *testing.T) {
 	t.Parallel()
 	h := newRefsHarness(t)
 	h.start()
-	gone := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`)
+	gone := discordtest.ErrUnknownReference
 	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool {
 		return c.ChannelID == refsA && c.Message.MessageReference != nil
 	})
@@ -504,9 +497,9 @@ func TestReferencesUnknownReferencedMessage(t *testing.T) {
 	}
 
 	others := []error{
-		restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody, `{"embeds":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}`),
-		restErr(http.StatusInternalServerError, 0, ""),
-		restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel, ""),
+		discordtest.FormError(`{"embeds":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}`),
+		discordtest.RESTError(http.StatusInternalServerError, 0),
+		discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel),
 	}
 	for i, err := range others {
 		ch := []snowflake.ID{refsB, refsC, refsD}[i]
@@ -652,10 +645,9 @@ func TestReferencesRetryFails(t *testing.T) {
 	t.Parallel()
 	h := newRefsHarness(t)
 	h.start()
-	gone := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"REPLIES_UNKNOWN_MESSAGE"}]}}`)
+	gone := discordtest.ErrUnknownReference
 	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
-	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""))
+	h.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusInternalServerError, 0))
 	h.post(1, refsA, member, "#1")
 	calls := h.rest.Created()
 	if len(calls) != 2 || calls[1].Message.MessageReference != nil {

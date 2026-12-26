@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -251,7 +252,7 @@ func TestHandoffExpiredEmpty(t *testing.T) {
 // failChannel makes every send to the channel fail with missing access, so rows stay unsent.
 func (h *harness) failChannel() {
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
-		return restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
+		return discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)
 	}
 }
 

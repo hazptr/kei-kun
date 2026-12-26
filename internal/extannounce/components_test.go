@@ -195,7 +195,7 @@ func TestSendMinimalEmptied(t *testing.T) {
 	id := h.queue(testURL, updates(30, "en")...)
 	h.dc.fail = func(_ snowflake.ID, mc discord.MessageCreate) error {
 		if len(mc.Components) > 0 {
-			return restErr(400, rest.JSONErrorCodeInvalidFormBody)
+			return discordtest.RESTError(400, rest.JSONErrorCodeInvalidFormBody)
 		}
 		return nil
 	}

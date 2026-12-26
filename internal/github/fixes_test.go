@@ -438,7 +438,7 @@ func TestFixSkippedLater(t *testing.T) {
 		h := newFixHarness(t)
 		h.say(hintChan, fixA, "#1")
 		h.closeIssue(1, "completed", "pr")
-		h.out.err = restErr(500, 0, "")
+		h.out.err = discordtest.RESTError(500, 0)
 		h.fixes(0)
 		h.clk.Advance(time.Minute)
 		if published {
@@ -1064,7 +1064,7 @@ func TestMentionAfterPublish(t *testing.T) {
 	h := newFixHarness(t)
 	h.say(hintChan, fixA, "#1")
 	h.fixed()
-	h.out.err = restErr(500, 0, "")
+	h.out.err = discordtest.RESTError(500, 0)
 	h.fixes(0)
 	h.out.err = nil
 	h.clk.Advance(time.Minute)
@@ -1081,7 +1081,6 @@ func TestMentionAfterPublish(t *testing.T) {
 func TestFixPlaces(t *testing.T) {
 	t.Parallel()
 	const post snowflake.ID = 9700
-	unknown := `{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`
 	for name, tt := range map[string]struct {
 		setup func(h *fixHarness)
 		want  string
@@ -1101,26 +1100,26 @@ func TestFixPlaces(t *testing.T) {
 		"no longer listed": {func(h *fixHarness) { h.edit(func(s *Settings) { s.FixedChannels = []snowflake.ID{hintForum} }) }, "gone", 0},
 		"a thread not readable": {func(h *fixHarness) {
 			h.move(post)
-			h.rest.Fail(discordtest.MethodGetChannel, restErr(403, rest.JSONErrorCodeMissingAccess, ""))
+			h.rest.Fail(discordtest.MethodGetChannel, discordtest.RESTError(403, rest.JSONErrorCodeMissingAccess))
 		}, "no_permission", 0},
 		"a thread not read": {func(h *fixHarness) {
 			h.move(post)
-			h.rest.Fail(discordtest.MethodGetChannel, restErr(500, 0, ""))
+			h.rest.Fail(discordtest.MethodGetChannel, discordtest.RESTError(500, 0))
 		}, "-", 0},
 		"the message is deleted":                 {func(h *fixHarness) { h.remove(hintChan, h.msg) }, "gone", 0},
-		"the message is deleted before the send": {func(h *fixHarness) { h.failSend(restErr(400, rest.JSONErrorCodeInvalidFormBody, unknown)) }, "-", 0},
+		"the message is deleted before the send": {func(h *fixHarness) { h.failSend(discordtest.ErrUnknownReference) }, "-", 0},
 		"messages not readable": {func(h *fixHarness) {
-			h.rest.Fail(discordtest.MethodGetMessage, restErr(403, rest.JSONErrorCodeMissingAccess, ""))
+			h.rest.Fail(discordtest.MethodGetMessage, discordtest.RESTError(403, rest.JSONErrorCodeMissingAccess))
 		}, "no_permission", 0},
-		"messages not read":      {func(h *fixHarness) { h.rest.Fail(discordtest.MethodGetMessage, restErr(500, 0, "")) }, "-", 0},
+		"messages not read":      {func(h *fixHarness) { h.rest.Fail(discordtest.MethodGetMessage, discordtest.RESTError(500, 0)) }, "-", 0},
 		"the channel is deleted": {func(h *fixHarness) { h.failSend(discordtest.ErrUnknownChannel) }, "gone", 0},
-		"locked at the send":     {func(h *fixHarness) { h.failSend(restErr(403, rest.JSONErrorCodeThreadLocked, "")) }, "locked", 0},
+		"locked at the send":     {func(h *fixHarness) { h.failSend(discordtest.RESTError(403, rest.JSONErrorCodeThreadLocked)) }, "locked", 0},
 		"no permission": {func(h *fixHarness) {
-			h.failSend(restErr(403, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
+			h.failSend(discordtest.RESTError(403, rest.JSONErrorCodeLackPermissionsToPerformAction))
 		}, "no_permission", 0},
-		"another refusal": {func(h *fixHarness) { h.failSend(restErr(400, 0, "")) }, "failed", 0},
-		"rate limited":    {func(h *fixHarness) { h.failSend(restErr(429, 0, "")) }, "-", 0},
-		"a server error":  {func(h *fixHarness) { h.failSend(restErr(502, 0, "")) }, "-", 0},
+		"another refusal": {func(h *fixHarness) { h.failSend(discordtest.RESTError(400, 0)) }, "failed", 0},
+		"rate limited":    {func(h *fixHarness) { h.failSend(discordtest.RESTError(429, 0)) }, "-", 0},
+		"a server error":  {func(h *fixHarness) { h.failSend(discordtest.RESTError(502, 0)) }, "-", 0},
 		"a timeout":       {func(h *fixHarness) { h.failSend(context.DeadlineExceeded) }, "-", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1370,7 +1369,7 @@ func TestFixStuckChannels(t *testing.T) {
 	h.clk.Advance(time.Minute)
 	h.say(hintChan, fixA, "#1")
 	h.fixed()
-	h.rest.FailWhere(discordtest.MethodGetMessage, restErr(500, 0, ""), func(c discordtest.Call) bool { return slices.Contains(stuck, c.ChannelID) })
+	h.rest.FailWhere(discordtest.MethodGetMessage, discordtest.RESTError(500, 0), func(c discordtest.Call) bool { return slices.Contains(stuck, c.ChannelID) })
 	h.fixes(0)
 	h.want("the longest waiting first", 0)
 	h.fixes(syncEvery)
@@ -1459,7 +1458,7 @@ func TestFixTwoRepositories(t *testing.T) {
 		h.say(hintChan, fixA, "#1")
 		h.fixed()
 		if !before {
-			h.failSend(restErr(500, 0, ""))
+			h.failSend(discordtest.RESTError(500, 0))
 			h.fixes(0)
 			h.failSend(nil)
 		}
@@ -1590,7 +1589,7 @@ func TestFixWithdrawn(t *testing.T) {
 			h.closeIssue(1, "completed", "pr")
 			h.clk.Advance(time.Minute)
 			h.publish(tt.change)
-			h.failSend(restErr(500, 0, ""))
+			h.failSend(discordtest.RESTError(500, 0))
 			h.fixes(0)
 			h.failSend(nil)
 			tt.then(h.cat.listed, tt.change.Pkg())
@@ -1693,7 +1692,7 @@ func TestFixPings(t *testing.T) {
 		h.say(hintChan, fixA, "#1")
 		h.say(hintThread, fixA, "#1")
 		h.fixed()
-		h.failSend(restErr(400, 0, ""))
+		h.failSend(discordtest.RESTError(400, 0))
 		h.out.once = true
 		h.fixes(0)
 		h.want("the other channel", 1)

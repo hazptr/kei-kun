@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -359,8 +358,7 @@ func TestImageGone(t *testing.T) {
 	in.Cooldown = "1h"
 	id := e.add(in)
 	e.images.says("HTTP error 403")
-	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`),
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference,
 		func(discordtest.Call) bool { return true })
 	e.start()
 	e.post(chanA, "")

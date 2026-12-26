@@ -93,7 +93,7 @@ func TestPostFiles(t *testing.T) {
 	t.Parallel()
 	const mb = 1 << 20
 	sized := func(n, size int) []byte { return append(pngBytes(byte(n)), make([]byte, size)...) }
-	refused := &rest.Error{Code: rest.JSONErrorCodeRequestEntityTooLarge, Response: &http.Response{StatusCode: http.StatusRequestEntityTooLarge}}
+	refused := discordtest.RESTError(http.StatusRequestEntityTooLarge, rest.JSONErrorCodeRequestEntityTooLarge)
 	for _, tt := range []struct {
 		name             string
 		sizes            []int                          // of files 1, 2, ... of the message

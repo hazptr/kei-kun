@@ -442,7 +442,7 @@ func TestLockdownRefused(t *testing.T) {
 // every channel was tried to the end, and can be ended meanwhile.
 func TestLockdownRateLimit(t *testing.T) {
 	t.Parallel()
-	for name, err := range map[string]error{"rate limit": discordError(http.StatusTooManyRequests, 0), "no answer": errors.New("connection reset")} {
+	for name, err := range map[string]error{"rate limit": discordtest.RESTError(http.StatusTooManyRequests, 0), "no answer": errors.New("connection reset")} {
 		for _, ended := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/ended %t", name, ended), func(t *testing.T) {
 				t.Parallel()
@@ -1377,7 +1377,7 @@ func TestLockdownReopenedFailing(t *testing.T) {
 	e.synced(t, general)
 	fail := map[snowflake.ID]error{}
 	for _, id := range []snowflake.ID{general, news, gated} {
-		fail[id] = discordError(http.StatusTooManyRequests, 0)
+		fail[id] = discordtest.RESTError(http.StatusTooManyRequests, 0)
 	}
 	e.failIn(fail)
 	e.down(t, 0)
@@ -1426,7 +1426,7 @@ func TestLockdownLeftOpen(t *testing.T) {
 			}
 			return err
 		})
-		fail := map[snowflake.ID]error{general: discordError(http.StatusTooManyRequests, 0)}
+		fail := map[snowflake.ID]error{general: discordtest.RESTError(http.StatusTooManyRequests, 0)}
 		e.failIn(fail)
 		e.down(t, 0)
 		e.work(t) // news alone gets through

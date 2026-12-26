@@ -378,11 +378,3 @@ func tooMany(header, body string) error {
 		RsBody:   []byte(body),
 	}
 }
-
-// discordError is a Discord JSON error with code.
-func discordError(status int, code rest.JSONErrorCode) error {
-	return &rest.Error{
-		Response: &http.Response{StatusCode: status, Status: strconv.Itoa(status), Header: http.Header{}},
-		Code:     code, Message: "refused",
-	}
-}

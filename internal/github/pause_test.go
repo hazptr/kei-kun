@@ -159,7 +159,7 @@ func TestReferencesSendPause(t *testing.T) {
 	h.start()
 	var failing atomic.Bool
 	failing.Store(true)
-	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
+	h.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusInternalServerError, 0),
 		func(discordtest.Call) bool { return failing.Load() })
 	for i := range snowflake.ID(actionq.DefaultPause().After) {
 		h.post(i+1, refsA, member, "#1") // each failed send gives the limits back
@@ -236,10 +236,9 @@ func TestReferencesRetryObserved(t *testing.T) {
 	t.Parallel()
 	h := newRefsHarness(t)
 	h.start()
-	gone := restErr(http.StatusBadRequest, 50035, // invalid form body
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE"}]}}`)
+	gone := discordtest.ErrUnknownReference
 	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
-	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""))
+	h.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusInternalServerError, 0))
 	for i := range snowflake.ID(actionq.DefaultPause().After) {
 		h.post(i+1, refsA, member, "#1")
 	}
@@ -259,7 +258,7 @@ func TestHintsHeldWhileSendPaused(t *testing.T) {
 	defer cancel()
 	h.m.queue.Enqueue(h.ctx, actionq.Item{Key: 1, Name: "fails", Run: func(ctx context.Context) error {
 		for range actionq.DefaultPause().After {
-			actionq.Observe(ctx, routeSend, restErr(http.StatusBadGateway, 0, ""))
+			actionq.Observe(ctx, routeSend, discordtest.RESTError(http.StatusBadGateway, 0))
 		}
 		return nil
 	}})

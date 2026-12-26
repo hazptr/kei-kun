@@ -644,9 +644,9 @@ func TestMemberActionFails(t *testing.T) {
 		{"kick", discordtest.MethodRemoveMember, perms, nil, "Kick failed: missing permissions. DM already sent."},
 		{"kick", discordtest.MethodRemoveMember, reset, ptr(false), "No answer from Discord. Check before trying again."},
 		{"kick", discordtest.MethodRemoveMember, reset, nil, "No answer from Discord. Check before trying again. DM already sent."},
-		{"kick", discordtest.MethodRemoveMember, discordError(http.StatusTooManyRequests, 0), ptr(false), "Kick failed."},
+		{"kick", discordtest.MethodRemoveMember, discordtest.RESTError(http.StatusTooManyRequests, 0), ptr(false), "Kick failed."},
 		{"timeout", discordtest.MethodUpdateMember, context.DeadlineExceeded, nil, "No answer from Discord. Check before trying again."},
-		{"ban", discordtest.MethodAddBan, discordError(http.StatusBadGateway, 0), nil, "No answer from Discord. Check before trying again. DM already sent."},
+		{"ban", discordtest.MethodAddBan, discordtest.RESTError(http.StatusBadGateway, 0), nil, "No answer from Discord. Check before trying again. DM already sent."},
 		{"softban", discordtest.MethodAddBan, reset, nil, "No answer from Discord. Check for a ban before trying again. DM already sent."},
 		{"unban", discordtest.MethodDeleteBan, reset, nil, "No answer from Discord. Check before trying again."},
 		{"ban", discordtest.MethodAddBan, perms, nil, "Ban failed: missing permissions. DM already sent."},
@@ -757,7 +757,7 @@ func TestSoftbanLiftFails(t *testing.T) {
 	}{
 		{"refused", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), "Case 1: ban, unban failed, DM sent."},
 		{"no answer", errors.New("connection reset"), "Case 1: ban, unban not confirmed, DM sent."},
-		{"server error", discordError(http.StatusBadGateway, 0), "Case 1: ban, unban not confirmed, DM sent."},
+		{"server error", discordtest.RESTError(http.StatusBadGateway, 0), "Case 1: ban, unban not confirmed, DM sent."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -372,10 +372,10 @@ func TestVoteRefused(t *testing.T) {
 		{"no Create Polls, known", func(e *voteEnv) { e.cacheChannel(discord.PermissionSendPolls) }, core.MsgMissingPermission("Create Polls")},
 		{"no Read Message History, known", func(e *voteEnv) { e.cacheChannel(discord.PermissionReadMessageHistory) }, core.MsgMissingPermission("Read Message History")},
 		{"a permission only Discord refuses", func(e *voteEnv) {
-			e.rest.Fail(discordtest.MethodCreateMessage, discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
+			e.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction))
 		}, msgVoteNoAccess()},
 		{"no access", func(e *voteEnv) {
-			e.rest.Fail(discordtest.MethodCreateMessage, discordError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess))
+			e.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess))
 		}, msgVoteNoAccess()},
 		{"the channel is gone", func(e *voteEnv) { e.rest.Fail(discordtest.MethodCreateMessage, discordtest.ErrUnknownChannel) }, msgVoteChannelGone()},
 		{"the poll is refused", func(e *voteEnv) { e.rest.Fail(discordtest.MethodCreateMessage, discordtest.ErrInvalidForm) }, msgVoteRefused()},
@@ -427,11 +427,11 @@ const startCalls = 3
 
 // errPollExpired is Discord's answer to ending a poll that ended.
 func errPollExpired() error {
-	return discordError(http.StatusBadRequest, rest.JSONErrorCodePollExpired)
+	return discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodePollExpired)
 }
 
 // errDown is Discord failing without telling whether the call took effect.
-func errDown() error { return discordError(http.StatusBadGateway, 0) }
+func errDown() error { return discordtest.RESTError(http.StatusBadGateway, 0) }
 
 // TestVoteFails: a start that fails at any call, made or not, clearly or not, leaves nothing, or a vote
 // that runs with its one poll.
@@ -452,7 +452,7 @@ func TestVoteFails(t *testing.T) {
 			// runs: the poll is there after all.
 			runs bool
 		}{
-			{"refused", at(n, n, discordError(http.StatusForbidden, 0)), nil, false},
+			{"refused", at(n, n, discordtest.RESTError(http.StatusForbidden, 0)), nil, false},
 			{"not made, unclear", at(n, n, errDown()), nil, n == startCalls}, // sent again
 			{"not made, unclear twice", at(n, n+1, errDown()), nil, false},
 			{"made, unclear", nil, at(n, n, errDown()), n == startCalls},
@@ -628,7 +628,7 @@ func TestVoteFindsPoll(t *testing.T) {
 func TestVoteChannelGone(t *testing.T) {
 	t.Parallel()
 	for name, err := range map[string]error{
-		"gone": discordtest.ErrUnknownChannel, "closed": discordError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
+		"gone": discordtest.ErrUnknownChannel, "closed": discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -755,7 +755,7 @@ func TestVoteStop(t *testing.T) {
 		{"had ended", errPollExpired(), http.StatusOK, true, false},
 		{"the poll is gone", discordtest.ErrUnknownMessage, http.StatusNotFound, false, true},
 		{"the channel is gone", discordtest.ErrUnknownChannel, http.StatusNotFound, false, true},
-		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), http.StatusConflict, false, false},
+		{"refused", discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), http.StatusConflict, false, false},
 		{"down", errDown(), http.StatusServiceUnavailable, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -945,7 +945,7 @@ func TestVotePollDeleted(t *testing.T) {
 func TestVoteUnreadable(t *testing.T) {
 	t.Parallel()
 	for want, err := range map[string]error{
-		msgVoteNoAccess().English():       discordError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
+		msgVoteNoAccess().English():       discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeMissingAccess),
 		msgDiscordUnavailable().English(): errDown(),
 		msgRateLimited().English():        tooMany("5", ""),
 	} {

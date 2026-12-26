@@ -192,7 +192,7 @@ func TestGetEmoji(t *testing.T) {
 	}
 	// Discord failing with no cache: 503; with the old cache, the old list.
 	down := newEnv(t)
-	down.rest.Fail(discordtest.MethodGetEmojis, discordError(http.StatusInternalServerError, 0))
+	down.rest.Fail(discordtest.MethodGetEmojis, discordtest.RESTError(http.StatusInternalServerError, 0))
 	errorOf(t, down.serve(http.MethodGet, PathEmoji, nil, ""), http.StatusServiceUnavailable, webapi.CodeDiscordUnavailable)
 	// A 429 pauses: 503 paused (not the viewer's own rate_limited), then nothing is asked of
 	// Discord while the pause runs; an old cache is served as it is.
@@ -279,7 +279,7 @@ func TestPostEmoji(t *testing.T) {
 	errorOf(t, busy.serve(http.MethodPost, PathEmoji, AddEmoji{Source: SourceDiscord, Ref: fmt.Sprintf("s:%d:blob", emojiB)}, "application/json", CapAdd), http.StatusServiceUnavailable, CodeBusy)
 	// Discord down: 503.
 	down := newEnv(t)
-	down.rest.Fail(discordtest.MethodGetEmojis, discordError(http.StatusBadGateway, 0))
+	down.rest.Fail(discordtest.MethodGetEmojis, discordtest.RESTError(http.StatusBadGateway, 0))
 	down.http.serve(rendition(emojiB, false, 128), served{body: pngImage(100)})
 	errorOf(t, down.serve(http.MethodPost, PathEmoji, AddEmoji{Source: SourceDiscord, Ref: fmt.Sprintf("s:%d:blob", emojiB)}, "application/json", CapAdd), http.StatusServiceUnavailable, webapi.CodeDiscordUnavailable)
 }

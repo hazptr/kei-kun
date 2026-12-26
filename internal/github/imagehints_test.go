@@ -1,7 +1,6 @@
 package github
 
 import (
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -241,8 +239,7 @@ func TestImageHintThread(t *testing.T) {
 func TestImageHintGone(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
-		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`),
+	h.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference,
 		func(discordtest.Call) bool { return true })
 	h.screen(77, hintThread, member, "")("Example Scans")
 	h.flush()

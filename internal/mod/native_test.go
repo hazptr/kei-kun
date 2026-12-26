@@ -544,7 +544,7 @@ func TestNativeFailures(t *testing.T) {
 	e.rest.AddAuditEntries(all...)
 	e.p.set(func(point string) error {
 		if point == before+discordtest.MethodGetAuditLog {
-			return discordError(http.StatusServiceUnavailable, 0)
+			return discordtest.RESTError(http.StatusServiceUnavailable, 0)
 		}
 		return nil
 	})
@@ -867,7 +867,7 @@ func TestNativeRow(t *testing.T) {
 func (e nativeEnv) readFails() {
 	e.p.set(func(point string) error {
 		if point == before+discordtest.MethodGetAuditLog {
-			return discordError(http.StatusForbidden, 0)
+			return discordtest.RESTError(http.StatusForbidden, 0)
 		}
 		return nil
 	})

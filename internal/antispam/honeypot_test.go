@@ -227,7 +227,7 @@ func (r lostREST) answer(method string, err error, opts []rest.RequestOpt) error
 			<-ctx.Done()
 			return ctx.Err()
 		}
-		return restErr(http.StatusBadGateway)
+		return discordtest.RESTError(http.StatusBadGateway, 0)
 	}
 	return err
 }
@@ -309,7 +309,7 @@ func TestAnswerLost(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t, baseConfig())
 		h.rest.SetBan(userID, "by a moderator")
-		h.rest.Fail(discordtest.MethodAddBan, restErr(http.StatusBadGateway))
+		h.rest.Fail(discordtest.MethodAddBan, discordtest.RESTError(http.StatusBadGateway, 0))
 		h.send(message(1, honeypotCh, spamText))
 		if cs := h.cases(t); len(cs) != 0 {
 			t.Errorf("cases = %+v, want none", cs)
@@ -355,7 +355,7 @@ func TestSoftbanFailingPauses(t *testing.T) {
 	cfg := baseConfig()
 	cfg.HoneypotAction = ActionSoftban
 	h := newHarness(t, cfg)
-	h.rest.Fail(discordtest.MethodAddBan, restErr(http.StatusBadGateway))
+	h.rest.Fail(discordtest.MethodAddBan, discordtest.RESTError(http.StatusBadGateway, 0))
 	for i := range 5 {
 		if got := stateOf(h.svc.m.queue, routeBan); got != "closed" {
 			t.Fatalf("ban route %s after %d failures", got, i)
@@ -619,7 +619,9 @@ func TestHoneypotRepeats(t *testing.T) {
 		},
 		{
 			name: "after a refused ban", action: ActionBan,
-			fail:      func(r *discordtest.Rest) { r.Fail(discordtest.MethodAddBan, restErr(http.StatusForbidden)) },
+			fail: func(r *discordtest.Rest) {
+				r.Fail(discordtest.MethodAddBan, discordtest.RESTError(http.StatusForbidden, 0))
+			},
 			wantCalls: []string{"AddBan", "CreateMessage", "DeleteMessage"}, wantErrs: 1,
 		},
 		{

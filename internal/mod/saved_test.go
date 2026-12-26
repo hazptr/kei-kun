@@ -573,8 +573,8 @@ func TestSavedAtOnce(t *testing.T) {
 // TestSavedFailures: what Discord refuses or doesn't answer; nothing is tried twice.
 func TestSavedFailures(t *testing.T) {
 	t.Parallel()
-	refused := &rest.Error{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: rest.JSONErrorCodeLackPermissionsToPerformAction}
-	down := &rest.Error{Response: &http.Response{StatusCode: http.StatusBadGateway}}
+	refused := discordtest.RESTError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction)
+	down := discordtest.RESTError(http.StatusBadGateway, 0)
 	for _, tt := range []struct {
 		name, method string
 		err          error
@@ -622,11 +622,7 @@ func TestSavedNoCase(t *testing.T) {
 func TestSavedCallDeleted(t *testing.T) {
 	t.Parallel()
 	e := newSavedEnv(t, envOpts{})
-	unknownRef := &rest.Error{
-		Response: &http.Response{StatusCode: http.StatusBadRequest}, Code: rest.JSONErrorCodeInvalidFormBody,
-		Errors: []byte(`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`),
-	}
-	e.rest.FailWhere(discordtest.MethodCreateMessage, unknownRef, func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
+	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference, func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
 	if v := e.step(t, savedMsg(memberOf(helperID, helperRole), "!calm "+mention(memberID))); v != core.Claim {
 		t.Fatal(v)
 	}
@@ -647,7 +643,7 @@ func TestSavedNotWritable(t *testing.T) {
 			t.Parallel()
 			logs := &logtest.Log{}
 			e := newSavedEnv(t, envOpts{log: logs})
-			e.rest.FailWhere(discordtest.MethodCreateMessage, &rest.Error{Response: &http.Response{StatusCode: status}},
+			e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.RESTError(status, 0),
 				func(c discordtest.Call) bool { return c.ChannelID == chatID })
 			const n = 8 // more than pause a route
 			for i := range n {
