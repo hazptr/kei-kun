@@ -67,14 +67,13 @@ const (
 // roleRoutes is every sync's Item.Routes.
 var roleRoutes = []actionq.Route{routeRoles} //nolint:gochecknoglobals // shared by every item, never written
 
-// roleConfig is the role queue's configuration: paused by global and, with anti-spam's numbers,
-// after 5 transient failures within a minute, for 5 s doubling to a minute (ADR 0014 G3). No
-// Report and no MaxAge: a dropped item's row stays and is read again.
+// roleConfig is the role queue's configuration: paused by global and by failures as every
+// queue is (ADR 0014 G3). No Report and no MaxAge: a dropped item's row stays and is read again.
 func roleConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: roleWorkers, MaxItems: roleQueueSize, MaxBytes: roleQueueBytes, Timeout: roleTimeout,
 		Bookkeeping: roleBookkeeping, BacklogDepth: roleBacklog, BacklogAge: roleBacklogAge, Global: global,
-		Pause: actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute},
+		Pause: actionq.DefaultPause(),
 	}
 }
 

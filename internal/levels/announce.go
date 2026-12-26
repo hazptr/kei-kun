@@ -56,15 +56,14 @@ const (
 // announceRoutes is every announcement's Item.Routes.
 var announceRoutes = []actionq.Route{routeAnnounce} //nolint:gochecknoglobals // shared by every item, never written
 
-// announceConfig is the announcement queue's configuration: paused by global and, like
-// github's replies, after 5 transient send failures within a minute, for 5 s doubling to a
-// minute (ADR 0014 G3). No Report: a dropped announcement is counted, not noted.
+// announceConfig is the announcement queue's configuration: paused by global and by
+// failures as every queue is (ADR 0014 G3). No Report: a dropped announcement is counted, not noted.
 func announceConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: announceWorkers, MaxItems: announceQueueSize, MaxBytes: announceQueueBytes, Timeout: announceTimeout,
 		Bookkeeping: announceBookkeeping, BacklogDepth: announceBacklog, BacklogAge: announceBacklogAge,
 		Global: global, MaxAge: announceMaxAge,
-		Pause: actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute},
+		Pause: actionq.DefaultPause(),
 	}
 }
 
