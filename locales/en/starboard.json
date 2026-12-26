@@ -5,6 +5,10 @@
   "@section_title": {
     "description": "Dashboard: name of the feature Starboard, which shows the messages members gave enough stars in one channel. Star is the emoji ⭐."
   },
+  "off_note": "Off leaves the posts up.",
+  "@off_note": {
+    "description": "Note under the starboard's mode control: switched Off, the bot deletes none of its posts on the starboard and doesn't change them."
+  },
   "settings.title": "Starboard",
   "@settings.title": {
     "description": "Settings form: heading of the starboard settings group."
@@ -97,6 +101,51 @@
       }
     }
   },
+  "health.closed": "{channels, plural, one {Channel closed} other {# channels closed}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}",
+  "@health.closed": {
+    "description": "Health problem of the starboard: members who see the starboard can't read these channels any more. If they stay closed, the bot deletes the posts whose messages are from there. Staff can still open the channels again. With one channel, its name stands before the text. Wait: the time until the first post goes, as in 10 min.",
+    "placeholders": {
+      "channels": {
+        "type": "int"
+      },
+      "posts": {
+        "type": "int"
+      },
+      "wait": {
+        "type": "Duration",
+        "format": "narrow"
+      }
+    }
+  },
+  "health.hidden": "{channels, plural, one {Channel hidden from the bot} other {# channels hidden from the bot}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}",
+  "@health.hidden": {
+    "description": "Health problem of the starboard: the bot itself can't see these channels any more. If that stays so, it deletes the posts whose messages are from there. Staff can still give it the permission back. With one channel, its name stands before the text. Wait: the time until the first post goes, as in 10 min.",
+    "placeholders": {
+      "channels": {
+        "type": "int"
+      },
+      "posts": {
+        "type": "int"
+      },
+      "wait": {
+        "type": "Duration",
+        "format": "narrow"
+      }
+    }
+  },
+  "health.closed_going": "{posts, plural, one {Deleting # post of closed channels} other {Deleting # posts of closed channels}}",
+  "@health.closed_going": {
+    "description": "Health problem of the starboard: channels have been closed to those who see the starboard for so long that the bot now deletes the posts from there, one a second. Posts: those left.",
+    "placeholders": {
+      "posts": {
+        "type": "int"
+      }
+    }
+  },
+  "health.stuck": "Posts not removed",
+  "@health.stuck": {
+    "description": "Health problem: posts on the starboard that should be deleted have waited for a while."
+  },
   "health.up": "On the starboard",
   "@health.up": {
     "description": "Health: label of the number of messages that are shown on the starboard now."
@@ -117,7 +166,7 @@
   "@privacy.shows": {
     "description": "Privacy page, under what others can see: what the feature Starboard shows."
   },
-  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars",
+  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content",
   "@privacy.posts_what": {
     "description": "Privacy page, under what the bot keeps: what the feature Starboard keeps."
   },

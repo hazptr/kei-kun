@@ -2,7 +2,11 @@
 
 package starboard
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgButtonOpen: "Open"
 func msgButtonOpen() core.Msg {
@@ -20,11 +24,38 @@ func msgHealthChannelDeleted() core.Msg {
 	}
 }
 
+// msgHealthClosed: "{channels, plural, one {Channel closed} other {# channels closed}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}"
+func msgHealthClosed(channels, posts int, wait time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "starboard.health.closed",
+		Args:    []core.Arg{{Name: "channels", Value: channels}, {Name: "posts", Value: posts}, {Name: "wait", Value: wait}},
+		Pattern: "{channels, plural, one {Channel closed} other {# channels closed}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}",
+	}
+}
+
+// msgHealthClosedGoing: "{posts, plural, one {Deleting # post of closed channels} other {Deleting # posts of closed channels}}"
+func msgHealthClosedGoing(posts int) core.Msg {
+	return core.Msg{
+		ID:      "starboard.health.closed_going",
+		Args:    []core.Arg{{Name: "posts", Value: posts}},
+		Pattern: "{posts, plural, one {Deleting # post of closed channels} other {Deleting # posts of closed channels}}",
+	}
+}
+
 // msgHealthDropped: "Stars skipped"
 func msgHealthDropped() core.Msg {
 	return core.Msg{
 		ID:      "starboard.health.dropped",
 		Pattern: "Stars skipped",
+	}
+}
+
+// msgHealthHidden: "{channels, plural, one {Channel hidden from the bot} other {# channels hidden from the bot}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}"
+func msgHealthHidden(channels, posts int, wait time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "starboard.health.hidden",
+		Args:    []core.Arg{{Name: "channels", Value: channels}, {Name: "posts", Value: posts}, {Name: "wait", Value: wait}},
+		Pattern: "{channels, plural, one {Channel hidden from the bot} other {# channels hidden from the bot}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}",
 	}
 }
 
@@ -61,11 +92,27 @@ func msgHealthRefused() core.Msg {
 	}
 }
 
+// msgHealthStuck: "Posts not removed"
+func msgHealthStuck() core.Msg {
+	return core.Msg{
+		ID:      "starboard.health.stuck",
+		Pattern: "Posts not removed",
+	}
+}
+
 // msgHealthUp: "On the starboard"
 func msgHealthUp() core.Msg {
 	return core.Msg{
 		ID:      "starboard.health.up",
 		Pattern: "On the starboard",
+	}
+}
+
+// msgOffNote: "Off leaves the posts up."
+func msgOffNote() core.Msg {
+	return core.Msg{
+		ID:      "starboard.off_note",
+		Pattern: "Off leaves the posts up.",
 	}
 }
 
@@ -78,11 +125,11 @@ func msgPrivacyPostsUntil(days int) core.Msg {
 	}
 }
 
-// msgPrivacyPostsWhat: "Which messages are on the starboard: author, channel, number of stars"
+// msgPrivacyPostsWhat: "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content"
 func msgPrivacyPostsWhat() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.posts_what",
-		Pattern: "Which messages are on the starboard: author, channel, number of stars",
+		Pattern: "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content",
 	}
 }
 

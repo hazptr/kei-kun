@@ -23,6 +23,8 @@ const (
 	oldPost  = time.Hour
 	// maxWaiting is how many messages may wait for a look. A star on another is dropped.
 	maxWaiting = 2000
+	// maxChanged is how many more may wait whose post is up and whose original changed.
+	maxChanged = 500
 	// maxKept bounds the messages held at all, those at rest included: past it one at rest is forgotten,
 	// and may be looked at again sooner.
 	maxKept = 2 * maxWaiting
@@ -37,8 +39,11 @@ type waiting struct {
 	channel snowflake.ID
 	at      time.Time // when to look; zero: at rest
 	rest    time.Time // no look before then
+	soon    time.Time // nor before then at one that changed
+	edited  time.Time // when its post was last edited
 	// added: a star was given, not only taken back.
 	added   bool
+	changed bool // more than its stars may have
 	looking bool
 	fails   int
 }
@@ -47,6 +52,7 @@ type waiting struct {
 type look struct {
 	message, channel snowflake.ID
 	added            bool
+	edited           time.Time // when its post was last edited, within restLong
 }
 
 // outcome is how a look ended.
@@ -55,6 +61,7 @@ type outcome struct {
 	// failed: look again by itself. keep: however often it fails. again: it couldn't be done yet, which
 	// is no failure.
 	failed, keep, again bool
+	edited              bool // the post was
 }
 
 // schedule holds the messages to look at. It is safe for concurrent use.
@@ -94,6 +101,30 @@ func (s *schedule) note(message, channel snowflake.ID, added bool, now time.Time
 	return true
 }
 
+// changed has message, whose post is up, looked at after wait, also when it is at rest: it may have been
+// edited or deleted. False when there is no room.
+func (s *schedule) changed(message, channel snowflake.ID, now time.Time, wait time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.kept[message]
+	if waits := ok && (!w.at.IsZero() || w.looking); !waits {
+		if s.due >= maxWaiting+maxChanged {
+			return false
+		}
+		s.due++
+	}
+	if !ok {
+		s.room()
+		w = &waiting{}
+		s.kept[message] = w
+	}
+	w.channel, w.changed = channel, true
+	if at := later(now.Add(wait), w.soon); w.at.IsZero() || at.Before(w.at) {
+		w.at = at
+	}
+	return true
+}
+
 // room forgets a message at rest when no more are to be held. The caller holds mu.
 func (s *schedule) room() {
 	if len(s.kept) < maxKept {
@@ -125,9 +156,9 @@ func (s *schedule) take(now time.Time, most time.Duration) ([]look, time.Duratio
 		case now.Before(w.at):
 			wait = min(wait, w.at.Sub(now))
 		default:
-			out = append(out, look{message: id, channel: w.channel, added: w.added})
+			out = append(out, look{message: id, channel: w.channel, added: w.added, edited: w.edited})
 			at[id] = w.at
-			w.at, w.added, w.looking = time.Time{}, false, true
+			w.at, w.added, w.changed, w.looking = time.Time{}, false, false, true
 		}
 	}
 	slices.SortFunc(out, func(a, b look) int {
@@ -155,17 +186,29 @@ func (s *schedule) done(l look, o outcome, now time.Time) {
 	} else if !o.again {
 		w.fails = 0
 	}
-	w.rest = now.Add(rest)
+	w.rest, w.soon = now.Add(rest), now.Add(min(rest, restFor))
+	if o.edited {
+		w.edited = now
+	}
+	retry := o.again || o.failed && (o.keep || w.fails < maxFails)
+	w.added = w.added || retry && l.added
 	switch {
-	case o.again, o.failed && (o.keep || w.fails < maxFails):
-		w.added = w.added || l.added
+	case !w.at.IsZero(): // stars or a change came during the look
+		w.at = w.earliest(w.at)
+	case retry:
 		w.at = w.rest
-	case w.at.IsZero():
+	default:
 		s.due--
 		w.fails = 0
-	default: // stars came during the look
-		w.at = later(w.at, w.rest)
 	}
+}
+
+// earliest is at, or when w may be looked at if that is later.
+func (w *waiting) earliest(at time.Time) time.Time {
+	if w.changed {
+		return later(at, w.soon)
+	}
+	return later(at, w.rest)
 }
 
 // waitingNow is how many messages wait for a look or are being looked at, and how many stars were dropped

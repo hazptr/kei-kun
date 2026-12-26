@@ -42,10 +42,12 @@ func accessReadExceptions() []string {
 		"reports/reports.go:Permissions: discord.Permission",
 		"quotes/quotes.go:Permissions: discord.Permission",
 		"starboard/starboard.go:Permissions: discord.Permission",
-		"starboard/look.go:find: discord.Permission", // the bot's, before it reads the starboard
+		"starboard/look.go:search: discord.Permission",       // the bot's, before it reads the starboard
+		"starboard/remove.go:deletePost: discord.Permission", // the bot's, before it deletes there
+		"starboard/remove.go:access: discord.Permission",     // the bot's, whether it sees a channel
 		// Which roles see a channel, no member's: a message is shown only where all of them can read it.
-		"starboard/audience.go:shutOut: Permissions",
-		"starboard/audience.go:shutOut: discord.Permission",
+		"starboard/audience.go:rightsIn: Permissions",
+		"starboard/audience.go:can: discord.Permission",
 		"quotes/quotes.go:needed: discord.Permission",           // the bot's in a channel, before a quote
 		"quotes/text.go:Channel: discord.Permission",            // everyone's: whether a channel's name may be drawn
 		"reports/reports.go:pingPermission: discord.Permission", // the bot's, named when it's missing

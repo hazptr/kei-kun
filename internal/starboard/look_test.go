@@ -302,7 +302,7 @@ func TestCrashAfterPost(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	p := e.m.postFor(look{message: m.ID, channel: general}, &m, content{text: "x"}, 3, false)
-	posted, err := e.rest.Rest.CreateMessage(board, p.create(e.m.locales.ForServer()))
+	posted, err := e.rest.CreateMessage(board, p.create(e.m.locales.ForServer()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,14 +391,12 @@ func TestFailuresPass(t *testing.T) {
 	e.wantPosts("failed")
 	e.after(restFor)
 	e.wantPosts("again", "⭐ **3** · ")
-	e.rest.failNext(discordtest.MethodUpdateMessage, discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeMaximumEditsToMessagesOlderThan1HourReached))
+	e.rest.failNext(discordtest.MethodUpdateMessage, discordtest.ErrEditLimit())
 	e.stars(&m, 4)
 	e.after(restFor)
 	e.wantPosts("edit limit", "⭐ **3** · ")
-	e.after(restLong - time.Second)
-	e.wantPosts("still", "⭐ **3** · ")
-	e.after(time.Second)
-	e.wantPosts("after 10 minutes", "⭐ **4** · ")
+	e.after(restFor)
+	e.wantPosts("tried again", "⭐ **4** · ")
 }
 
 // TestOutageDuringLook: the server goes away while a look reads the stars. Nobody counts as gone: the post
@@ -537,30 +535,32 @@ func TestFailedPostsDontCount(t *testing.T) {
 	}
 }
 
-// TestEditLimitThroughClient: Discord's limit on edits of old posts as the real client brings it, a 400 or a
-// 429. Its code is read; a 429 also holds back the starboard's other edits, unsent, which neither count as
-// failures of Discord nor are given up.
+// TestEditLimitThroughClient: Discord's limit on edits of old posts, a 429, through the real client and limiter.
+// The other edits wait for its few seconds and are made, and so is the refused one; a long one holds them back
+// unsent. Neither counts as a failure of Discord, and no edit is given up.
 func TestEditLimitThroughClient(t *testing.T) {
 	t.Parallel()
-	for _, status := range []int{http.StatusBadRequest, http.StatusTooManyRequests} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	for _, wait := range []string{"3", "600"} {
+		t.Run(wait+" s", func(t *testing.T) {
 			t.Parallel()
 			var asked atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				asked.Add(1)
 				w.Header().Set("Via", "1.1 google")
 				w.Header().Set("Content-Type", "application/json")
-				if status == http.StatusTooManyRequests {
-					w.Header().Set("Retry-After", "600")
+				if asked.Add(1) > 1 {
+					_, _ = fmt.Fprint(w, `{"id":"1"}`) // the client sees
+					return
 				}
-				w.WriteHeader(status)
-				_, _ = fmt.Fprint(w, `{"code":30046,"message":"Maximum number of edits to messages older than 1 hour reached"}`) // the client sees
+				w.Header().Set("Retry-After", wait)
+				w.Header().Set("X-Ratelimit-Scope", "shared")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = fmt.Fprint(w, discordtest.EditLimitBody) // the client sees
 			}))
 			t.Cleanup(srv.Close)
 			log := slog.New(slog.DiscardHandler)
 			limiter := restlimit.NoRetry(restlimit.New(rest.NewRateLimiter(rest.WithRateLimiterLogger(log)), time.Now, log))
 			e := newEnv(t)
-			msgs := make([]discord.Message, 8)
+			msgs := make([]discord.Message, 4)
 			for i := range msgs {
 				msgs[i] = e.message(general, nil)
 				e.stars(&msgs[i], 3)
@@ -571,28 +571,26 @@ func TestEditLimitThroughClient(t *testing.T) {
 			for i := range msgs {
 				e.stars(&msgs[i], 4)
 			}
-			for range maxFails + 1 { // each star's look, and more retries than a failure gets
+			for range maxFails + 1 { // more retries than a failure gets
 				e.after(restLong)
 			}
-			want := int32(1)
-			if status == http.StatusBadRequest {
-				want = int32(len(msgs) * maxFails)
+			want, left := int32(len(msgs)+1), 0
+			if wait == "600" {
+				want, left = 1, len(msgs)
 			}
 			if n := asked.Load(); n != want {
 				t.Errorf("%d edits sent, want %d", n, want)
 			}
+			if due, _ := e.m.looks.waitingNow(); due != left {
+				t.Errorf("%d still wait, want %d", due, left)
+			}
 			if r := e.m.queue.Stats().Routes[routeMessages]; r.Failures != 0 || r.State != "closed" {
 				t.Errorf("route %+v", r)
 			}
-			if status == http.StatusTooManyRequests {
-				if due, _ := e.m.looks.waitingNow(); due < len(msgs)-1 {
-					t.Errorf("%d still wait, want those held back", due)
-				}
-				e.rest.edits = nil
-				e.after(restLong)
-				if n := len(e.rest.Updated()); n < len(msgs)-1 {
-					t.Errorf("%d edited afterwards", n)
-				}
+			e.rest.edits = nil
+			e.after(restLong)
+			if n := len(e.rest.Updated()); n != left {
+				t.Errorf("%d edited afterwards, want %d", n, left)
 			}
 		})
 	}
@@ -611,7 +609,7 @@ func TestStaffDeletedPost(t *testing.T) {
 		e.after(restFor)
 	}
 	e.wantPosts("deleted")
-	if r, ok := e.row(&m); !ok || !r.off || r.post != 0 {
+	if r, ok := e.row(&m); !ok || !r.blocked || r.post != 0 {
 		t.Errorf("row %+v %v", r, ok)
 	}
 	// Its row goes once the message is too old to be posted.
@@ -781,8 +779,8 @@ func TestOtherEmoji(t *testing.T) {
 				}
 			}
 		}
-		e.after(time.Minute)
 	})
+	e.after(time.Minute)
 	if n != 0 || len(e.m.looks.kept) != 0 {
 		t.Errorf("%d statements, %d messages noted", n, len(e.m.looks.kept))
 	}

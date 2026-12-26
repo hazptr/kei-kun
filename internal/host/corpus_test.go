@@ -398,6 +398,11 @@ func worstShapes() []shape {
 			ev.Guild = cg
 			return ev
 		}),
+		guildShape("GuildAvailable", func(cg discord.CacheGuild) bot.Event {
+			ev := discordtest.GuildAvailable(nil, g)
+			ev.Guild = cg
+			return ev
+		}),
 		guildShape("GuildLeave", func(cg discord.CacheGuild) bot.Event {
 			ev := discordtest.GuildLeave(nil, g)
 			ev.Guild = cg

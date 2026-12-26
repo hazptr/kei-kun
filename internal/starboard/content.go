@@ -1,6 +1,9 @@
 package starboard
 
 import (
+	"fmt"
+	"hash/fnv"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -25,6 +28,29 @@ const (
 		discord.EmbedFlagContainsSelfHarmContent
 )
 
+// flaggedMedia are the flags of a scan of a picture in a post.
+const flaggedMedia = discord.UnfurledMediaItemContentScanMetadataFlagIsExplicitContent |
+	discord.UnfurledMediaItemContentScanMetadataFlagIsGoreContent | discord.UnfurledMediaItemContentScanMetadataFlagIsSelfHarmContent
+
+// flagged reports whether Discord flagged a picture in a post, whose components these are.
+func flagged(components []discord.LayoutComponent) bool {
+	for _, c := range components {
+		box, ok := c.(discord.ContainerComponent)
+		if !ok {
+			continue
+		}
+		for _, part := range box.Components {
+			g, ok := part.(discord.MediaGalleryComponent)
+			if ok && slices.ContainsFunc(g.Items, func(i discord.MediaGalleryItem) bool {
+				return i.Media.ContentScanMetadata != nil && i.Media.ContentScanMetadata.Flags&flaggedMedia != 0
+			}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // content is what a post shows of a message.
 type content struct {
 	text     string
@@ -42,6 +68,13 @@ type file struct {
 	spoiler bool
 }
 
+// sum is a checksum of what is shown, covered or not: another after an edit that shows. Never 0.
+func (c *content) sum(covered bool) int64 {
+	h := fnv.New64a()
+	_, _ = fmt.Fprintf(h, "%t %q %+v %+v", covered, c.text, c.pictures, c.files) // a hash takes every write
+	return int64(h.Sum64() | 1)                                                  //nolint:gosec // a pattern of bits
+}
+
 // unshown is why a message isn't for the starboard; "" when it is.
 type unshown string
 
@@ -49,12 +82,16 @@ const (
 	unshownKind    unshown = "not a member's message"
 	unshownFlagged unshown = "a picture Discord flagged"
 	unshownEmpty   unshown = "no text, picture or video"
+	unshownBlank   unshown = "nothing in it" // see errBlank
 )
 
 // contentOf is what is shown of m, or why nothing is.
 func contentOf(m *discord.Message) (content, unshown) {
 	if !byMember(m) {
 		return content{}, unshownKind
+	}
+	if blank(m) {
+		return content{}, unshownBlank
 	}
 	c := content{text: strings.TrimSpace(m.Content)}
 	for i := range m.Attachments {
@@ -86,6 +123,12 @@ func contentOf(m *discord.Message) (content, unshown) {
 		return content{}, unshownEmpty
 	}
 	return c, ""
+}
+
+// blank reports whether m has nothing of what Discord leaves out without the Message Content intent. A sticker
+// is answered all the same, and says nothing.
+func blank(m *discord.Message) bool {
+	return m.Content == "" && len(m.Attachments)+len(m.Embeds)+len(m.Components) == 0
 }
 
 // byMember reports whether m is a member's own message: no bot's or webhook's, no notice of Discord's, no

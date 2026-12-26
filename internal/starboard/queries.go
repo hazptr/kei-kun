@@ -1,6 +1,7 @@
 package starboard
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,20 +26,27 @@ type posting struct {
 	message, channel, parent, author snowflake.ID // parent: a thread's channel, else 0
 	starboard                        snowflake.ID
 	stars, needed                    int
+	shown                            int64
 	at                               time.Time
 	nonce                            string
 }
 
 // row is what the table says of a message.
 type row struct {
-	starboard snowflake.ID // the channel of its post
-	post      snowflake.ID // 0: being sent, or taken off
-	stars     int          // as shown
-	at        time.Time    // when it was posted
-	nonce     string       // what the posting was sent with
-	// off: its post is taken off or about to be, and it is never posted again.
-	off bool
+	channel, parent snowflake.ID
+	starboard       snowflake.ID // the channel of its post
+	post            snowflake.ID // 0: being sent, or taken off
+	stars           int          // as shown
+	shown           int64        // content.sum of what is shown; 0: not known
+	needed          int          // when it was posted
+	at              time.Time    // when it was posted
+	nonce           string       // what the posting was sent with
+	removing        bool         // its post is to be deleted
+	blocked         bool         // it is never posted again
 }
+
+// place is the channel whose settings the original's go by.
+func (r *row) place() snowflake.ID { return cmp.Or(r.parent, r.channel) }
 
 // get is message's row; false when it has none.
 func (s *store) get(ctx context.Context, message snowflake.ID) (row, bool, error) {
@@ -49,11 +57,18 @@ func (s *store) get(ctx context.Context, message snowflake.ID) (row, bool, error
 	if err != nil {
 		return row{}, false, fmt.Errorf("read a starboard post: %w", err)
 	}
-	out := row{starboard: db.FromDB(r.PostChannelID), stars: int(r.Stars), at: r.PostedAt, nonce: r.Nonce, off: r.Blocked || r.Removing}
-	if r.PostID != nil {
-		out.post = db.FromDB(*r.PostID)
+	return row{
+		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID),
+		stars: int(r.Stars), shown: r.Shown, needed: int(r.Needed), at: r.PostedAt, nonce: r.Nonce, removing: r.Removing, blocked: r.Blocked,
+	}, true, nil
+}
+
+// orNone is the ID in id, 0 for none.
+func orNone(id *int64) snowflake.ID {
+	if id == nil {
+		return 0
 	}
-	return out, true, nil
+	return db.FromDB(*id)
 }
 
 // start records that p is about to be sent; false when its message has a row.
@@ -61,7 +76,7 @@ func (s *store) start(ctx context.Context, p *posting) (bool, error) {
 	author := db.ID64(p.author)
 	arg := queries.StartParams{
 		GuildID: db.ID64(s.guild), MessageID: db.ID64(p.message), ChannelID: db.ID64(p.channel), AuthorID: &author,
-		PostChannelID: db.ID64(p.starboard), PostedAt: p.at, Nonce: p.nonce,
+		PostChannelID: db.ID64(p.starboard), PostedAt: p.at, Nonce: p.nonce, Shown: p.shown,
 		Stars: int32(p.stars), Needed: int16(p.needed), //nolint:gosec // at most maxShown+1 and maxNeeded
 	}
 	if p.parent != 0 {
@@ -91,35 +106,106 @@ func (s *store) drop(ctx context.Context, message snowflake.ID) error {
 	return nil
 }
 
-// setStars records the stars message's post shows.
-func (s *store) setStars(ctx context.Context, message snowflake.ID, stars int) error {
-	if err := queries.New().SetStars(ctx, s.pool, queries.SetStarsParams{
-		MessageID: db.ID64(message), Stars: int32(stars), //nolint:gosec // at most maxShown+1
+// setShown records what message's post shows: its stars, and content.sum of the rest.
+func (s *store) setShown(ctx context.Context, message snowflake.ID, stars int, shown int64) error {
+	if err := queries.New().SetShown(ctx, s.pool, queries.SetShownParams{
+		MessageID: db.ID64(message), Stars: int32(stars), Shown: shown, //nolint:gosec // at most maxShown+1
 	}); err != nil {
-		return fmt.Errorf("record a starboard post's stars: %w", err)
+		return fmt.Errorf("record what a starboard post shows: %w", err)
 	}
 	return nil
 }
 
-// block keeps message off the starboard for good: staff deleted its post.
-func (s *store) block(ctx context.Context, message, post snowflake.ID) error {
-	if err := queries.New().Block(ctx, s.pool, queries.BlockParams{MessageID: db.ID64(message), PostID: db.ID64(post)}); err != nil {
-		return fmt.Errorf("take a message off the starboard: %w", err)
-	}
-	return nil
+// listing is a message whose post is up, may be, or is to be deleted.
+type listing struct {
+	message  snowflake.ID
+	at       standing
+	removing bool
+	closed   time.Time // since when its channel is; zero: it is open
 }
 
-// open are the messages whose post may have been sent or not, with their channels.
-func (s *store) open(ctx context.Context) (map[snowflake.ID]snowflake.ID, error) {
-	rows, err := queries.New().Open(ctx, s.pool, db.ID64(s.guild))
+func toListing(r queries.ListedRow) listing {
+	l := listing{message: db.FromDB(r.MessageID), removing: r.Removing, at: standing{
+		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID), stored: true,
+	}}
+	if r.ClosedAt != nil {
+		l.closed = *r.ClosedAt
+	}
+	return l
+}
+
+// listed are all of them.
+func (s *store) listed(ctx context.Context) ([]listing, error) {
+	rows, err := queries.New().Listed(ctx, s.pool, db.ID64(s.guild))
 	if err != nil {
-		return nil, fmt.Errorf("read open starboard posts: %w", err)
+		return nil, fmt.Errorf("read the starboard's posts: %w", err)
 	}
-	out := make(map[snowflake.ID]snowflake.ID, len(rows))
-	for _, r := range rows {
-		out[db.FromDB(r.MessageID)] = db.FromDB(r.ChannelID)
+	out := make([]listing, len(rows))
+	for i, r := range rows {
+		out[i] = toListing(r)
 	}
 	return out, nil
+}
+
+// removing are those whose post is to be deleted.
+func (s *store) removing(ctx context.Context) ([]listing, error) {
+	rows, err := queries.New().Removing(ctx, s.pool, db.ID64(s.guild))
+	if err != nil {
+		return nil, fmt.Errorf("read the starboard posts to delete: %w", err)
+	}
+	out := make([]listing, len(rows))
+	for i, r := range rows {
+		out[i] = toListing(queries.ListedRow(r))
+	}
+	return out, nil
+}
+
+// setClosed records since when the channel of messages is closed; zero: it is open.
+func (s *store) setClosed(ctx context.Context, messages []snowflake.ID, since time.Time) error {
+	arg := queries.SetClosedParams{Messages: ids64(messages)}
+	if !since.IsZero() {
+		arg.At = &since
+	}
+	if err := queries.New().SetClosed(ctx, s.pool, arg); err != nil {
+		return fmt.Errorf("record closed channels: %w", err)
+	}
+	return nil
+}
+
+// mark records that the posts of messages are to be deleted; forGood: and that they are never posted again.
+func (s *store) mark(ctx context.Context, messages []snowflake.ID, forGood bool) error {
+	if err := queries.New().Mark(ctx, s.pool, queries.MarkParams{Messages: ids64(messages), ForGood: forGood}); err != nil {
+		return fmt.Errorf("mark starboard posts to delete: %w", err)
+	}
+	return nil
+}
+
+// block keeps messages off the starboard for good: staff deleted their posts.
+func (s *store) block(ctx context.Context, messages []snowflake.ID) error {
+	if err := queries.New().Block(ctx, s.pool, ids64(messages)); err != nil {
+		return fmt.Errorf("keep messages off the starboard: %w", err)
+	}
+	return nil
+}
+
+// settle records that the posts of messages are gone. They can be posted again but for those marked for good.
+func (s *store) settle(ctx context.Context, messages []snowflake.ID) error {
+	ids := ids64(messages)
+	if err := queries.New().SettleBlocked(ctx, s.pool, ids); err != nil {
+		return fmt.Errorf("record deleted starboard posts: %w", err)
+	}
+	if err := queries.New().SettleRest(ctx, s.pool, ids); err != nil {
+		return fmt.Errorf("forget deleted starboard posts: %w", err)
+	}
+	return nil
+}
+
+func ids64(ids []snowflake.ID) []int64 {
+	out := make([]int64, len(ids))
+	for i, id := range ids {
+		out[i] = db.ID64(id)
+	}
+	return out
 }
 
 // postedSince is when each post after since was made, oldest first.

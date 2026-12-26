@@ -1,11 +1,12 @@
 // Package starboard is the starboard module (ADR 0042): it shows the messages members gave enough ⭐ in
-// one channel, with their stars. Events only note a message; a queue asks Discord for its stars and
-// posts. Who starred is never stored, and a message is only shown where everyone who sees the starboard
+// one channel, with their stars, and takes them off again with their original, their stars or their channel.
+// Events only note a message; a queue asks Discord for its stars, posts and deletes. Who starred is never stored, and a message is only shown where everyone who sees the starboard
 // can read it. The starboard_posts table says what is posted, so a crash leaves no second post.
 package starboard
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"log/slog"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
+	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,15 +50,19 @@ const (
 	readyEvery = 5 * time.Second
 	// expireEvery is how often the rows of old messages that were taken off are deleted.
 	expireEvery = 24 * time.Hour
-	// The module's only events, reactions, have handlers that wait for nothing: one shard, and room for
-	// 1000 of members with 60 roles.
+	// The handlers wait for nothing: one shard, and room for 6 of the largest edits.
 	eventShards = 1
-	eventBytes  = 2 << 20
+	eventBytes  = 4 << 20
 )
 
 const (
-	queueWorkers = 2
-	itemBytes    = 512 // an item is a message's ID and its closures
+	// Two looks at once, and a worker that is always there for deletions: they don't wait for looks.
+	queueWorkers = lookWorkers + 1
+	lookWorkers  = 2
+	// maxItems is every look that may wait, and maxRemovals deletions: the queue never drops one.
+	maxItems    = maxWaiting + maxChanged + maxRemovals
+	maxRemovals = 100
+	itemBytes   = 512 // an item is a message's ID and its closures
 	// itemTimeout bounds one look; callTimeout each of its calls.
 	itemTimeout = 2 * time.Minute
 	callTimeout = 10 * time.Second
@@ -64,15 +70,17 @@ const (
 
 	// routeMessages is the route of every call.
 	routeMessages actionq.Route = "messages"
+	classLook     actionq.Class = "look"
 )
 
 var routes = []actionq.Route{routeMessages} //nolint:gochecknoglobals // shared by every item, never written
 
 // queueConfig is the queue's configuration: room for every message that waits, paused by global and on
-// transient failures. A look reads what to do when it runs, so none is stale.
+// transient failures. A look and a deletion read what to do when they run, so none is stale.
 func queueConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
-		Workers: queueWorkers, MaxItems: maxWaiting, MaxBytes: maxWaiting * itemBytes, Timeout: itemTimeout, Bookkeeping: saveTimeout,
+		Workers: queueWorkers, MaxItems: maxItems, MaxBytes: maxItems * itemBytes, Timeout: itemTimeout, Bookkeeping: saveTimeout,
+		Caps:         map[actionq.Class]int{classLook: lookWorkers},
 		BacklogDepth: maxWaiting / 2, BacklogAge: time.Minute, Global: global, Pause: actionq.DefaultPause(),
 	}
 }
@@ -86,6 +94,7 @@ type discordREST interface {
 		opts ...rest.RequestOpt) ([]discord.User, error)
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 }
 
 // guildCache is what the module reads from the gateway caches (the client's Caches).
@@ -100,6 +109,9 @@ type guildCache interface {
 // memberListing reports whether the member list of the gateway session has been read (binding.Guard):
 // before, who left while there was none may still be cached.
 type memberListing interface{ MembersListed() bool }
+
+// gatewayState is whether the gateway is connected (the client's gateway): while it isn't, the caches stand still.
+type gatewayState interface{ Status() gateway.Status }
 
 // identity is the bot's own user ID, 0 until known (the client).
 type identity interface {
@@ -124,6 +136,7 @@ type Deps struct {
 	REST     discordREST
 	Caches   guildCache
 	Members  memberListing
+	Gateway  gatewayState
 	Self     identity
 	Locales  locales
 	// Global pauses the queue while a global rate-limit reset is pending (main's restlimit.Limiter); nil
@@ -142,26 +155,45 @@ type Module struct {
 	rest     discordREST
 	caches   guildCache
 	members  memberListing
+	gateway  gatewayState
 	self     identity
 	locales  locales
 	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
-	queue    *actionq.Queue // the looks, keyed by message
+	queue    *actionq.Queue // the looks and the deletions, keyed by message
 
 	looks  *schedule
+	posts  *posts    // empty in Shadow, which leaves those of an earlier run as they are
 	woken  core.Wake // a message is to be looked at sooner than the job waits
 	hourly hourly
 	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is registered.
 	inShadow bool
 	recorded seen          // Shadow's messages
-	loaded   bool          // the rows are read; the job's own
 	refused  atomic.Uint64 // the channel Discord refused a post in, none posted since; 0: none
+	// missed: edits and deletions may have been missed, so the newest posts' originals are read again.
+	missed atomic.Bool
+	// gap: the caches had one, so what they said of the channels before it doesn't count.
+	gap    atomic.Bool
+	closed closings
+	job    jobState
+}
+
+// jobState is what only the job uses.
+type jobState struct {
+	loaded bool // the rows are read
+	// open are the messages whose post may have been sent, by an earlier run.
+	open map[snowflake.ID]snowflake.ID
+	// swept is when the table was last asked for posts to delete.
+	swept time.Time
+	closing
+	originals
 }
 
 var (
 	_ core.Shadowable   = (*Module)(nil)
 	_ core.Listener     = (*Module)(nil)
+	_ core.DropObserver = (*Module)(nil)
 	_ core.Limited      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
 	_ core.Drainer      = (*Module)(nil)
@@ -172,15 +204,20 @@ var (
 // New returns the module.
 func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", Name))
-	return &Module{
+	m := &Module{
 		settings: d.Settings, db: &store{pool: d.Pool, guild: d.GuildID}, guild: d.GuildID, rest: d.REST, caches: d.Caches,
-		members: d.Members, self: d.Self, locales: d.Locales, would: d.Would, now: d.Now, log: log,
-		queue: actionq.New(queueConfig(d.Global), d.Now, log), looks: newSchedule(), woken: core.NewWake(),
+		members: d.Members, gateway: d.Gateway, self: d.Self, locales: d.Locales, would: d.Would, now: d.Now, log: log,
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), looks: newSchedule(), posts: newPosts(), woken: core.NewWake(),
 	}
+	m.missed.Store(true) // whatever happened while the bot was away
+	return m
 }
 
 // Name implements core.Module.
 func (*Module) Name() string { return Name }
+
+// OffNote is the note the module's mode control shows under Off.
+func OffNote() core.Msg { return msgOffNote() }
 
 // EnterShadow implements core.Shadowable: from here the module counts and checks as before, and records
 // what it would post. Called once, before the host starts the module.
@@ -204,19 +241,26 @@ func (m *Module) Jobs() []core.Job {
 	})}
 }
 
-// Drain implements core.Drainer: it does the queued work within ctx and stops the queue's workers. What
-// still waits for its time is counted at the message's next star.
+// Drain implements core.Drainer: it stores which posts are to be deleted, does the queued work within ctx
+// and stops the queue's workers. What still waits for its time is counted at the message's next star, or read
+// at the next start.
 func (m *Module) Drain(ctx context.Context) error {
-	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
+	before := m.storeFates(ctx)
+	err := m.queue.Drain(ctx)
+	return errors.Join(before, err, m.storeFates(ctx)) // the looks may have decided more
 }
 
-// Listen implements core.Listener: reactions, given and taken back. Any emoji but the star ends in one
-// comparison; for a star the handler notes the message.
+// Listen implements core.Listener: reactions, given and taken back, and what happens to the messages on the
+// starboard. Any emoji but the star ends in one comparison, and an edit or a deletion in a lookup; for the
+// others the handler notes the message.
 func (m *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMessageReactionAdd) snowflake.ID { return e.MessageID }, m.onAdd)
 	core.On(subs, func(e *events.GuildMessageReactionRemove) snowflake.ID { return e.MessageID }, m.onRemove)
 	core.On(subs, func(e *events.GuildMessageReactionRemoveEmoji) snowflake.ID { return e.MessageID }, m.onRemoveEmoji)
 	core.On(subs, func(e *events.GuildMessageReactionRemoveAll) snowflake.ID { return e.MessageID }, m.onRemoveAll)
+	if !m.inShadow {
+		m.listenPosts(subs)
+	}
 }
 
 // isStar reports whether e is the star: an emoji of a server has an ID, whatever its name.
@@ -256,54 +300,71 @@ func (m *Module) note(message, channel snowflake.ID, added bool) {
 	}
 }
 
-// step hands the messages that are due to the queue, and waits for the next one. It waits while the
-// server and its members aren't cached (after a start, in an outage): the members it doesn't know would
-// count as gone.
+// step does what is due and waits for the next. The posts to delete go first. Nothing is looked at while the
+// server and its members aren't cached (after a start, in an outage): the members it doesn't know would count
+// as gone, and the channels as closed.
 func (m *Module) step(ctx context.Context) (time.Duration, error) {
-	if m.self.ID() == 0 || !m.ready() {
-		return readyEvery, nil
-	}
-	if !m.loaded {
+	if !m.job.loaded {
 		if err := m.load(ctx); err != nil {
-			if ctx.Err() == nil {
-				m.log.WarnContext(ctx, "starboard not loaded", slog.Any("err", err))
-			}
+			m.warn(ctx, "starboard not loaded", err)
 			return readyEvery, nil
 		}
-		m.loaded = true
+		m.job.loaded = true
 	}
-	due, wait := m.looks.take(m.now(), time.Minute)
+	ready, wait := m.self.ID() != 0 && m.ready(), time.Minute
+	if !m.inShadow {
+		if ready {
+			wait = min(m.checkClosed(ctx), m.checkOriginals())
+		}
+		wait = min(wait, m.takeOffDue(ctx))
+	}
+	if !ready {
+		m.pauseClosed()
+		return min(wait, readyEvery), nil
+	}
+	for message, channel := range m.job.open {
+		m.looks.note(message, channel, true, m.now(), 0)
+	}
+	m.job.open = nil
+	due, next := m.looks.take(m.now(), wait)
 	for _, l := range due {
 		m.enqueue(ctx, l)
 	}
-	return wait, nil
+	return next, nil
 }
 
-// load reads what an earlier run left: the posts of the last hour, which count towards the limit, and
-// those that may have been sent or not, which are looked for.
+// warn logs err, unless the bot stops.
+func (m *Module) warn(ctx context.Context, msg string, err error) {
+	if ctx.Err() == nil {
+		m.log.WarnContext(ctx, msg, slog.Any("err", err)) //nolint:sloglint // the callers' are constants
+	}
+}
+
+// load reads what an earlier run left: the posts of the last hour, which count towards the limit, those that
+// are up, and those that may have been sent or not, which are looked for.
 func (m *Module) load(ctx context.Context) error {
 	now := m.now()
 	made, err := m.db.postedSince(ctx, now.Add(-hour))
 	if err != nil {
 		return err
 	}
-	var open map[snowflake.ID]snowflake.ID
 	if !m.inShadow {
-		if open, err = m.db.open(ctx); err != nil {
+		list, err := m.db.listed(ctx)
+		if err != nil {
 			return err
 		}
+		m.posts.load(list, now)
+		m.closed.load(list)
+		m.job.open = m.posts.open()
 	}
 	m.hourly.load(made)
-	for message, channel := range open {
-		m.looks.note(message, channel, true, now, 0)
-	}
 	return nil
 }
 
 // enqueue queues the look l. Dropped, its message waits for its next star.
 func (m *Module) enqueue(ctx context.Context, l look) {
 	m.queue.Enqueue(ctx, actionq.Item{
-		Key: l.message, Name: Name, Routes: routes, Size: itemBytes,
+		Key: l.message, Name: Name, Class: classLook, Routes: routes, Size: itemBytes,
 		Run: func(ctx context.Context) error {
 			o := outcome{} // also of a panic
 			defer func() {
@@ -364,6 +425,10 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Add(*problem)
 	case s.Channel != 0 && m.refused.Load() == uint64(s.Channel):
 		h.Add(core.Problem{State: core.StateDegraded, Subject: core.ChannelID(s.Channel), Text: msgHealthRefused()})
+	}
+	m.closedHealth(&h)
+	if since := m.posts.oldest(); !since.IsZero() && m.now().Sub(since) >= stuckAfter {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthStuck()})
 	}
 	if m.hourly.reached(m.now()) {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthLimit(maxHourly)})

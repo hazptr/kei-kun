@@ -22,7 +22,7 @@ import (
 )
 
 // One look at a message (ADR 0042 §1), on the queue: it reads the message and its stars from Discord, then
-// posts it, or brings its post's count up to date. A post is recorded before it is sent, so that one whose
+// posts it, or brings its post up to date, or finds that the post is to come off. A post is recorded before it is sent, so that one whose
 // answer was lost is found instead of sent again.
 
 const (
@@ -32,8 +32,10 @@ const (
 	// one kind of reaction: past them the others don't count.
 	pageSize = 100
 	maxPages = 20
-	// scan is how many of the starboard's last messages are searched for a post that may have landed.
-	scan = 100
+	// scan is how many of the starboard's messages are searched for a post that may have landed, those from
+	// scanBefore its row on: Discord's clock and the bot's may differ.
+	scan       = 100
+	scanBefore = 5 * time.Minute
 )
 
 // call runs one Discord call under its own timeout, observed for the queue's route.
@@ -50,8 +52,15 @@ func call[T any](ctx context.Context, fn func(opt rest.RequestOpt) (T, error)) (
 // errNotCached is a count made while the members weren't all cached: those missing count as gone.
 var errNotCached = errors.New("members not cached")
 
+// errBlank is a message Discord answers with nothing in it. No member can send one, nor edit one to that: it is
+// what the bot gets without the Message Content intent, and no word on the message.
+var errBlank = errors.New("message without content")
+
 // after is how a look ends that failed with err: what may pass is tried again, a refusal isn't.
 func after(what string, err error) (outcome, error) {
+	if errors.Is(err, errBlank) {
+		return outcome{}, nil
+	}
 	if errors.Is(err, errNotCached) {
 		return outcome{again: true}, nil
 	}
@@ -79,47 +88,56 @@ func (m *Module) look(ctx context.Context, l look) (outcome, error) {
 		return outcome{failed: true}, err
 	case !ok:
 		return m.consider(ctx, l, "")
-	case r.off || m.inShadow: // Shadow leaves the posts of an earlier run as they are
+	case m.inShadow: // it leaves the posts of an earlier run as they are
 		return outcome{}, nil
+	case r.removing || r.blocked || m.posts.going(l.message):
+		// With a new star it is considered once the post is gone, unless that is for good.
+		return outcome{again: l.added && !r.blocked}, nil
 	case r.post != 0:
 		return m.recount(ctx, l, &r)
 	}
-	found, err := m.find(ctx, l, &r)
-	if err != nil {
+	post, there, err := m.search(ctx, l.message, &r)
+	switch {
+	case err != nil:
 		return outcome{failed: true, keep: true}, err
+	case post == 0:
+		if err := m.drop(ctx, l.message, r.at); err != nil {
+			return outcome{failed: true, keep: true}, err
+		}
+		if !there { // the nonce belongs to a post in the deleted starboard
+			r.nonce = ""
+		}
+		return m.consider(ctx, l, r.nonce) // the same nonce: Discord may still have the post, and answers with it then
 	}
-	if !found { // the same nonce: Discord may still have the post, and answers with it then
-		return m.consider(ctx, l, r.nonce)
+	r.post = post
+	m.log.InfoContext(ctx, "starboard post found", slog.Uint64("message", uint64(l.message)), slog.Uint64("post", uint64(post)))
+	if err := m.recordPost(ctx, l.message, &discord.Message{ID: post}); err != nil {
+		return outcome{failed: true, keep: true}, err
 	}
 	return m.recount(ctx, l, &r)
 }
 
-// find looks for the post of a message whose post may have been sent: found, it is recorded; else it never
-// landed, and the row goes. Only Discord says that the starboard is deleted: one that isn't cached may be
-// there.
-func (m *Module) find(ctx context.Context, l look, r *row) (bool, error) {
-	if ch, ok := m.caches.Channel(r.starboard); ok {
-		if missing := m.missing(ch, discord.PermissionViewChannel|readHistory); len(missing) > 0 {
-			return false, fmt.Errorf("look for a post in %d: missing %v", r.starboard, missing)
-		}
+// search looks for the post of message, which may have been sent; 0: it never landed. there is false when its
+// starboard is deleted, and its posts with it. Only Discord says so: one that isn't cached may be there.
+func (m *Module) search(ctx context.Context, message snowflake.ID, r *row) (post snowflake.ID, there bool, err error) {
+	if err = m.canSee(r.starboard, discord.PermissionViewChannel|readHistory); err != nil {
+		return 0, false, fmt.Errorf("look for a post: %w", err)
 	}
 	msgs, err := call(ctx, func(opt rest.RequestOpt) ([]discord.Message, error) {
-		return m.rest.GetMessages(r.starboard, 0, 0, 0, scan, opt)
+		return m.rest.GetMessages(r.starboard, 0, 0, snowflake.New(r.at.Add(-scanBefore)), scan, opt)
 	})
-	if hasCode(err, rest.JSONErrorCodeUnknownChannel) { // and its posts with it
-		return false, m.drop(ctx, l.message, r.at)
+	if hasCode(err, rest.JSONErrorCodeUnknownChannel) {
+		return 0, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("look for a post in %d: %w", r.starboard, err)
+		return 0, false, fmt.Errorf("look for a post in %d: %w", r.starboard, err)
 	}
-	link := discord.MessageURL(m.guild, l.channel, l.message)
+	link := discord.MessageURL(m.guild, r.channel, message)
 	i := slices.IndexFunc(msgs, func(msg discord.Message) bool { return postOf(&msg, m.self.ID(), link) })
 	if i < 0 {
-		return false, m.drop(ctx, l.message, r.at)
+		return 0, true, nil
 	}
-	m.log.InfoContext(ctx, "starboard post found", slog.Uint64("message", uint64(l.message)), slog.Uint64("post", uint64(msgs[i].ID)))
-	r.post = msgs[i].ID
-	return true, m.recordPost(ctx, l.message, r.post)
+	return msgs[i].ID, true, nil
 }
 
 // drop forgets the post of message begun at at, which never landed, and gives its place in the hour back.
@@ -129,14 +147,28 @@ func (m *Module) drop(ctx context.Context, message snowflake.ID, at time.Time) e
 	if err := m.db.drop(bk, message); err != nil {
 		return err
 	}
+	m.posts.forget(message)
 	m.hourly.giveBack(at)
 	return nil
 }
 
-func (m *Module) recordPost(ctx context.Context, message, post snowflake.ID) error {
+// recordPost records post, that of message, and has it taken off if Discord flagged a picture in it. Staff may
+// have deleted it already.
+func (m *Module) recordPost(ctx context.Context, message snowflake.ID, post *discord.Message) error {
+	if m.posts.posted(message, post.ID) {
+		m.decide(ctx, message, deletedStaff, "post deleted")
+	}
+	m.checkScan(ctx, message, post)
 	bk, cancel := m.queue.Bookkeeping(ctx)
 	defer cancel()
-	return m.db.posted(bk, message, post)
+	return m.db.posted(bk, message, post.ID)
+}
+
+// checkScan has post, that of message, taken off for good if Discord flagged a picture in it.
+func (m *Module) checkScan(ctx context.Context, message snowflake.ID, post *discord.Message) {
+	if post != nil && flagged(post.Components) {
+		m.decide(ctx, message, comesOffGood, "picture flagged in the post")
+	}
 }
 
 // source is where a message to post is from.
@@ -176,6 +208,10 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 	if !ok || !l.added || m.inShadow && m.recorded.has(l.message) {
 		return outcome{}, nil
 	}
+	if !m.inShadow { // from before the read: a deletion after it is known
+		m.posts.watch(l.message, l.channel, src.parent, src.starboard.ID())
+		defer m.posts.unwatch(l.message)
+	}
 	msg, c, err := m.read(ctx, l)
 	if msg == nil {
 		if err != nil {
@@ -186,10 +222,11 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 	if starsOn(msg).Count < src.needed {
 		return outcome{}, nil
 	}
-	stars, err := m.count(ctx, msg)
+	n, err := m.count(ctx, msg)
 	if err != nil {
 		return after("count stars", err)
 	}
+	stars := n.stars
 	if src, ok = m.allowed(l); !ok || stars < src.needed { // it may have changed since
 		return outcome{}, nil
 	}
@@ -219,6 +256,10 @@ func (m *Module) read(ctx context.Context, l look) (*discord.Message, content, e
 		return nil, content{}, err
 	}
 	c, why := contentOf(msg)
+	if why == unshownBlank {
+		m.log.DebugContext(ctx, "message without content", slog.Uint64("message", uint64(l.message)))
+		return nil, content{}, errBlank
+	}
 	if why != "" {
 		m.log.DebugContext(ctx, "message not for the starboard", slog.Uint64("message", uint64(l.message)), slog.String("reason", string(why)))
 		return nil, content{}, nil
@@ -255,11 +296,15 @@ func (m *Module) send(ctx context.Context, src *source, p *post, author snowflak
 	board := src.starboard.ID()
 	started, err := m.db.start(ctx, &posting{
 		message: p.message, channel: p.channel, parent: src.parent, author: author, starboard: board, stars: p.stars, needed: src.needed, at: at,
-		nonce: p.nonce,
+		nonce: p.nonce, shown: p.content.sum(p.covered),
 	})
 	if err != nil || !started {
 		m.hourly.giveBack(at)
 		return outcome{failed: err != nil}, err
+	}
+	if !m.posts.store(p.message) { // deleted since it was read
+		err = m.drop(ctx, p.message, at)
+		return outcome{failed: err != nil, keep: true}, err
 	}
 	msg, err := call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
 		return m.rest.CreateMessage(board, p.create(m.locales.ForServer()), opt)
@@ -279,60 +324,106 @@ func (m *Module) send(ctx context.Context, src *source, p *post, author snowflak
 	}
 	m.refused.Store(0)
 	m.log.DebugContext(ctx, "posted on the starboard", slog.Uint64("message", uint64(p.message)), slog.Uint64("post", uint64(msg.ID)))
-	if err := m.recordPost(ctx, p.message, msg.ID); err != nil {
+	if err := m.recordPost(ctx, p.message, msg); err != nil {
 		return outcome{failed: true, keep: true}, err
 	}
 	return outcome{}, nil
 }
 
-// recount brings the count of l's post up to date. A message that couldn't be posted now keeps its post as
-// it is.
+// recount brings l's post up to date, or has it taken off. One that failed is tried until it works: the
+// original may be gone.
 func (m *Module) recount(ctx context.Context, l look, r *row) (outcome, error) {
 	o, err := m.refresh(ctx, l, r)
-	if m.now().Sub(r.at) >= oldPost {
+	if m.now().Sub(r.at) >= oldPost && !o.again && !o.failed {
 		o.rest = restLong
 	}
+	o.keep = true
 	return o, err
 }
 
 func (m *Module) refresh(ctx context.Context, l look, r *row) (outcome, error) {
-	board, ok := m.caches.Channel(r.starboard)
-	ch, here := m.caches.Channel(l.channel)
-	if !ok || !here || refused(m.caches, board, ch) != "" {
+	if _, ok := m.caches.Channel(r.starboard); !ok {
+		return m.askStarboard(ctx, l, r)
+	}
+	if m.access(between{r.starboard, r.place()}).shut() { // checkChannels takes it off, unless it opens again
 		return outcome{}, nil
 	}
-	of, _ := place(m.caches, ch)
 	msg, c, err := m.read(ctx, l)
 	if err != nil {
 		return after("read a message", err)
 	}
 	if msg == nil {
+		m.decide(ctx, l.message, comesOff, "original deleted or nothing to show")
 		return outcome{}, nil
 	}
-	stars, err := m.count(ctx, msg)
+	if starsOn(msg).Count*2 < r.needed { // Discord's number: a star stays when its giver leaves
+		m.decide(ctx, l.message, comesOff, "stars taken back")
+		return outcome{}, nil
+	}
+	n, err := m.count(ctx, msg)
 	if err != nil {
 		return after("count stars", err)
 	}
-	if stars == r.stars {
+	return m.edit(ctx, l, r, msg, c, n.keeping(r.stars))
+}
+
+// edit makes l's post show c and stars, if it doesn't.
+func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message, c content, stars int) (outcome, error) {
+	of, ok := m.caches.Channel(r.place())
+	if !ok || m.access(between{r.starboard, r.place()}).shut() { // it may have changed since
 		return outcome{}, nil
 	}
 	p := m.postFor(l, msg, c, stars, of.Flags().Has(discord.ChannelFlagSpoiler))
-	_, err = call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
+	shown := c.sum(p.covered)
+	if stars == r.stars && shown == r.shown {
+		return outcome{}, nil
+	}
+	if now := m.now(); now.Sub(r.at) >= oldPost && now.Sub(l.edited) < restLong {
+		return outcome{again: true, rest: l.edited.Add(restLong).Sub(now)}, nil
+	}
+	post, err := call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
 		return m.rest.UpdateMessage(r.starboard, r.post, p.update(m.locales.ForServer()), opt)
 	})
-	bk, cancel := m.queue.Bookkeeping(ctx)
-	defer cancel()
 	switch {
 	case err == nil:
-		err = m.db.setStars(bk, l.message, stars)
-		return outcome{failed: err != nil}, err
-	case hasCode(err, rest.JSONErrorCodeUnknownMessage): // staff deleted it
-		err = m.db.block(bk, l.message, r.post)
-		return outcome{failed: err != nil}, err
+	case hasCode(err, rest.JSONErrorCodeUnknownMessage):
+		m.decide(ctx, l.message, deletedStaff, "post deleted")
+		return outcome{}, nil
+	case hasCode(err, rest.JSONErrorCodeUnknownChannel):
+		return m.starboardGone(l, r), nil
 	case hasCode(err, rest.JSONErrorCodeMaximumEditsToMessagesOlderThan1HourReached):
-		return outcome{rest: restLong, failed: true}, nil
+		return outcome{failed: true}, nil // a 429 of a few seconds: the retry waits longer
+	default:
+		return after("edit a starboard post", err)
 	}
-	return after("edit a starboard post", err)
+	m.checkScan(ctx, l.message, post)
+	bk, cancel := m.queue.Bookkeeping(ctx)
+	defer cancel()
+	err = m.db.setShown(bk, l.message, stars, shown)
+	return outcome{failed: err != nil, edited: true}, err
+}
+
+// askStarboard asks Discord whether r's starboard, which isn't cached, is deleted.
+func (m *Module) askStarboard(ctx context.Context, l look, r *row) (outcome, error) {
+	_, err := call(ctx, func(opt rest.RequestOpt) ([]discord.Message, error) {
+		return m.rest.GetMessages(r.starboard, 0, 0, 0, 1, opt)
+	})
+	if hasCode(err, rest.JSONErrorCodeUnknownChannel) {
+		return m.starboardGone(l, r), nil
+	}
+	if err != nil {
+		return after("read a starboard", err)
+	}
+	return outcome{}, nil
+}
+
+// starboardGone notes that r's starboard is deleted. A message with a new star is looked at again, for the new
+// one.
+func (m *Module) starboardGone(l look, r *row) outcome {
+	if m.posts.channelDeleted(r.starboard) > 0 {
+		m.woken.Signal()
+	}
+	return outcome{again: l.added}
 }
 
 // starsOn is how many stars msg has, normal and super ones, whoever gave them.
@@ -345,30 +436,48 @@ func starsOn(msg *discord.Message) discord.MessageReaction {
 	return discord.MessageReaction{}
 }
 
-// count is how many stars of msg count: one a member, whichever kind they gave, none by its author, a bot,
-// who left or who joined within minMembership. Past maxShown it is one more. It fails with errNotCached
-// when who left can't be told.
-func (m *Module) count(ctx context.Context, msg *discord.Message) (int, error) {
-	given := map[snowflake.ID]bool{}
-	n := starsOn(msg).CountDetails
-	if n.Normal > 0 {
-		if err := m.givers(ctx, msg, discord.MessageReactionTypeNormal, given); err != nil {
-			return 0, err
-		}
-	}
-	if n.Burst > 0 && len(given) <= maxShown {
-		if err := m.givers(ctx, msg, discord.MessageReactionTypeBurst, given); err != nil {
-			return 0, err
-		}
-	}
-	if !m.ready() { // lost while the stars were read
-		return 0, errNotCached
-	}
-	return min(len(given), maxShown+1), nil
+// counted is how many stars a message has.
+type counted struct {
+	stars int  // that count; past maxShown one more
+	left  int  // of who isn't a member any more
+	all   bool // false: there may be more, past maxPages
 }
 
-// givers adds to given those whose star of the kind typ on msg counts, until there are more than maxShown.
-func (m *Module) givers(ctx context.Context, msg *discord.Message, typ discord.MessageReactionType, given map[snowflake.ID]bool) error {
+// keeping is the number for a post that shows shown: who left doesn't lower it, nor raise it.
+func (c counted) keeping(shown int) int {
+	if !c.all {
+		return max(c.stars, shown)
+	}
+	return max(c.stars, min(shown, c.stars+c.left))
+}
+
+// count counts the stars of msg: one a member, whichever kind they gave, none by its author, a bot, who left
+// or who joined within minMembership. It fails with errNotCached when who left can't be told.
+func (m *Module) count(ctx context.Context, msg *discord.Message) (counted, error) {
+	given, gone := map[snowflake.ID]bool{}, map[snowflake.ID]bool{}
+	of, all := starsOn(msg).CountDetails, true
+	for _, kind := range []struct {
+		typ discord.MessageReactionType
+		n   int
+	}{{discord.MessageReactionTypeNormal, of.Normal}, {discord.MessageReactionTypeBurst, of.Burst}} {
+		if kind.n == 0 || len(given) > maxShown {
+			continue
+		}
+		whole, err := m.givers(ctx, msg, kind.typ, given, gone)
+		if err != nil {
+			return counted{}, err
+		}
+		all = all && whole
+	}
+	if !m.ready() { // lost while the stars were read
+		return counted{}, errNotCached
+	}
+	return counted{stars: min(len(given), maxShown+1), left: len(gone), all: all}, nil
+}
+
+// givers adds to given those whose star of the kind typ on msg counts, until there are more than maxShown, and
+// to gone those who left. It reports whether it saw enough: all of them, or that many.
+func (m *Module) givers(ctx context.Context, msg *discord.Message, typ discord.MessageReactionType, given, gone map[snowflake.ID]bool) (bool, error) {
 	var last snowflake.ID
 	for range maxPages {
 		users, err := call(ctx, func(opt rest.RequestOpt) ([]discord.User, error) {
@@ -376,26 +485,32 @@ func (m *Module) givers(ctx context.Context, msg *discord.Message, typ discord.M
 			return m.rest.GetReactions(msg.ChannelID, msg.ID, url.PathEscape(star), typ, from, pageSize, opt)
 		})
 		if err != nil {
-			return err
+			return false, err
 		}
 		for i := range users {
 			last = max(last, users[i].ID)
-			if m.counts(&users[i], msg.Author.ID) {
-				given[users[i].ID] = true
+			switch u := &users[i]; {
+			case u.Bot || u.System || u.ID == msg.Author.ID:
+			case !m.isMember(u.ID):
+				gone[u.ID] = true
+			case m.counts(u.ID):
+				given[u.ID] = true
 			}
 		}
 		if len(users) < pageSize || len(given) > maxShown {
-			return nil
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 
-// counts reports whether a star of u on a message of author counts.
-func (m *Module) counts(u *discord.User, author snowflake.ID) bool {
-	if u.Bot || u.System || u.ID == author {
-		return false
-	}
-	mem, ok := m.caches.Member(m.guild, u.ID)
+func (m *Module) isMember(user snowflake.ID) bool {
+	_, ok := m.caches.Member(m.guild, user)
+	return ok
+}
+
+// counts reports whether a star of member counts: not in their first day.
+func (m *Module) counts(member snowflake.ID) bool {
+	mem, ok := m.caches.Member(m.guild, member)
 	return ok && mem.JoinedAt != nil && m.now().Sub(*mem.JoinedAt) >= minMembership
 }

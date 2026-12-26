@@ -81,7 +81,7 @@ func refused(c channelCache, starboard, ch discord.GuildChannel) refusal {
 	}
 	roles := slices.Collect(c.Roles(starboard.GuildID()))
 	// The channels are cached before the roles after an outage, and without those nobody would be shut out.
-	if !slices.ContainsFunc(roles, func(r discord.Role) bool { return r.ID == starboard.GuildID() }) {
+	if !hasEveryone(roles, starboard.GuildID()) {
 		return refusedUnknown
 	}
 	if _, ok := shutOut(roles, starboard, source); ok {
@@ -105,6 +105,89 @@ func overwriteOf(ch discord.GuildChannel, role snowflake.ID) overwrite {
 	return overwrite{allow: o.Allow, deny: o.Deny}
 }
 
+// rightsIn are those of @everyone and of each other role but the bots'.
+func rightsIn(roles []discord.Role, starboard, source discord.GuildChannel) (rights, []rights) {
+	guild := starboard.GuildID()
+	everyone := rights{id: guild, board: overwriteOf(starboard, guild), src: overwriteOf(source, guild)}
+	others := make([]rights, 0, len(roles))
+	for i := range roles {
+		r := &roles[i]
+		switch {
+		case r.ID == guild:
+			everyone.base = r.Permissions
+		case r.Tags != nil && r.Tags.BotID != nil:
+		default:
+			others = append(others, rights{id: r.ID, base: r.Permissions, board: overwriteOf(starboard, r.ID), src: overwriteOf(source, r.ID)})
+		}
+	}
+	return everyone, others
+}
+
+// can is whether a member with the roles a and b sees the starboard, and whether they have need in the
+// source.
+func can(everyone, a, b *rights, need discord.Permissions) (sees, reads bool) {
+	base := everyone.base | a.base | b.base
+	if base.Has(discord.PermissionAdministrator) {
+		return true, true
+	}
+	in := func(e, a, b overwrite) discord.Permissions {
+		return (base|e.allow)&^e.deny&^(a.deny|b.deny) | a.allow | b.allow
+	}
+	return in(everyone.board, a.board, b.board).Has(discord.PermissionViewChannel), in(everyone.src, a.src, b.src).Has(need)
+}
+
+// access is what those the starboard is open to have of a channel whose messages are on it.
+type access uint8
+
+const (
+	accessUnknown access = iota // not cached
+	accessOpen
+	accessClosed
+	accessHidden // the bot can't see it, which says nothing of the members
+)
+
+func (a access) shut() bool { return a == accessClosed || a == accessHidden }
+
+// accessOf is whether who the starboard is open to, @everyone or else each role that sees it alone, can read
+// source, a channel that is no thread. A role that is only kept out of source stops new posts (refused) and
+// changes nothing here.
+func accessOf(c channelCache, starboard, source snowflake.ID) access {
+	board, ok := c.Channel(starboard)
+	src, here := c.Channel(source)
+	if !ok || !here || hidden(board) {
+		return accessUnknown
+	}
+	if hidden(src) {
+		return accessHidden
+	}
+	roles := slices.Collect(c.Roles(board.GuildID()))
+	if !hasEveryone(roles, board.GuildID()) {
+		return accessUnknown
+	}
+	if ageRestricted(src) && !ageRestricted(board) || lockedOut(roles, board, src) {
+		return accessClosed
+	}
+	return accessOpen
+}
+
+// lockedOut reports whether who board is open to by roles can't read src.
+func lockedOut(roles []discord.Role, board, src discord.GuildChannel) bool {
+	need, none := pickers.ToRead(src.Type()), rights{}
+	everyone, others := rightsIn(roles, board, src)
+	if sees, reads := can(&everyone, &none, &none, need); sees {
+		return !reads
+	}
+	return slices.ContainsFunc(others, func(r rights) bool {
+		sees, reads := can(&everyone, &r, &none, need)
+		return sees && !reads
+	})
+}
+
+// hasEveryone reports whether roles are guild's: without @everyone they aren't cached.
+func hasEveryone(roles []discord.Role, guild snowflake.ID) bool {
+	return slices.ContainsFunc(roles, func(r discord.Role) bool { return r.ID == guild })
+}
+
 // shutOut finds roles that together see starboard and can't read source; false when there are none, so
 // that whoever sees the starboard by their roles can read it. It answers one role, or two, or only
 // @everyone, whose ID is the server's.
@@ -115,30 +198,12 @@ func overwriteOf(ch discord.GuildChannel, role snowflake.ID) overwrite {
 // with one role the source denies what is missing, lacks it there as the whole set does. Overwrites for
 // one member, and the roles of bots, don't count.
 func shutOut(roles []discord.Role, starboard, source discord.GuildChannel) ([]snowflake.ID, bool) {
-	guild := starboard.GuildID()
 	need := pickers.ToRead(source.Type())
-	everyone := rights{id: guild, board: overwriteOf(starboard, guild), src: overwriteOf(source, guild)}
-	all := make([]rights, 1, len(roles)+1) // the first gives and takes nothing: @everyone alone
-	all[0].id = guild
-	for i := range roles {
-		r := &roles[i]
-		switch {
-		case r.ID == guild:
-			everyone.base = r.Permissions
-		case r.Tags != nil && r.Tags.BotID != nil:
-		default:
-			all = append(all, rights{id: r.ID, base: r.Permissions, board: overwriteOf(starboard, r.ID), src: overwriteOf(source, r.ID)})
-		}
-	}
+	everyone, others := rightsIn(roles, starboard, source)
+	all := append([]rights{{id: everyone.id}}, others...) // the first gives and takes nothing: @everyone alone
 	shut := func(w, d *rights) bool {
-		base := everyone.base | w.base | d.base
-		if base.Has(discord.PermissionAdministrator) {
-			return false
-		}
-		in := func(e, a, b overwrite) discord.Permissions {
-			return (base|e.allow)&^e.deny&^(a.deny|b.deny) | a.allow | b.allow
-		}
-		return in(everyone.board, w.board, d.board).Has(discord.PermissionViewChannel) && !in(everyone.src, w.src, d.src).Has(need)
+		sees, reads := can(&everyone, w, d, need)
+		return sees && !reads
 	}
 	for i := range all {
 		w := &all[i]

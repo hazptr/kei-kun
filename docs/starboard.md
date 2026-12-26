@@ -9,13 +9,13 @@ About 5 seconds after a message has enough stars, the bot posts in the starboard
 message's channel and date, **Open** (a link to it), the author's name, the text, and up to 10 pictures and videos. Nobody is pinged. Other
 files are named only. Text over 3,500 characters is cut.
 
-The number follows within 30 seconds, for a post older than an hour within 10 minutes. An edit of the original shows
-with the next change of the number.
+The number follows within 30 seconds, for a post older than an hour within 10 minutes. An edit of the original shows after about
+5 seconds, with the same limits.
 
 ## Which stars count
 
-⭐ only, normal and super reactions; who gives both counts once. Not those of the author, of bots, of members who left, and of
-members who joined less than 24 hours ago. So the starboard can show fewer than there are under the message. More than
+⭐ only, normal and super reactions; who gives both counts once. Not those of the author, of bots, of members who left before, and of
+members who joined less than 24 hours ago. The number on a post doesn't fall when somebody leaves. So the starboard can show fewer than there are under the message. More than
 1,000 read `1,000+`.
 
 ## Which messages
@@ -47,10 +47,42 @@ a text with `||` had to be cut. In a text with `||` no picture of a link is show
 
 ## Taking a post off
 
-Delete the bot's post, like any message. Its original isn't posted again: the bot notices when the original's number
-changes next.
+Delete the bot's post, like any message. Its original is never posted again, and there is no undo.
 
-The bot doesn't delete posts itself: one stays when its original is deleted, loses its stars, or its channel is closed.
+## When a post goes by itself
+
+| | | More stars post it again |
+|---|---|---|
+| Its stars were taken back or cleared | When the message has fewer than half of the stars it needed when it was posted: of 5, at 2 | yes |
+| Its original is deleted, by anyone, or with its thread or channel | At once | – |
+| Its original is edited until nothing can be shown, or Discord flags a picture in it | After about 5 seconds | yes, once it can be shown |
+| Discord flags a picture in the post itself | At once | no |
+| Its channel is closed to people who see the starboard | See below | yes, once it is open |
+| The author's data is deleted (*Delete data*) | Within a minute; while Starboard is Off, when it next runs | no |
+
+A post stays when its author or those who gave the stars leave, and when its channel becomes an ignored one. When the starboard itself is deleted, its
+posts are gone, and their messages can be posted in the next one.
+
+**Closed channels.** Once a minute the channels of the posts are compared with the starboard. If @everyone sees the starboard and can't read
+a post's channel any more, it is closed. For a starboard not everyone sees, it is each role that sees it. A channel that became age-restricted
+while the starboard isn't is closed too. A role that is only kept out of a channel stops new posts from it; the old ones stay.
+
+New posts from a closed channel stop at once. Those that are up go when it has been closed for **10 minutes**, the newest first, one a
+second, until none is left or the channel is open again. A channel the bot can't see itself says nothing about the members: there it takes **24 hours**. That
+is also so for a channel closed to everyone that the bot has no access to of its own.
+Meanwhile Health says how many posts go and when, and opening the channel, or letting the bot see it, undoes it: found open once, a channel waits from the start when it is closed again. The wait goes
+on over restarts and outages, but after each the channel must be seen closed for 10 minutes before a post goes. Nothing goes while the bot isn't connected. While a channel is closed its posts aren't updated; when it opens they are.
+
+**Not on a guess.** A post goes only after an event or an answer of Discord that says so, never because a channel, a member or the original
+couldn't be read, nor because Discord answers a message without its content (the Message Content intent is off). So a message
+edited down to a sticker keeps its post. A deletion Discord fails is tried until it is done.
+
+**After a restart** the originals of the newest 500 posts of the last 30 days are read again, one a second, for what happened
+meanwhile; then all others, one every 5 seconds, so 7,000 posts take ten hours. The same follows a lost connection to Discord that missed events. The
+older ones then go on where they were.
+
+A post staff delete while the bot is away is noticed when the bot next changes or deletes it. Its original isn't posted again either. In a flood of messages an
+edit can be missed: the post shows it at the next star, edit or restart.
 
 ## Setting up
 
@@ -64,13 +96,13 @@ The bot doesn't delete posts itself: one stays when its original is deleted, los
 | *Stars needed* | 1 to 50, 5 by default. For new posts |
 | *Ignored channels* | At most 25; nothing from them, nor from their threads |
 
-The bot needs View Channel, Send Messages and Read Message History, all in its invite. A voice channel also takes Connect: where the
+The bot needs View Channel, Send Messages and Read Message History, all in its invite. Pictures don't need Embed Links. A voice channel also takes Connect: where the
 bot may not join, it is left out.
 
 ## Modes
 
-- **Off**: nothing is counted, and what is up stays. Messages that got their stars meanwhile aren't posted later, unless they get another one.
-- **Shadow**: counts and checks as On does and posts nothing. The [shadow log](shadowlog.md) gets an entry a message, with its stars.
+- **Off**: nothing is counted, and what is up stays. On again, the bot reads the originals as after a restart. Messages that got their stars meanwhile aren't posted later, unless they get another one.
+- **Shadow**: counts and checks as On does, posts nothing, and leaves the posts of an earlier run as they are. The [shadow log](shadowlog.md) gets an entry a message, with its stars.
 
 ## Health
 
@@ -82,18 +114,22 @@ bot may not join, it is left out.
 | `Missing: Send Messages.` | What the bot lacks in the starboard channel |
 | `Last post refused` | Discord refused it; the next one that works clears this |
 | `Limit reached: 10 posts an hour` | Messages were held back within the hour |
+| `Channel closed: 30 posts go in 10 min` | Members who see the starboard can't read that channel any more. Open it to keep the posts, see [above](#when-a-post-goes-by-itself) |
+| `Channel hidden from the bot: 30 posts go in 1 d` | Give the bot View Channel there to keep them |
+| `Deleting 30 posts of closed channels` | The wait is over |
+| `Posts not removed` | One has waited 15 minutes to be deleted, for example because the bot can't see the starboard it is in |
 
 Technical: *Stars skipped* are those on a message past the 2,000 that wait at once. They count with its next star.
 
 Counting starts once 95% of the server's members are cached, or members would count as gone. After a restart, a star that was given
 less than 5 seconds before it, or while the bot was away, counts with the message's next one.
 
-A post whose answer was lost is looked for among the last 100 messages of the starboard before anything is posted, so there is no
+A post whose answer was lost is looked for among the 100 messages that followed in the starboard before anything is posted, so there is no
 second one.
 
 ## Privacy
 
-- **Stored**: which messages are up, with their author, channel and number of stars, while they are; of one taken off, that it was, until the message is
+- **Stored**: which messages are up, with their author, channel, number of stars and a checksum of what is shown (to tell an edit), while they are; of one taken off, only that it was, until the message is
   30 days old. Never who starred, the text, a name or a picture. Pictures are shown by their link.
-- **[Delete data](dashboard.md#delete-data)** takes the author out of these rows, and their messages are never posted again. The posts that are up stay.
+- **[Delete data](dashboard.md#delete-data)** takes the author out of these rows and their posts off the starboard. Their messages that were on it are never posted again.
 - The log has message and channel IDs, never text or members.

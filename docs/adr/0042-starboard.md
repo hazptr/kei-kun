@@ -22,15 +22,25 @@ must not carry a message to people who can't read it where it is, or keep up wha
    [access](0018-access-control.md). Overwrites of single members don't count: one member shut out of a channel by name would end the starboard for everyone.
    An age-restricted channel needs an age-restricted starboard.
 3. **The post links to the pictures and copies none.** It is a container with a gallery, as a bot can't put a video in an embed. A CDN link without its
-   parameters is renewed by Discord itself: tried on posts whose links had run out, also after an edit. What is a spoiler
+   parameters is renewed by Discord itself: tried on posts whose links had run out, also after an edit. It takes no Embed Links. What is a spoiler
    stays one; where a cut or a link could uncover it, the whole post is, or the picture is left out. What Discord flagged isn't posted.
    Nobody is pinged, said on edits too.
-4. **The row comes before the post.** After a crash or an answer that never came, the bot looks for its link to the original in the starboard's last 100
-   messages: found, the post is taken over; else it is sent again with the same nonce, which is in the row and which Discord takes once. Each posting has a nonce
-   of its own: one of the original alone would, right after a deletion, get the deleted post back instead of a new one. Only Discord says that the starboard
-   is deleted, never the cache.
-5. **A post goes with its original.** The table holds what that takes: the original's channel and its parent, the stars it needed, and the marks
-   *to be deleted* and *never again*. The deletions are a change of their own; until it is in, the feature isn't meant to be On in production.
+4. **The row comes before the post.** After a crash or an answer that never came, the bot looks for its link to the original in the 100 messages that followed
+   there: found, the post is taken over; else it is sent again with the same nonce, which is in the row and which Discord takes once. Each posting has a nonce
+   of its own: one of the original alone would, right after a deletion, get the deleted post back instead of a new one. For the same reason a post lost with
+   a deleted starboard gets a new nonce. Only Discord says that the starboard is deleted, never the cache.
+5. **A post goes with its original**, its stars (under half of those it needed, or it would come and go at the limit) and its channel, on a sure
+   answer only: an event, or what Discord says. The stars are those under the message, not those that count: members leave all the time, and that takes no star back.
+   A message answered with nothing in it is no answer: the bot gets that without the Message Content intent. The posts that are up are held in memory, where each edit and deletion is looked up.
+   An event only decides there; the job stores the mark *to be deleted*, and then the queue deletes, on a worker looks don't use. So a crash or an
+   outage of Discord loses nothing, and a deletion without the mark is staff's: *never again*. What was missed while away is made good by
+   reading the originals again, the newest first and the rest slowly.
+   A closed channel is judged by who the starboard is open to, not by every role as in 2: a *not in #general* role would empty the board.
+   Nor may one slip in the permissions: its posts go only after 10 minutes, with a warning in Health from the start. One the bot can't see
+   waits 24 hours, as that says nothing of the members. Since when it is closed is stored, or a bot
+   restarted every day would never get there. A restart, a new session or a gap in the caches says nothing: after it the channel must be found closed for 10 minutes again,
+   and only finding it open ends the wait.
+   An edit is told by a checksum of what the post shows, which keeps no text and spares the edits that change nothing.
 6. **Limits instead of rules against farming.** At most 10 new posts an hour, messages of the last 30 days, one look in 30 seconds a message, 2,000 messages
    waiting. Stars give no XP, role or ranking, so there is nothing to win.
 7. **Staff take a post off by deleting it.** No command, no capability of its own.
@@ -48,5 +58,7 @@ must not carry a message to people who can't read it where it is, or keep up wha
 - The number can be lower than the one under the message.
 - Stars given while the bot is away count with the message's next star.
 - Stars cost requests: 2,000 on a busy day are under 10,000 of them, one every 9 seconds.
+- A post whose original is deleted while the bot is away stays up until the bot is back and has come to it: seconds for the newest, hours for the oldest.
+- When a private starboard is opened, or a channel is closed, the posts from there can be read for 10 minutes more, or a day where the bot has no access of its own.
 
 No core architecture change. Emoji use brought the reaction events and their intent ([0022](0022-emoji.md)).

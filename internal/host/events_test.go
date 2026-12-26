@@ -63,9 +63,10 @@ func TestEveryEventInTheTable(t *testing.T) {
 		"GuildAuditLogEntryCreate": func(g snowflake.ID) bot.Event {
 			return discordtest.AuditLogEntry(nil, g, discord.AuditLogEntry{ID: 4})
 		},
-		"GuildJoin":  func(g snowflake.ID) bot.Event { return discordtest.GuildJoin(nil, g) },
-		"GuildReady": func(g snowflake.ID) bot.Event { return discordtest.GuildReady(nil, g) },
-		"GuildLeave": func(g snowflake.ID) bot.Event { return discordtest.GuildLeave(nil, g) },
+		"GuildJoin":      func(g snowflake.ID) bot.Event { return discordtest.GuildJoin(nil, g) },
+		"GuildReady":     func(g snowflake.ID) bot.Event { return discordtest.GuildReady(nil, g) },
+		"GuildAvailable": func(g snowflake.ID) bot.Event { return discordtest.GuildAvailable(nil, g) },
+		"GuildLeave":     func(g snowflake.ID) bot.Event { return discordtest.GuildLeave(nil, g) },
 	}
 	for name, b := range build {
 		t.Run(name, func(t *testing.T) {
@@ -89,6 +90,7 @@ func TestEveryEventInTheTable(t *testing.T) {
 				see[*events.GuildAuditLogEntryCreate](s, "GuildAuditLogEntryCreate", &got)
 				see[*events.GuildJoin](s, "GuildJoin", &got)
 				see[*events.GuildReady](s, "GuildReady", &got)
+				see[*events.GuildAvailable](s, "GuildAvailable", &got)
 				see[*events.GuildLeave](s, "GuildLeave", &got)
 			}})
 			start(t, h)

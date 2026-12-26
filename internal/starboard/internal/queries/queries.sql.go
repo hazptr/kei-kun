@@ -11,17 +11,12 @@ import (
 )
 
 const block = `-- name: Block :exec
-UPDATE starboard_posts SET post_id = NULL, blocked = true, removing = false WHERE message_id = $1 AND post_id = $2::bigint
+UPDATE starboard_posts SET post_id = NULL, blocked = true, removing = false, stars = 0, shown = 0 WHERE message_id = ANY($1::bigint[])
 `
 
-type BlockParams struct {
-	MessageID int64
-	PostID    int64
-}
-
-// Staff deleted the post: its message is never posted again.
-func (q *Queries) Block(ctx context.Context, db DBTX, arg BlockParams) error {
-	_, err := db.Exec(ctx, block, arg.MessageID, arg.PostID)
+// Staff deleted these posts: their messages are never posted again. What they showed is forgotten.
+func (q *Queries) Block(ctx context.Context, db DBTX, messages []int64) error {
+	_, err := db.Exec(ctx, block, messages)
 	return err
 }
 
@@ -36,10 +31,10 @@ func (q *Queries) Drop(ctx context.Context, db DBTX, messageID int64) error {
 }
 
 const eraseAuthor = `-- name: EraseAuthor :exec
-UPDATE starboard_posts SET removing = removing OR NOT blocked, blocked = true, author_id = NULL WHERE author_id = $1
+UPDATE starboard_posts SET removing = removing OR NOT blocked, blocked = true, author_id = NULL, stars = 0, shown = 0 WHERE author_id = $1
 `
 
-// Takes a member's messages off for good; the rows no longer say whose they were.
+// Takes a member's messages off for good; the rows no longer say whose they were, nor what was shown.
 func (q *Queries) EraseAuthor(ctx context.Context, db DBTX, authorID *int64) error {
 	_, err := db.Exec(ctx, eraseAuthor, authorID)
 	return err
@@ -61,13 +56,18 @@ func (q *Queries) Expire(ctx context.Context, db DBTX, arg ExpireParams) error {
 }
 
 const get = `-- name: Get :one
-SELECT post_channel_id, post_id, stars, posted_at, nonce, removing, blocked FROM starboard_posts WHERE message_id = $1
+SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, posted_at, nonce, removing, blocked
+FROM starboard_posts WHERE message_id = $1
 `
 
 type GetRow struct {
+	ChannelID     int64
+	ParentID      *int64
 	PostChannelID int64
 	PostID        *int64
 	Stars         int32
+	Shown         int64
+	Needed        int16
 	PostedAt      time.Time
 	Nonce         string
 	Removing      bool
@@ -79,9 +79,13 @@ func (q *Queries) Get(ctx context.Context, db DBTX, messageID int64) (GetRow, er
 	row := db.QueryRow(ctx, get, messageID)
 	var i GetRow
 	err := row.Scan(
+		&i.ChannelID,
+		&i.ParentID,
 		&i.PostChannelID,
 		&i.PostID,
 		&i.Stars,
+		&i.Shown,
+		&i.Needed,
 		&i.PostedAt,
 		&i.Nonce,
 		&i.Removing,
@@ -90,28 +94,40 @@ func (q *Queries) Get(ctx context.Context, db DBTX, messageID int64) (GetRow, er
 	return i, err
 }
 
-const open = `-- name: Open :many
-SELECT message_id, channel_id FROM starboard_posts
-WHERE guild_id = $1 AND post_id IS NULL AND NOT blocked AND NOT removing
-ORDER BY message_id
+const listed = `-- name: Listed :many
+SELECT message_id, channel_id, parent_id, post_channel_id, post_id, removing, closed_at FROM starboard_posts
+WHERE guild_id = $1 AND (removing OR post_id IS NOT NULL OR NOT blocked)
 `
 
-type OpenRow struct {
-	MessageID int64
-	ChannelID int64
+type ListedRow struct {
+	MessageID     int64
+	ChannelID     int64
+	ParentID      *int64
+	PostChannelID int64
+	PostID        *int64
+	Removing      bool
+	ClosedAt      *time.Time
 }
 
-// The messages whose post was about to be sent: nothing says whether it was.
-func (q *Queries) Open(ctx context.Context, db DBTX, guildID int64) ([]OpenRow, error) {
-	rows, err := db.Query(ctx, open, guildID)
+// The messages whose post is up, may be, or is to be deleted.
+func (q *Queries) Listed(ctx context.Context, db DBTX, guildID int64) ([]ListedRow, error) {
+	rows, err := db.Query(ctx, listed, guildID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []OpenRow
+	var items []ListedRow
 	for rows.Next() {
-		var i OpenRow
-		if err := rows.Scan(&i.MessageID, &i.ChannelID); err != nil {
+		var i ListedRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.PostChannelID,
+			&i.PostID,
+			&i.Removing,
+			&i.ClosedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -122,8 +138,24 @@ func (q *Queries) Open(ctx context.Context, db DBTX, guildID int64) ([]OpenRow, 
 	return items, nil
 }
 
+const mark = `-- name: Mark :exec
+UPDATE starboard_posts SET removing = true, blocked = blocked OR $1::boolean
+WHERE message_id = ANY($2::bigint[])
+`
+
+type MarkParams struct {
+	ForGood  bool
+	Messages []int64
+}
+
+// Posts to be deleted, before they are; for_good: their messages are never posted again.
+func (q *Queries) Mark(ctx context.Context, db DBTX, arg MarkParams) error {
+	_, err := db.Exec(ctx, mark, arg.ForGood, arg.Messages)
+	return err
+}
+
 const posted = `-- name: Posted :exec
-UPDATE starboard_posts SET post_id = $2::bigint WHERE message_id = $1
+UPDATE starboard_posts SET post_id = $2::bigint WHERE message_id = $1 AND (removing OR NOT blocked)
 `
 
 type PostedParams struct {
@@ -131,7 +163,7 @@ type PostedParams struct {
 	PostID    int64
 }
 
-// The post is up, also when it is to be deleted meanwhile.
+// The post is up, also when it is to be deleted meanwhile; not when staff deleted it already.
 func (q *Queries) Posted(ctx context.Context, db DBTX, arg PostedParams) error {
 	_, err := db.Exec(ctx, posted, arg.MessageID, arg.PostID)
 	return err
@@ -166,23 +198,103 @@ func (q *Queries) PostedSince(ctx context.Context, db DBTX, arg PostedSinceParam
 	return items, nil
 }
 
-const setStars = `-- name: SetStars :exec
-UPDATE starboard_posts SET stars = $2 WHERE message_id = $1
+const removing = `-- name: Removing :many
+SELECT message_id, channel_id, parent_id, post_channel_id, post_id, removing, closed_at FROM starboard_posts
+WHERE guild_id = $1 AND removing
 `
 
-type SetStarsParams struct {
-	MessageID int64
-	Stars     int32
+type RemovingRow struct {
+	MessageID     int64
+	ChannelID     int64
+	ParentID      *int64
+	PostChannelID int64
+	PostID        *int64
+	Removing      bool
+	ClosedAt      *time.Time
 }
 
-func (q *Queries) SetStars(ctx context.Context, db DBTX, arg SetStarsParams) error {
-	_, err := db.Exec(ctx, setStars, arg.MessageID, arg.Stars)
+func (q *Queries) Removing(ctx context.Context, db DBTX, guildID int64) ([]RemovingRow, error) {
+	rows, err := db.Query(ctx, removing, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RemovingRow
+	for rows.Next() {
+		var i RemovingRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.PostChannelID,
+			&i.PostID,
+			&i.Removing,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setClosed = `-- name: SetClosed :exec
+UPDATE starboard_posts SET closed_at = $1 WHERE message_id = ANY($2::bigint[])
+`
+
+type SetClosedParams struct {
+	At       *time.Time
+	Messages []int64
+}
+
+// Since when the channel of these messages is closed; NULL: it is open.
+func (q *Queries) SetClosed(ctx context.Context, db DBTX, arg SetClosedParams) error {
+	_, err := db.Exec(ctx, setClosed, arg.At, arg.Messages)
+	return err
+}
+
+const setShown = `-- name: SetShown :exec
+UPDATE starboard_posts SET stars = $2, shown = $3 WHERE message_id = $1 AND NOT blocked
+`
+
+type SetShownParams struct {
+	MessageID int64
+	Stars     int32
+	Shown     int64
+}
+
+func (q *Queries) SetShown(ctx context.Context, db DBTX, arg SetShownParams) error {
+	_, err := db.Exec(ctx, setShown, arg.MessageID, arg.Stars, arg.Shown)
+	return err
+}
+
+const settleBlocked = `-- name: SettleBlocked :exec
+UPDATE starboard_posts SET post_id = NULL, removing = false, stars = 0, shown = 0
+WHERE message_id = ANY($1::bigint[]) AND blocked
+`
+
+// The posts of these messages are gone: those never to be posted again are remembered.
+func (q *Queries) SettleBlocked(ctx context.Context, db DBTX, messages []int64) error {
+	_, err := db.Exec(ctx, settleBlocked, messages)
+	return err
+}
+
+const settleRest = `-- name: SettleRest :exec
+DELETE FROM starboard_posts WHERE message_id = ANY($1::bigint[]) AND NOT blocked
+`
+
+// The others can be posted again.
+func (q *Queries) SettleRest(ctx context.Context, db DBTX, messages []int64) error {
+	_, err := db.Exec(ctx, settleRest, messages)
 	return err
 }
 
 const start = `-- name: Start :execrows
-INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, needed, posted_at, nonce)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, posted_at, nonce)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (message_id) DO NOTHING
 `
 
@@ -194,6 +306,7 @@ type StartParams struct {
 	AuthorID      *int64
 	PostChannelID int64
 	Stars         int32
+	Shown         int64
 	Needed        int16
 	PostedAt      time.Time
 	Nonce         string
@@ -209,6 +322,7 @@ func (q *Queries) Start(ctx context.Context, db DBTX, arg StartParams) (int64, e
 		arg.AuthorID,
 		arg.PostChannelID,
 		arg.Stars,
+		arg.Shown,
 		arg.Needed,
 		arg.PostedAt,
 		arg.Nonce,
@@ -220,7 +334,7 @@ func (q *Queries) Start(ctx context.Context, db DBTX, arg StartParams) (int64, e
 }
 
 const up = `-- name: Up :one
-SELECT count(*)::bigint FROM starboard_posts WHERE guild_id = $1 AND post_id IS NOT NULL
+SELECT count(*)::bigint FROM starboard_posts WHERE guild_id = $1 AND post_id IS NOT NULL AND NOT removing
 `
 
 func (q *Queries) Up(ctx context.Context, db DBTX, guildID int64) (int64, error) {

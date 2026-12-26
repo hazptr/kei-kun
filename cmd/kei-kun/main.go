@@ -322,7 +322,7 @@ type botSelf struct{ c *bot.Client }
 // ID is the bot's user ID (bot.Client.ID).
 func (s botSelf) ID() snowflake.ID { return s.c.ID() }
 
-// gatewayState is what status and healthcheck read from the client's gateway.
+// gatewayState is what status, healthcheck and the starboard read from the client's gateway.
 type gatewayState interface {
 	Latency() time.Duration
 	Status() gateway.Status
@@ -397,7 +397,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	mods := []core.Module{guard, posts, acc, images, shadow}
 	// ctx is Resume's (fb); the modules' own jobs and handlers start from the host's contexts.
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
-		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
+		cfg: cfg, guild: guild, set: set, pool: pool, client: client, gw: gw, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, members: guard, cards: newCardParts(guild, pool, log), log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), github: newGitHub(cfg, log), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
@@ -468,6 +468,7 @@ type featureDeps struct {
 	set    botSettings
 	pool   *pgxpool.Pool
 	client *bot.Client
+	gw     gatewayState
 	acc    *access.Service
 	cs     *cases.Service
 	ppl    *people.Resolver
@@ -775,7 +776,7 @@ func starboardModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(starboard.Name, d.set.starboard.problems, func(out discordOut) core.Module {
 		return starboard.New(starboard.Deps{
 			Settings: d.set.starboard.src, Pool: d.pool, GuildID: d.guild, REST: out.noRetry, Caches: d.client.Caches, Members: d.members,
-			Self: botSelf{d.client}, Locales: d.pick, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
+			Gateway: d.gw, Self: botSelf{d.client}, Locales: d.pick, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
 		})
 	})
 }
@@ -899,7 +900,7 @@ func staticModules() []staticModule {
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 		{name: reports.Name, feature: true, st: settings.Static{Permissions: reports.Permissions, Capabilities: reports.Capabilities()}},
 		{name: quotes.Name, feature: true, offNote: quotes.OffNote(), st: settings.Static{Permissions: quotes.Permissions}},
-		{name: starboard.Name, feature: true, shadow: true, st: settings.Static{Permissions: starboard.Permissions}},
+		{name: starboard.Name, feature: true, shadow: true, offNote: starboard.OffNote(), st: settings.Static{Permissions: starboard.Permissions}},
 	}
 }
 

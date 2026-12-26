@@ -63,7 +63,7 @@ quotes on, invalid: stand-in
 starboard off: stand-in; section
 starboard off, invalid: stand-in; section
 starboard shadow: module; section; events GuildMessageReactionAdd GuildMessageReactionRemove GuildMessageReactionRemoveAll GuildMessageReactionRemoveEmoji; jobs looks actions
-starboard on: module; section; events GuildMessageReactionAdd GuildMessageReactionRemove GuildMessageReactionRemoveAll GuildMessageReactionRemoveEmoji; jobs looks actions expire
+starboard on: module; section; events GuildAvailable GuildChannelDelete GuildMessageDelete GuildMessageDeleteBulk GuildMessageReactionAdd GuildMessageReactionRemove GuildMessageReactionRemoveAll GuildMessageReactionRemoveEmoji GuildMessageUpdate GuildReady ThreadDelete; jobs looks actions expire
 starboard on, invalid: stand-in; section
 all off:
   modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) botmsg(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) starboard(stand-in) botprofile status healthcheck permissions cmdsync dashboard

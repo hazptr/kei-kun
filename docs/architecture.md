@@ -444,8 +444,8 @@ its row in the same branch. In normal use nearly all of these are close to empty
 |---|---|---|
 | Host: `modlog`'s shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the chain's shard queues | 10,000 events, 24 MiB | 26.7 MiB |
-| Host: the shard queues of `botmsg`, `cmdsync`, `levels` and `quotes` | 10,000 events, 4 MiB each | 4.5 MiB each |
-| Host: the shard queues of `emoji` and `starboard` (reactions) | 10,000 events, 2 MiB each | 2.2 MiB each |
+| Host: the shard queues of `botmsg`, `cmdsync`, `levels`, `quotes` and `starboard` | 10,000 events, 4 MiB each | 4.5 MiB each |
+| Host: the shard queue of `emoji` (reactions) | 10,000 events, 2 MiB | 2.2 MiB |
 | Host: `shadowlog`'s shard queues | 10,000 events, 4 MiB | ~0, its handlers wait for nothing |
 | Host: interactions in progress | one goroutine each, under the command's time limit | 5 MiB |
 | `antispam`: the action queue | 1000 items, 512 MiB; half of each for delete batches | 569 MiB |
@@ -489,7 +489,8 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
 | `emoji`: who used which emoji today, and the uses not yet saved | 200,000 pairs | 7 MiB, measured |
 | `quotes`: the cooldowns | 2000 members and channels | 0.3 MiB |
-| `starboard`: messages waiting for a look or at rest, and the queue | 4000 messages, 2000 items | 2 MiB |
+| `starboard`: messages waiting for a look or at rest, and the queue | 4000 messages, 2600 items | 2 MiB |
+| `starboard`: the posts that are up | 10 more an hour at most, 110 bytes each, and 8 while their originals are read again | 9 MiB a year at that rate, measured; 1 MiB at 20 a day |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |
 | `tags`: cooldowns and paused channels | 1000 channels each | 1 MiB |

@@ -47,6 +47,14 @@ func TestHealth(t *testing.T) {
 		}
 		e.m.looks.dropped = 12
 	})
+	shut := func(e *env, extra string) {
+		e.up(general, nil)
+		e.up(forumPost, nil)
+		addChannel[discord.GuildTextChannel](t, e.client.Caches, general, 0, "general", extra)
+		e.after(sweepEvery)
+	}
+	add("channel closed", func(e *env) { shut(e, `,"nsfw":true`) })
+	add("channel hidden", func(e *env) { shut(e, `,"flags":131072`) })
 	add("before the server is cached", func(e *env) { e.client.Caches.RemoveGuild(discordtest.GuildID) })
 	add("no database", func(e *env) { e.pool.Close() })
 	healthtest.Golden(t, cases)

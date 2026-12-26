@@ -85,7 +85,8 @@ func TestContent(t *testing.T) {
 		},
 
 		{"empty", discord.Message{Content: " \n"}, content{}, unshownEmpty},
-		{"sticker", discord.Message{StickerItems: []discord.MessageSticker{{Name: "s"}}}, content{}, unshownEmpty},
+		{"nothing", discord.Message{}, content{}, unshownBlank},
+		{"sticker", discord.Message{StickerItems: []discord.MessageSticker{{Name: "s"}}}, content{}, unshownBlank},
 		{"file", discord.Message{Attachments: []discord.Attachment{attachment("a.pdf", "application/pdf", 0, 0)}}, content{}, unshownEmpty},
 		{"sound", discord.Message{Attachments: []discord.Attachment{attachment("a.mp3", "audio/mpeg", 0, 0)}}, content{}, unshownEmpty},
 		{"voice message", discord.Message{Content: "x", Flags: discord.MessageFlagIsVoiceMessage}, content{}, unshownKind},

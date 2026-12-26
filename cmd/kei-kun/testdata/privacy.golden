@@ -44,7 +44,7 @@ That you may not file issues: who decided it, and why | Against abuse | When it 
 Emoji you suggest: the image, its name, and that it was you | So staff can decide which to add | Until staff decide, 30 days at most, or as long after a vote
 Quotes: which messages were quoted, whose, and by whom, not their text | To remove a quote with its message, and to quote a message only once | 365 days after the quote
 Quotes: that you don't want to be quoted | To respect it | Until you allow quotes again, even if you ask to delete your data
-Which messages are on the starboard: author, channel, number of stars | To update and remove them | While they are up; one taken off, until the message is 30 days old
+Which messages are on the starboard: author, channel, number of stars, and a checksum of the content | To update and remove them | While they are up; one taken off, until the message is 30 days old
 What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
 
 ### If you are staff
@@ -115,7 +115,7 @@ That you may not file issues: who decided it, and why | Against abuse | Until yo
 Emoji you suggest: the image, its name, and that it was you | So staff can decide which to add | Until you ask us to delete it, while this feature is off
 Quotes: which messages were quoted, whose, and by whom, not their text | To remove a quote with its message, and to quote a message only once | Until you ask us to delete it, while this feature is off
 Quotes: that you don't want to be quoted | To respect it | Until you allow quotes again, even if you ask to delete your data
-Which messages are on the starboard: author, channel, number of stars | To update and remove them | Until you ask us to delete it, while this feature is off
+Which messages are on the starboard: author, channel, number of stars, and a checksum of the content | To update and remove them | Until you ask us to delete it, while this feature is off
 What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
 
 ### If you are staff

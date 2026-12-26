@@ -475,6 +475,18 @@ func restError(status int, code rest.JSONErrorCode) *rest.Error {
 	}
 }
 
+// EditLimitBody is the body of the 429 Discord answers from the 4th quick edit of messages older than an hour
+// on, as captured on a test server on 2026-12-26.
+const EditLimitBody = `{"message":"Maximum number of edits to messages older than 1 hour reached.","retry_after":2.754,"global":false,"code":30046}`
+
+// ErrEditLimit is that answer as disgo returns it, its Retry-After in whole seconds.
+func ErrEditLimit() error {
+	e := restError(http.StatusTooManyRequests, rest.JSONErrorCodeMaximumEditsToMessagesOlderThan1HourReached)
+	e.Response.Header = http.Header{"Retry-After": {"3"}, "X-Ratelimit-Scope": {"shared"}}
+	e.RsBody = []byte(EditLimitBody)
+	return e
+}
+
 // FormError is the 400 Discord answers for a body it refuses, naming the refused fields as in its
 // JSON's errors.
 func FormError(errs string) error {

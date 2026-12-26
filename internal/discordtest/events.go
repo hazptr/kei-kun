@@ -149,6 +149,14 @@ func GuildJoin(c *bot.Client, guildID snowflake.ID) *events.GuildJoin {
 	}
 }
 
+// GuildAvailable returns the GUILD_CREATE event disgo dispatches at the end of a guild's outage.
+func GuildAvailable(c *bot.Client, guildID snowflake.ID) *events.GuildAvailable {
+	return &events.GuildAvailable{
+		GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID},
+		Guild:        discord.CacheGuild{Guild: discord.Guild{ID: guildID}},
+	}
+}
+
 // GuildReady returns the GUILD_CREATE event disgo dispatches for a guild in READY's list.
 func GuildReady(c *bot.Client, guildID snowflake.ID) *events.GuildReady {
 	return &events.GuildReady{

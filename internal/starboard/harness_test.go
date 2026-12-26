@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -66,7 +67,12 @@ type lossyREST struct {
 	behind   bool              // the next list of messages misses the last
 	during   map[string]func() // runs once, when the call is made
 	edits    rest.Channels     // takes the edits; nil: the fake
-	editing  sync.Mutex        // one edit at a time through edits: disgo's limiter reads a bucket for its log unlocked
+	now      func() time.Time  // of Discord's IDs
+	seq      snowflake.ID
+	posting  sync.Mutex         // one post at a time, for its ID
+	gone     snowflake.ID       // a deleted channel
+	landed   func(snowflake.ID) // runs when a post was made, before its answer
+	editing  sync.Mutex         // one edit at a time through edits: disgo's limiter reads a bucket for its log unlocked
 }
 
 func (l *lossyREST) take(method string) (lose bool, err error) {
@@ -101,9 +107,16 @@ func (l *lossyREST) CreateMessage(ch snowflake.ID, mc discord.MessageCreate, opt
 	if err != nil {
 		return nil, err
 	}
+	l.posting.Lock()
+	l.seq++
+	l.SetNextMessageID(snowflake.New(l.now()) + 1<<20 + l.seq) // apart from env.message's
 	m, err := l.Rest.CreateMessage(ch, mc, opts...)
+	l.posting.Unlock()
 	if lose {
 		return nil, errLost
+	}
+	if l.landed != nil && err == nil {
+		l.landed(m.ID)
 	}
 	return m, err
 }
@@ -123,6 +136,19 @@ func (l *lossyREST) UpdateMessage(ch, id snowflake.ID, mu discord.MessageUpdate,
 	return l.Rest.UpdateMessage(ch, id, mu, opts...)
 }
 
+func (l *lossyREST) DeleteMessage(ch, id snowflake.ID, opts ...rest.RequestOpt) error {
+	if _, err := l.take(discordtest.MethodDeleteMessage); err != nil {
+		return err
+	}
+	if _, ok := l.Message(id); !ok {
+		if err := l.Rest.DeleteMessage(ch, id, opts...); err != nil { // recorded
+			return err
+		}
+		return discordtest.ErrUnknownMessage
+	}
+	return l.Rest.DeleteMessage(ch, id, opts...)
+}
+
 func (l *lossyREST) GetMessage(ch, id snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
 	if _, err := l.take(discordtest.MethodGetMessage); err != nil {
 		return nil, err
@@ -134,7 +160,7 @@ func (l *lossyREST) GetMessages(ch, around, before, after snowflake.ID, limit in
 	if _, err := l.take(discordtest.MethodGetMessages); err != nil {
 		return nil, err
 	}
-	if ch == uncached {
+	if ch == uncached || ch == l.gone {
 		return nil, discordtest.ErrUnknownChannel
 	}
 	msgs, err := l.Rest.GetMessages(ch, around, before, after, limit, opts...)
@@ -158,6 +184,16 @@ type listed struct{ no atomic.Bool }
 
 func (l *listed) MembersListed() bool { return !l.no.Load() }
 
+// link is the gateway's connection.
+type link struct{ down atomic.Bool }
+
+func (l *link) Status() gateway.Status {
+	if l.down.Load() {
+		return gateway.StatusResuming
+	}
+	return gateway.StatusReady
+}
+
 // env is the module over a fresh database and a faked Discord. 3 stars are needed.
 type env struct {
 	t      *testing.T
@@ -168,6 +204,7 @@ type env struct {
 	clk    *clocktest.Clock
 	set    *settingstest.Live[Settings]
 	listed listed
+	link   link
 	logs   logtest.Log
 	would  shadowlogtest.Log
 	seq    snowflake.ID
@@ -180,6 +217,7 @@ func newEnv(t *testing.T) *env {
 		clk: clocktest.New(time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)),
 		set: settingstest.NewLive(Settings{Channel: board, Needed: 3}),
 	}
+	e.rest.now = e.clk.Now
 	e.client = discordtest.Client(e.rest.Rest)
 	seed(t, e.client.Caches, e.clk.Now())
 	e.start(false)
@@ -190,7 +228,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) start(shadow bool) {
 	e.t.Helper()
 	m := New(Deps{
-		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Members: &e.listed, Self: e.client,
+		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Members: &e.listed, Gateway: &e.link, Self: e.client,
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, Would: &e.would, Now: e.clk.Now, Log: slog.New(&e.logs),
 	})
 	if shadow {
@@ -325,20 +363,25 @@ func (e *env) add(m *discord.Message) {
 	}
 }
 
-// after moves the clock by d, runs the job once and waits for the looks.
-func (e *env) after(d time.Duration) time.Duration {
+// after moves the clock by d, runs the job and waits for the looks and deletions, for as long as they wake it.
+func (e *env) after(d time.Duration) {
 	e.t.Helper()
 	e.clk.Advance(d)
-	wait, err := e.m.step(e.t.Context())
-	if err != nil {
-		e.t.Fatal(err)
+	for woken := true; woken; {
+		if _, err := e.m.step(e.t.Context()); err != nil {
+			e.t.Fatal(err)
+		}
+		select {
+		case <-e.m.queue.Settled():
+		case <-time.After(30 * time.Second):
+			e.t.Fatal("queue never settled")
+		}
+		select {
+		case <-e.m.woken:
+		default:
+			woken = false
+		}
 	}
-	select {
-	case <-e.m.queue.Settled():
-	case <-time.After(30 * time.Second):
-		e.t.Fatal("queue never settled")
-	}
-	return wait
 }
 
 // posts are the bot's messages in the starboard, as Discord has them.

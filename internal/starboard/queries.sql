@@ -1,44 +1,66 @@
 -- name: Get :one
 -- The message's row; no row when it never was on the starboard.
-SELECT post_channel_id, post_id, stars, posted_at, nonce, removing, blocked FROM starboard_posts WHERE message_id = $1;
+SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, posted_at, nonce, removing, blocked
+FROM starboard_posts WHERE message_id = $1;
 
 -- name: Start :execrows
 -- A post about to be sent, before it is; 0 rows when the message has a row.
-INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, needed, posted_at, nonce)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, posted_at, nonce)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (message_id) DO NOTHING;
 
 -- name: Posted :exec
--- The post is up, also when it is to be deleted meanwhile.
-UPDATE starboard_posts SET post_id = sqlc.arg(post_id)::bigint WHERE message_id = $1;
+-- The post is up, also when it is to be deleted meanwhile; not when staff deleted it already.
+UPDATE starboard_posts SET post_id = sqlc.arg(post_id)::bigint WHERE message_id = $1 AND (removing OR NOT blocked);
 
 -- name: Drop :exec
 -- A post that never landed: its message can be posted again.
 DELETE FROM starboard_posts WHERE message_id = $1 AND post_id IS NULL AND NOT blocked AND NOT removing;
 
--- name: SetStars :exec
-UPDATE starboard_posts SET stars = $2 WHERE message_id = $1;
+-- name: SetShown :exec
+UPDATE starboard_posts SET stars = $2, shown = $3 WHERE message_id = $1 AND NOT blocked;
+
+-- name: Listed :many
+-- The messages whose post is up, may be, or is to be deleted.
+SELECT message_id, channel_id, parent_id, post_channel_id, post_id, removing, closed_at FROM starboard_posts
+WHERE guild_id = $1 AND (removing OR post_id IS NOT NULL OR NOT blocked);
+
+-- name: Removing :many
+SELECT message_id, channel_id, parent_id, post_channel_id, post_id, removing, closed_at FROM starboard_posts
+WHERE guild_id = $1 AND removing;
+
+-- name: SetClosed :exec
+-- Since when the channel of these messages is closed; NULL: it is open.
+UPDATE starboard_posts SET closed_at = sqlc.narg(at) WHERE message_id = ANY(sqlc.arg(messages)::bigint[]);
+
+-- name: Mark :exec
+-- Posts to be deleted, before they are; for_good: their messages are never posted again.
+UPDATE starboard_posts SET removing = true, blocked = blocked OR sqlc.arg(for_good)::boolean
+WHERE message_id = ANY(sqlc.arg(messages)::bigint[]);
 
 -- name: Block :exec
--- Staff deleted the post: its message is never posted again.
-UPDATE starboard_posts SET post_id = NULL, blocked = true, removing = false WHERE message_id = $1 AND post_id = sqlc.arg(post_id)::bigint;
+-- Staff deleted these posts: their messages are never posted again. What they showed is forgotten.
+UPDATE starboard_posts SET post_id = NULL, blocked = true, removing = false, stars = 0, shown = 0 WHERE message_id = ANY(sqlc.arg(messages)::bigint[]);
 
--- name: Open :many
--- The messages whose post was about to be sent: nothing says whether it was.
-SELECT message_id, channel_id FROM starboard_posts
-WHERE guild_id = $1 AND post_id IS NULL AND NOT blocked AND NOT removing
-ORDER BY message_id;
+-- name: SettleBlocked :exec
+-- The posts of these messages are gone: those never to be posted again are remembered.
+UPDATE starboard_posts SET post_id = NULL, removing = false, stars = 0, shown = 0
+WHERE message_id = ANY(sqlc.arg(messages)::bigint[]) AND blocked;
+
+-- name: SettleRest :exec
+-- The others can be posted again.
+DELETE FROM starboard_posts WHERE message_id = ANY(sqlc.arg(messages)::bigint[]) AND NOT blocked;
 
 -- name: PostedSince :many
 SELECT posted_at FROM starboard_posts WHERE guild_id = $1 AND posted_at > $2 ORDER BY posted_at;
 
 -- name: Up :one
-SELECT count(*)::bigint FROM starboard_posts WHERE guild_id = $1 AND post_id IS NOT NULL;
+SELECT count(*)::bigint FROM starboard_posts WHERE guild_id = $1 AND post_id IS NOT NULL AND NOT removing;
 
 -- name: Expire :exec
 -- Messages taken off for good that are too old to be posted anyway: those with an ID below before.
 DELETE FROM starboard_posts WHERE guild_id = $1 AND blocked AND NOT removing AND message_id < sqlc.arg(before)::bigint;
 
 -- name: EraseAuthor :exec
--- Takes a member's messages off for good; the rows no longer say whose they were.
-UPDATE starboard_posts SET removing = removing OR NOT blocked, blocked = true, author_id = NULL WHERE author_id = $1;
+-- Takes a member's messages off for good; the rows no longer say whose they were, nor what was shown.
+UPDATE starboard_posts SET removing = removing OR NOT blocked, blocked = true, author_id = NULL, stars = 0, shown = 0 WHERE author_id = $1;
