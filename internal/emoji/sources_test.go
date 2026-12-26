@@ -193,7 +193,7 @@ func TestAutocomplete7TV(t *testing.T) {
 	if got := e.autocomplete("pepe2", permsAdd); len(got) != 0 || f.count("Search") != 2 {
 		t.Errorf("paused: %+v, %d searches", got, f.count("Search"))
 	}
-	e.set.set(func(s *Settings) { s.SevenTV = false })
+	e.set.Change(func(s *Settings) { s.SevenTV = false })
 	if got := e.autocomplete("ca", permsAdd); len(got) != 1 || got[0].ChoiceName() != "Off." {
 		t.Errorf("off: %+v", got)
 	}
@@ -204,7 +204,7 @@ func TestAutocomplete7TV(t *testing.T) {
 		t.Errorf("without the permission: %+v", got)
 	}
 	// The Off. choice picked, 7TV back on: answered Off., never searched as text.
-	e.set.set(func(s *Settings) { s.SevenTV = true })
+	e.set.Change(func(s *Settings) { s.SevenTV = true })
 	searches := f.count("Search")
 	e.deferred(e.slash(sub7TV, permsAdd, opt(optEmote, offChoice)))
 	if mu := e.rest.Edits()[len(e.rest.Edits())-1]; *mu.Content != "Off." || f.count("Search") != searches {
@@ -239,7 +239,7 @@ func TestBTTVLinks(t *testing.T) {
 			t.Errorf("CDN down: %q", got)
 		}
 	}
-	e.set.set(func(s *Settings) { s.BTTV = false })
+	e.set.Change(func(s *Settings) { s.BTTV = false })
 	if got := e.deferred(e.slash(subAdd, permsAdd, opt(optEmoji, link), opt(optName, "again"))); got != "Off." {
 		t.Errorf("off: %q", got)
 	}

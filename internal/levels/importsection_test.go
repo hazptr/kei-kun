@@ -479,7 +479,7 @@ func TestPreparedOff(t *testing.T) {
 	stays, gone := amari(0, 1655), amari(1, 40)
 	run := func() *harness {
 		h := pgModule(t, pool, guild, newClock())
-		h.set.update(func(s *Settings) { s.RewardRoles = true })
+		h.set.Change(func(s *Settings) { s.RewardRoles = true })
 		cacheRoles(h)
 		cacheMembers(h, 2, stays.id)
 		return h

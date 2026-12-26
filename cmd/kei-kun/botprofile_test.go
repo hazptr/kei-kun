@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,18 +24,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/gwwatch"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 // testOps are the hostOps of a host whose client opens no gateway.
 func testOps() hostOps { return hostOps{presence: botprofile.NewPresence()} }
-
-// savedShared is a shared group a test saves.
-type savedShared struct{ v atomic.Pointer[core.Shared] }
-
-func (s *savedShared) Current() core.Shared { return *s.v.Load() }
-
-func (s *savedShared) save(b core.BotProfile) { s.v.Store(&core.Shared{Bot: b}) }
 
 // TestProfileWiring runs the client newBot builds and the host built on it against a fake Discord:
 // the identify carries the stored status, a save goes out, and goes out again after a resume.
@@ -70,8 +63,8 @@ func TestProfileWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := &savedShared{}
-	shared.save(core.BotProfile{StatusType: core.BotStatusWatching, StatusText: "the logs", Presence: core.BotIdle})
+	shared := &settingstest.Live[core.Shared]{}
+	shared.Set(core.Shared{Bot: core.BotProfile{StatusType: core.BotStatusWatching, StatusText: "the logs", Presence: core.BotIdle}})
 	set := defaultSettings()
 	set.shared.src = shared
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), client, client.Gateway,
@@ -97,7 +90,7 @@ func TestProfileWiring(t *testing.T) {
 		}
 	}
 	check("identify", gw.Next(t, gateway.OpcodeIdentify), `"presence":{`, `"name":"the logs"`, `"type":3`, `"status":"idle"`)
-	shared.save(core.BotProfile{StatusType: core.BotStatusPlaying, StatusText: "saved", Presence: core.BotDND})
+	shared.Set(core.Shared{Bot: core.BotProfile{StatusType: core.BotStatusPlaying, StatusText: "saved", Presence: core.BotDND}})
 	saved := []string{`"name":"saved"`, `"type":0`, `"status":"dnd"`}
 	check("update", gw.Next(t, gateway.OpcodePresenceUpdate), saved...)
 	gw.Drop(4000)

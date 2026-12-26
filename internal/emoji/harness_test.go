@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 // IDs of the tests.
@@ -260,7 +261,7 @@ type env struct {
 	caches cache.Caches
 	http   *fakeHTTP
 	posts  *fakePoster
-	set    *liveSettings
+	set    *settingstest.Live[Settings]
 	m      *Module
 }
 
@@ -287,24 +288,6 @@ func (fakePeople) Resolve(_ context.Context, ids []snowflake.ID, _ map[snowflake
 		out[id] = people.Person{ID: id, Name: "user " + id.String()}
 	}
 	return out
-}
-
-// liveSettings is a settings source the test changes.
-type liveSettings struct {
-	mu sync.Mutex
-	s  Settings
-}
-
-func (l *liveSettings) Current() Settings {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.s
-}
-
-func (l *liveSettings) set(f func(*Settings)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	f(&l.s)
 }
 
 func newClock() *clocktest.Clock {
@@ -339,7 +322,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	}
 	e := &env{
 		t: t, rest: r, caches: discordtest.Caches(), http: newFakeHTTP(), posts: &fakePoster{},
-		set: &liveSettings{s: DefaultSettings()},
+		set: settingstest.NewLive(DefaultSettings()),
 	}
 	e.m = New(Deps{
 		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: who, AppID: discordtest.SelfID, Posts: e.posts,

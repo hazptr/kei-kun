@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/pickers"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -642,24 +643,6 @@ func TestChannels(t *testing.T) {
 	}
 }
 
-// settable is a settings source a test changes between requests.
-type settable struct {
-	mu sync.Mutex
-	v  Settings
-}
-
-func (s *settable) Current() Settings {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.v
-}
-
-func (s *settable) ignore(ids ...snowflake.ID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.v.IgnoredChannels = ids
-}
-
 // TestMessagesHidden: rows of channels ignored or made log channels after they were recorded are
 // left out of every list path (the newest, an author, a channel, one message), threads with their
 // parent, and come back when the channel is un-ignored.
@@ -675,7 +658,7 @@ func TestMessagesHidden(t *testing.T) {
 		/* 4 */ {message: 1, channel: chanA, author: authorID, name: "One", kind: KindEdited, content: "top", after: "top2", at: now.Add(-2 * time.Hour)},
 		/* 5 */ {message: 5, channel: modLog, author: author2ID, name: "Two", content: "now a log channel", at: now.Add(-time.Hour)},
 	})
-	set := &settable{v: DefaultSettings()}
+	set := settingstest.NewLive(DefaultSettings())
 	m := pagesModule(t, pool, DefaultSettings(), &fakeNamer{})
 	m.settings = set
 	author, msg := "author="+authorID.String(), "message="+messageID(1).String()
@@ -702,7 +685,7 @@ func TestMessagesHidden(t *testing.T) {
 		{"un-ignored: message", nil, msg, []int64{4, 1}},
 	}
 	for _, st := range steps { // in order: each step sets the ignored channels
-		set.ignore(st.ignored...)
+		set.Change(func(s *Settings) { s.IgnoredChannels = st.ignored })
 		if got := itemIDs(listPage(t, m, st.query)); !reflect.DeepEqual(got, st.want) {
 			t.Errorf("%s: ids %v, want %v", st.name, got, st.want)
 		}

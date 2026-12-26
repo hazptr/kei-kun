@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -170,30 +171,12 @@ func (p *posts) EditNow(ctx context.Context, ch, _ snowflake.ID, _ discord.Messa
 	return nil
 }
 
-// sharedSource is a shared settings source whose mod log can change.
-type sharedSource struct {
-	mu  sync.Mutex
-	mod snowflake.ID
-}
-
-func (s *sharedSource) Current() core.Shared {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return core.Shared{Logs: core.LogChannels{Mod: s.mod}}
-}
-
-func (s *sharedSource) set(mod snowflake.ID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.mod = mod
-}
-
 // TestShadowPoster: posts and edits reach the mod log as shared names it at the call, and no
 // other channel; with no mod log nothing passes.
 func TestShadowPoster(t *testing.T) {
 	t.Parallel()
 	inner := &posts{}
-	src := &sharedSource{mod: 5}
+	src := settingstest.NewLive(core.Shared{Logs: core.LogChannels{Mod: 5}})
 	p := modes.NewShadowPoster(inner, src, slog.New(slog.DiscardHandler))
 	ctx := t.Context()
 	p.Enqueue(ctx, 5, logpost.Post{})
@@ -206,10 +189,10 @@ func TestShadowPoster(t *testing.T) {
 	if err := p.EditNow(ctx, 9, 1, discord.MessageUpdate{}); !errors.Is(err, modes.ErrShadow) {
 		t.Errorf("edit outside the mod log: %v, want ErrShadow", err)
 	}
-	src.set(6)
+	src.Set(core.Shared{Logs: core.LogChannels{Mod: 6}})
 	p.Enqueue(ctx, 5, logpost.Post{})
 	p.Enqueue(ctx, 6, logpost.Post{})
-	src.set(0)
+	src.Set(core.Shared{})
 	p.Enqueue(ctx, 0, logpost.Post{})
 	p.Enqueue(ctx, 6, logpost.Post{})
 	if !slices.Equal(inner.posts, []snowflake.ID{5, 6}) || !slices.Equal(inner.edits, []snowflake.ID{5, 5}) {

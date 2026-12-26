@@ -122,7 +122,7 @@ func TestStepPrefixForbidden(t *testing.T) {
 	e := newEnv(t)
 	e.createWith("cf", "Restricted", Options{AllowedRoles: []snowflake.ID{staffRole}})
 	e.create("!cf", "Open")
-	e.set.change(func(s *Settings) { s.Prefix, s.Cooldown = "! !!", 0 })
+	e.set.Change(func(s *Settings) { s.Prefix, s.Cooldown = "! !!", 0 })
 	e.start()
 	if v := e.step(chanA, "!cf"); v != core.Pass {
 		t.Errorf("a restricted tag: verdict %v, want pass", v)
@@ -146,7 +146,7 @@ func TestStepChild(t *testing.T) {
 	e := newEnv(t)
 	parent := e.createWith("rule", "Rules: {args}", Options{DeleteCall: true})
 	child := e.create("rule-10", "Ten: {args}", "rule-ten")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	for _, content := range []string{"!rule 10", "!rule TEN and more", "!rule 11 please"} {
 		if v := e.step(chanA, content); v != core.Claim {
@@ -182,7 +182,7 @@ func TestStepChildForbidden(t *testing.T) {
 	e.createWith("rule-10", "Ten", staff)
 	e.createWith("staff", "Staff", staff)
 	e.create("staff-list", "List")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	asStaff := msgOpts{author: staffID, roles: []snowflake.ID{staffRole}}
 	for _, tt := range []struct {
@@ -217,7 +217,7 @@ func TestStepTaken(t *testing.T) {
 	e.create("rule", "Rules: {args}")
 	e.create("rule-10", "Ten")
 	e.create("caf\u00e9", "Coffee")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	for _, tt := range []struct {
 		content string

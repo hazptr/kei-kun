@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -32,22 +32,13 @@ const modLog = snowflake.ID(1215000000000000050)
 // ts returns a timestamp Postgres round-trips exactly (microsecond precision, UTC).
 func ts(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
-// sharedSource is a shared settings source a test can change.
-type sharedSource struct{ v atomic.Pointer[core.Shared] }
-
-func (s *sharedSource) Current() core.Shared { return *s.v.Load() }
-
-func (s *sharedSource) setModLog(id snowflake.ID) {
-	s.v.Store(&core.Shared{Logs: core.LogChannels{Mod: id}})
-}
-
 // env is a Service on a fresh database, posting through a logpost.Poster to a REST fake.
 type env struct {
 	pool   *pgxpool.Pool
 	svc    *cases.Service
 	rest   *discordtest.Rest
 	posts  *logpost.Poster
-	shared *sharedSource
+	shared *settingstest.Live[core.Shared]
 }
 
 func newEnv(tb testing.TB) env {
@@ -56,8 +47,8 @@ func newEnv(tb testing.TB) env {
 	r := &discordtest.Rest{}
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, time.Now, log)
-	shared := &sharedSource{}
-	shared.setModLog(modLog)
+	shared := &settingstest.Live[core.Shared]{}
+	shared.Set(core.Shared{Logs: core.LogChannels{Mod: modLog}})
 	return env{pool: pool, svc: cases.NewService(pool, shared, posts, r, time.Now, log), rest: r, posts: posts, shared: shared}
 }
 
@@ -472,7 +463,7 @@ func TestPostUncommitted(t *testing.T) {
 func TestPostModLogOff(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.shared.setModLog(0)
+	e.shared.Set(core.Shared{})
 	c := e.create(t, cases.New{GuildID: 1, Action: "ban", TargetID: 5, ModeratorID: 6})
 	e.post(t, c)
 	c, _, err := e.svc.UpdateReason(t.Context(), e.pool, 1, 1, cases.ReasonEdit{Reason: "x", By: 8, At: time.Now()})
@@ -512,7 +503,7 @@ func TestRefreshPost(t *testing.T) {
 	e := newEnv(t)
 	e.post(t, e.create(t, cases.New{GuildID: 1, Action: "warn", TargetID: 5, ModeratorID: 6, Reason: "old"}))
 	e.posts.Flush(t.Context())
-	e.shared.setModLog(modLog + 1)
+	e.shared.Set(core.Shared{Logs: core.LogChannels{Mod: modLog + 1}})
 
 	at := ts(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC))
 	c, _, err := e.svc.UpdateReason(t.Context(), e.pool, 1, 1, cases.ReasonEdit{Reason: "new", By: 8, At: at})

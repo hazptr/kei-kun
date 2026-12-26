@@ -169,7 +169,7 @@ func deleteEnv(t *testing.T) *env {
 	e := newEnv(t)
 	e.createWith("cf", "Cloudflare", Options{DeleteCall: true})
 	e.create("keep", "Kept")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	return e
 }
 
@@ -189,7 +189,7 @@ func methods(e *env) []string {
 func TestStepDeleteCall(t *testing.T) {
 	t.Parallel()
 	e := deleteEnv(t)
-	e.set.change(func(s *Settings) { s.ReplyPing = true })
+	e.set.Change(func(s *Settings) { s.ReplyPing = true })
 	e.start()
 	const call, asked = snowflake.ID(1215000000000002001), snowflake.ID(1215000000000002000)
 	helper := discord.User{ID: staffID, Username: "helper"}
@@ -228,7 +228,7 @@ func TestStepDeleteCallSkipped(t *testing.T) {
 	t.Run("cooldown", func(t *testing.T) {
 		t.Parallel()
 		e := deleteEnv(t)
-		e.set.change(func(s *Settings) { s.Cooldown = maxCooldown })
+		e.set.Change(func(s *Settings) { s.Cooldown = maxCooldown })
 		e.start()
 		e.step(chanA, "!cf", msgOpts{id: 1})
 		e.settle()

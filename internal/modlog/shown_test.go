@@ -126,7 +126,7 @@ func TestPostImage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.set.set(tt.set)
+			h.set.Change(tt.set)
 			h.create(message(1, chanA, "see "+link))
 			h.deleteMessage(chanA, 1)
 			posts := h.rest.Created()

@@ -388,7 +388,7 @@ func (e *extEnv) withSource(change func(s *extindex.Settings)) {
 	if change != nil {
 		change(&s)
 	}
-	e.set.set(s)
+	e.set.Set(s)
 }
 
 // TestRecentChanges goes through the button on /ext's answer: who gets it, the list, More, and each way it

@@ -31,7 +31,7 @@ func (h *refsHarness) allChannels() {
 	h.t.Helper()
 	s := h.set.Current()
 	s.ReferenceScope, s.ReferenceChannels = ReferencesAll, nil
-	h.set.set(s)
+	h.set.Set(s)
 	h.m.discord.Self = fakeSelf{}
 	h.client.Caches.AddRole(discord.Role{
 		ID: testGuild, GuildID: testGuild, Permissions: Permissions | discord.PermissionConnect,
@@ -150,7 +150,7 @@ func TestReferencesAllRefused(t *testing.T) {
 	} {
 		s := all
 		change(&s)
-		h.set.set(s)
+		h.set.Set(s)
 		if got := h.m.Health(h.ctx); !strings.Contains(healthtest.Problems(&got), "channel 8020: Missing permissions") {
 			t.Errorf("%s: health = %s, want the paused channel", name, healthtest.Problems(&got))
 		}
@@ -195,7 +195,7 @@ func TestReferencesSelectedClosedChannel(t *testing.T) {
 	h.allChannels()
 	s := h.set.Current()
 	s.ReferenceScope, s.ReferenceChannels = ReferencesSelected, []snowflake.ID{8100}
-	h.set.set(s)
+	h.set.Set(s)
 	h.channel(8100, discord.ChannelTypeGuildText, 0, discord.PermissionSendMessages, false)
 	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
 	h.start()

@@ -573,7 +573,7 @@ func TestSyncOff(t *testing.T) {
 		down = false
 		before := len(h.rest.Calls())
 
-		h.set.update(func(s *Settings) { s.RewardRoles = false })
+		h.set.Change(func(s *Settings) { s.RewardRoles = false })
 		h.db.merge(member1, false, 4)
 		h.syncNow(t)
 		for _, u := range []snowflake.ID{member1, member2} {
@@ -588,7 +588,7 @@ func TestSyncOff(t *testing.T) {
 			t.Errorf("health %s, silent %q; want no Shadow figures", healthtest.Text(&hl), hl.Silent)
 		}
 
-		h.set.update(func(s *Settings) { s.RewardRoles = true })
+		h.set.Change(func(s *Settings) { s.RewardRoles = true })
 		time.Sleep(2 * backOffMax)
 		h.syncNow(t)
 		if got := h.rest.Calls()[before:]; len(got) != 0 {
@@ -621,7 +621,7 @@ func TestSyncOffWhileQueued(t *testing.T) {
 		h.global.set(time.Now().Add(time.Minute))
 		h.db.merge(member1, true, 0)
 		h.syncNow(t)
-		h.set.update(func(s *Settings) { s.RewardRoles = false })
+		h.set.Change(func(s *Settings) { s.RewardRoles = false })
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		if len(h.rest.Calls()) != 0 {
@@ -654,12 +654,12 @@ func TestResyncAfterOffWhileQueued(t *testing.T) {
 					t.Fatalf("queued = %v, want the member", got)
 				}
 				h.db.merge(member2, false, 5) // not queued: deleted while off
-				h.set.update(func(s *Settings) { s.RewardRoles = false })
+				h.set.Change(func(s *Settings) { s.RewardRoles = false })
 				h.syncNow(t)
 				if _, ok := h.db.sync(member2); ok {
 					t.Error("the sync not queued is left, want it deleted")
 				}
-				h.set.update(func(s *Settings) { s.RewardRoles = true })
+				h.set.Change(func(s *Settings) { s.RewardRoles = true })
 				if _, err := h.m.roles.resync(t.Context(), member); err != nil {
 					t.Fatal(err)
 				}

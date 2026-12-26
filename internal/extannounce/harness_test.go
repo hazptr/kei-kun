@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -30,12 +30,6 @@ const (
 	testGuild = 42
 	testURL   = "https://repo.example.org/index.json"
 )
-
-// live is a settings source a test changes between runs.
-type live[T any] struct{ v atomic.Pointer[T] }
-
-func (l *live[T]) Current() T { return *l.v.Load() }
-func (l *live[T]) set(s T)    { l.v.Store(&s) }
 
 // fakeServer serves one body per URL with an ETag, 304 to a matching If-None-Match; a URL in
 // err fails with that error, one without a body is a 404.
@@ -89,8 +83,8 @@ type harness struct {
 	dc     *fakeDiscord
 	caches cache.Caches
 	clock  *clocktest.Clock
-	ix     *live[extindex.Settings]
-	set    *live[Settings]
+	ix     *settingstest.Live[extindex.Settings]
+	set    *settingstest.Live[Settings]
 	logs   *logtest.Log
 	would  shadowlogtest.Log
 	// locales picks the printer of an answer; English by default.
@@ -106,8 +100,8 @@ func newHarness(t *testing.T) *harness {
 		pool:    testdb.Pool(t),
 		srv:     &fakeServer{bodies: map[string][]byte{}, err: map[string]error{}},
 		clock:   clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)),
-		ix:      &live[extindex.Settings]{},
-		set:     &live[Settings]{},
+		ix:      &settingstest.Live[extindex.Settings]{},
+		set:     &settingstest.Live[Settings]{},
 		caches:  discordtest.Caches(),
 		logs:    &logtest.Log{},
 		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()},
@@ -116,8 +110,8 @@ func newHarness(t *testing.T) *harness {
 	h.dc = &fakeDiscord{clock: h.clock}
 	s := extindex.DefaultSettings()
 	s.Repositories = []extindex.Repository{{URL: testURL, Link: extindex.LinkAPK}}
-	h.ix.set(s)
-	h.set.set(Settings{Channel: 1})
+	h.ix.Set(s)
+	h.set.Set(Settings{Channel: 1})
 	h.restart()
 	return h
 }

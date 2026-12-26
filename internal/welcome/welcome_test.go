@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/tagtext"
@@ -112,13 +112,6 @@ func (f *fakeTags) change(state tagtext.State, names ...string) {
 	f.state, f.names = state, names
 }
 
-// settable is a settings source the test changes.
-type settable struct{ p atomic.Pointer[Settings] }
-
-func (s *settable) Current() Settings { return *s.p.Load() }
-
-func (s *settable) set(v Settings) { s.p.Store(&v) }
-
 // listener is the module on a host without its queue's worker, which the test runs.
 type listener struct{ m *Module }
 
@@ -132,7 +125,7 @@ type env struct {
 	h      *host.Host
 	rest   *discordtest.Rest
 	client *bot.Client
-	set    *settable
+	set    *settingstest.Live[Settings]
 	tags   *fakeTags
 	clk    *clocktest.Clock
 	logs   *logtest.Buffer
@@ -141,8 +134,8 @@ type env struct {
 
 func newEnv(t *testing.T, shadow bool) *env {
 	t.Helper()
-	e := &env{t: t, rest: &discordtest.Rest{}, set: &settable{}, tags: &fakeTags{}, clk: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)), logs: &logtest.Buffer{}}
-	e.set.set(Settings{Channel: hall, Tag: plainTag})
+	e := &env{t: t, rest: &discordtest.Rest{}, set: &settingstest.Live[Settings]{}, tags: &fakeTags{}, clk: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)), logs: &logtest.Buffer{}}
+	e.set.Set(Settings{Channel: hall, Tag: plainTag})
 	e.tags.change(tagtext.StateReady, plainTag, embedTag, noPing, blankTag)
 	e.client = discordtest.Client(e.rest)
 	seedCaches(t, e.client)
@@ -292,7 +285,7 @@ func TestMentions(t *testing.T) {
 			t.Run(tag+" "+name, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, false)
-				e.set.set(Settings{Channel: hall, Tag: tag})
+				e.set.Set(Settings{Channel: hall, Tag: tag})
 				e.join(member(newcomer, name))
 				e.work()
 				m := e.one()
@@ -315,7 +308,7 @@ func TestMentions(t *testing.T) {
 func TestEmbed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, false)
-	e.set.set(Settings{Channel: hall, Tag: embedTag})
+	e.set.Set(Settings{Channel: hall, Tag: embedTag})
 	e.join(member(newcomer, "Ann"))
 	e.client.Caches.AddMember(member(newcomer, "Bea"))
 	e.work()
@@ -343,16 +336,16 @@ func TestNotPosted(t *testing.T) {
 			name: "tags off", before: func(e *env) { e.tags.change(tagtext.StateOff) }, problem: "Tags off",
 		},
 		{
-			name: "no such tag", before: func(e *env) { e.set.set(Settings{Channel: hall, Tag: "gone"}) }, problem: "No tag: gone",
+			name: "no such tag", before: func(e *env) { e.set.Set(Settings{Channel: hall, Tag: "gone"}) }, problem: "No tag: gone",
 		},
 		{
 			name: "tag deleted before the send", between: func(e *env) { e.tags.change(tagtext.StateReady, embedTag) }, problem: "No tag: plain",
 		},
 		{
-			name: "no tag", before: func(e *env) { e.set.set(Settings{Channel: hall}) }, problem: "No tag",
+			name: "no tag", before: func(e *env) { e.set.Set(Settings{Channel: hall}) }, problem: "No tag",
 		},
 		{
-			name: "empty tag", before: func(e *env) { e.set.set(Settings{Channel: hall, Tag: blankTag}) }, problem: "Tag empty: blank",
+			name: "empty tag", before: func(e *env) { e.set.Set(Settings{Channel: hall, Tag: blankTag}) }, problem: "Tag empty: blank",
 		},
 		{
 			name: "back before accepting the rules", between: func(e *env) {
@@ -362,17 +355,17 @@ func TestNotPosted(t *testing.T) {
 			},
 		},
 		{
-			name: "no channel", before: func(e *env) { e.set.set(Settings{Tag: plainTag}) }, problem: "No channel",
+			name: "no channel", before: func(e *env) { e.set.Set(Settings{Tag: plainTag}) }, problem: "No channel",
 		},
 		{
-			name: "channel deleted", before: func(e *env) { e.set.set(Settings{Channel: deleted, Tag: plainTag}) }, problem: "Channel deleted",
+			name: "channel deleted", before: func(e *env) { e.set.Set(Settings{Channel: deleted, Tag: plainTag}) }, problem: "Channel deleted",
 		},
 		{
-			name: "may not send", before: func(e *env) { e.set.set(Settings{Channel: forbidden, Tag: plainTag}) },
+			name: "may not send", before: func(e *env) { e.set.Set(Settings{Channel: forbidden, Tag: plainTag}) },
 			problem: "channel 1215000000000000051: Missing: Send Messages.",
 		},
 		{
-			name: "may not embed", before: func(e *env) { e.set.set(Settings{Channel: noEmbeds, Tag: embedTag}) },
+			name: "may not embed", before: func(e *env) { e.set.Set(Settings{Channel: noEmbeds, Tag: embedTag}) },
 			problem: "channel 1215000000000000052: Missing: Embed Links.",
 		},
 	} {
@@ -395,7 +388,7 @@ func TestNotPosted(t *testing.T) {
 				t.Errorf("health %q, want %q", got, tt.problem)
 			}
 			// What wasn't sent isn't counted: the member is welcomed once it works.
-			e.set.set(Settings{Channel: hall, Tag: plainTag})
+			e.set.Set(Settings{Channel: hall, Tag: plainTag})
 			e.tags.change(tagtext.StateReady, plainTag)
 			e.join(member(newcomer, "Ann"))
 			e.work()
@@ -408,7 +401,7 @@ func TestNotPosted(t *testing.T) {
 func TestNoEmbedNeeded(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, false)
-	e.set.set(Settings{Channel: noEmbeds, Tag: plainTag})
+	e.set.Set(Settings{Channel: noEmbeds, Tag: plainTag})
 	e.join(member(newcomer, "Ann"))
 	e.work()
 	e.one()
@@ -456,7 +449,7 @@ func TestHealth(t *testing.T) {
 		{"empty tag", Settings{Channel: hall, Tag: blankTag}},
 	} {
 		one := newEnv(t, false)
-		one.set.set(tt.s)
+		one.set.Set(tt.s)
 		add(tt.name, one)
 	}
 	e = newEnv(t, false)

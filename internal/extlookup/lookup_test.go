@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -101,28 +101,14 @@ type extEnv struct {
 	client *bot.Client
 	pool   *pgxpool.Pool
 	idx    *extindex.Service
-	set    *liveSettings
+	set    *settingstest.Live[extindex.Settings]
 	// answers is the module's own setting.
-	answers *liveAnswers
+	answers *settingstest.Live[Settings]
 	clk     *clocktest.Clock
 	gh      *fakeGitHub
 }
 
 const testGuild = 42
-
-// liveSettings is an extensions settings source a test changes between answers.
-type liveSettings struct {
-	v atomic.Pointer[extindex.Settings]
-}
-
-func (l *liveSettings) Current() extindex.Settings { return *l.v.Load() }
-func (l *liveSettings) set(s extindex.Settings)    { l.v.Store(&s) }
-
-// liveAnswers is the module's settings source.
-type liveAnswers struct{ v atomic.Pointer[Settings] }
-
-func (l *liveAnswers) Current() Settings      { return *l.v.Load() }
-func (l *liveAnswers) set(a posthere.Answers) { l.v.Store(&Settings{Answers: a}) }
 
 // extSettings configure repoA (APK links) and repoB (page links).
 func extSettings() extindex.Settings {
@@ -142,13 +128,13 @@ func newExtEnv(t *testing.T) *extEnv {
 // newExtEnvWith is newExtEnv with issues as /ext's issue finder.
 func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 	t.Helper()
-	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: clocktest.New(time.Unix(1_766_000_000, 0))}
-	e.set.set(extSettings())
+	e := &extEnv{t: t, pool: testdb.Pool(t), set: &settingstest.Live[extindex.Settings]{}, clk: clocktest.New(time.Unix(1_766_000_000, 0))}
+	e.set.Set(extSettings())
 	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.Now, slog.New(slog.DiscardHandler))
 	e.rest = &discordtest.Rest{}
 	e.client = discordtest.Client(e.rest)
-	e.answers = &liveAnswers{}
-	e.answers.set(posthere.Private)
+	e.answers = &settingstest.Live[Settings]{}
+	e.answers.Set(Settings{Answers: posthere.Private})
 	e.gh = newFakeGitHub()
 	e.m = New(Deps{
 		Settings: e.answers, Index: e.idx, Pool: e.pool, Issues: issues, PostHere: postheretest.New(t, e.client, nil, e.clk.Now),
@@ -390,7 +376,7 @@ func TestExtAutocomplete(t *testing.T) {
 	// No repositories: nothing offered.
 	s := extSettings()
 	s.Repositories = nil
-	e.set.set(s)
+	e.set.Set(s)
 	if got := e.choices(extOpts{name: "exa"}); len(got) != 0 {
 		t.Errorf("no repositories: choices = %q", choiceNames(got))
 	}
@@ -534,7 +520,7 @@ func TestExtFilters(t *testing.T) {
 	for _, c := range cases {
 		s := extSettings()
 		s.Content, s.Languages = c.content, c.langs
-		e.set.set(s)
+		e.set.Set(s)
 		chs := e.choices(extOpts{name: ""})
 		got := make([]string, 0, len(chs))
 		for _, ch := range chs {
@@ -554,7 +540,7 @@ func TestExtFilters(t *testing.T) {
 	night := e.id(repoA, "org.test.en.nightreader")
 	s := extSettings()
 	s.Content = extindex.ContentHideNSFW
-	e.set.set(s)
+	e.set.Set(s)
 	for _, v := range []string{night, "Night Reader", "org.test.en.nightreader"} {
 		if mc := e.ext(extOpts{name: v}); mc.Content != "Not found." || len(mc.Embeds) != 0 || !isEphemeral(mc) {
 			t.Errorf("%q hidden: answer %+v", v, mc)
@@ -716,7 +702,7 @@ func TestExtPublic(t *testing.T) {
 		}
 	}
 	check("private", e.ext(extOpts{name: "night reader"}), false)
-	e.answers.set(posthere.Public)
+	e.answers.Set(Settings{Answers: posthere.Public})
 	thread := extChannelJSON(extThread, discord.ChannelTypeGuildPublicThread, extChannel)
 	inThreads, none := discord.PermissionSendMessagesInThreads, discord.Permissions(0)
 	if mc := e.ext(extOpts{name: "zzz"}); !isEphemeral(mc) || mc.Content != "Not found." || len(mc.Components) != 0 {

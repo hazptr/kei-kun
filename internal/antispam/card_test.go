@@ -288,7 +288,7 @@ func TestNoticeCounter(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			e := newNoticeEnv(t, noticeOpts{})
 			e.ban(3)
-			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
 			e.advance(time.Hour)
 			if text, counter := e.lastEdit(); text != "Changed." || counter != "Bans: 3" || len(e.rest.Updated()) != 1 {
 				t.Errorf("%q %q after %d edits, want one with both", text, counter, len(e.rest.Updated()))
@@ -300,12 +300,12 @@ func TestNoticeCounter(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			e := newNoticeEnv(t, noticeOpts{cfg: func(s *Settings) { s.HoneypotNoticeCounter = false }})
 			e.ban(3)
-			e.live.set(func(s *Settings) { s.HoneypotNoticeStart = 5 }) // changes nothing shown
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeStart = 5 }) // changes nothing shown
 			e.advance(time.Hour)
 			if u, c := len(e.rest.Updated()), e.store.counts; u != 0 || c != 0 {
 				t.Errorf("%d edits, %d counts; want none", u, c)
 			}
-			e.live.set(func(s *Settings) { s.HoneypotNoticeCounter = true })
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeCounter = true })
 			e.advance(noticeTick)
 			if _, counter := e.lastEdit(); counter != "Bans: 8" {
 				t.Errorf("shown again: %q", counter)
@@ -440,9 +440,9 @@ func TestNoticeOffAndOn(t *testing.T) {
 		e := newNoticeEnv(t, noticeOpts{})
 		e.rest.SetMessage(botMessage(3, "Text."))
 		n := len(e.rest.Calls())
-		e.live.set(func(s *Settings) { s.HoneypotNotice = false })
+		e.live.Change(func(s *Settings) { s.HoneypotNotice = false })
 		e.advance(noticeTick)
-		e.live.set(func(s *Settings) { s.HoneypotNotice = true })
+		e.live.Change(func(s *Settings) { s.HoneypotNotice = true })
 		e.advance(noticeTick)
 		if got := e.methods(n); !slices.Equal(got, []string{mDel, mScan, mPost}) {
 			t.Errorf("calls %v, want the delete, then a scan and a post", got)

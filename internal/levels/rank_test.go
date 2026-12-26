@@ -126,7 +126,7 @@ func (e *rankEnv) run(c rankCall) answered {
 		}
 		resolved = fmt.Sprintf(`{"users":{"%d":%s}%s}`, c.target, userJSON(c.target, c.bot), members)
 	}
-	e.h.set.update(func(s *Settings) { s.RankAnswers = answersIn(c.public) })
+	e.h.set.Change(func(s *Settings) { s.RankAnswers = answersIn(c.public) })
 	payload := fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
 		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d",
 		"member":{"user":%s,"roles":[],"joined_at":%s,"permissions":"%d"},"locale":%q,

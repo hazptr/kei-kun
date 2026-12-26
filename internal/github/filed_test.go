@@ -172,7 +172,7 @@ func TestFiledRepositoryGone(t *testing.T) {
 		"not configured": func(h *syncHarness) {
 			s := h.set.Current()
 			s.Repositories = nil
-			h.set.set(s)
+			h.set.Set(s)
 		},
 		"deleted": func(h *syncHarness) { h.gh.remove(appID) },
 	} {
@@ -388,7 +388,7 @@ func TestFiledBadIssue(t *testing.T) {
 			h.gh.add(other, "example-org/other")
 			s := h.set.Current()
 			s.Repositories = append(s.Repositories, Repository{Repo: "example-org/other", Match: MatchOff})
-			h.set.set(s)
+			h.set.Set(s)
 			issues := make([]int, n)
 			for i := range issues {
 				issues[i] = i + 1
@@ -444,7 +444,7 @@ func TestFiledFailingRepository(t *testing.T) {
 	h.gh.add(other, "example-org/other")
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/other", Match: MatchOff})
-	h.set.set(s)
+	h.set.Set(s)
 	h.filed(appID, filerA, issues...)
 	h.filed(other, filerB, 1)
 	h.run(0)
@@ -542,7 +542,7 @@ func TestFiledSpread(t *testing.T) {
 	h.gh.add(other, "example-org/other")
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/other", Match: MatchOff})
-	h.set.set(s)
+	h.set.Set(s)
 	var issues []int
 	for n := 1; n <= 2*githubapi.MaxClosings+1; n++ {
 		issues = append(issues, n)

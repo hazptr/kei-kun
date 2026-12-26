@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -46,23 +46,6 @@ const (
 
 func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
-}
-
-// settable is a settings source the test changes.
-type settable struct{ p atomic.Pointer[Settings] }
-
-func newSettable(s Settings) *settable {
-	x := &settable{}
-	x.p.Store(&s)
-	return x
-}
-
-func (s *settable) Current() Settings { return *s.p.Load() }
-
-func (s *settable) change(fn func(*Settings)) {
-	c := *s.p.Load()
-	fn(&c)
-	s.p.Store(&c)
 }
 
 // testLocales is i18ntest.Fixed with command descriptions (none: English only).
@@ -95,7 +78,7 @@ type env struct {
 	pool   *pgxpool.Pool
 	rest   *discordtest.Rest
 	client *bot.Client
-	set    *settable
+	set    *settingstest.Live[Settings]
 	clk    *clocktest.Clock
 	logs   *logtest.Buffer
 	would  shadowlogtest.Log
@@ -138,7 +121,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	}
 	e := &env{
 		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logtest.Buffer{}, people: &fakePeople{},
-		set: newSettable(Settings{Prefix: "!", Cooldown: 5 * time.Second}),
+		set: settingstest.NewLive(Settings{Prefix: "!", Cooldown: 5 * time.Second}),
 	}
 	e.doc = accesstest.NewDoc(accesstest.Roles([]snowflake.ID{staffRole}, nil))
 	e.m = New(Deps{

@@ -90,7 +90,7 @@ func TestRefusals(t *testing.T) {
 			if tt.prep != nil {
 				tt.prep(e)
 			}
-			e.set.set(tt.set)
+			e.set.Set(tt.set)
 			tt.by.user = anna
 			before := len(e.answers())
 			if got := private1(t, e.quoteMsg(tt.by, tt.msg)).Content; got != tt.want {

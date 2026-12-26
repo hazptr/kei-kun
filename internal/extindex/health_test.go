@@ -51,7 +51,7 @@ func TestHealth(t *testing.T) {
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
 	h.poll(0)
 	polled := h.m.Health(h.ctx)
-	h.set.set(DefaultSettings())
+	h.set.Set(DefaultSettings())
 	none := h.m.Health(h.ctx)
 	h.invalid()
 	healthtest.Golden(t, []healthtest.Case{

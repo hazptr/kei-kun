@@ -51,7 +51,7 @@ func (e *rankEnv) board(c boardCall) answered {
 	if c.locale == "" {
 		c.locale = "en-US"
 	}
-	e.h.set.update(func(s *Settings) { s.LeaderboardAnswers = answersIn(c.public) })
+	e.h.set.Change(func(s *Settings) { s.LeaderboardAnswers = answersIn(c.public) })
 	payload := fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
 		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},"app_permissions":"%d",
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,

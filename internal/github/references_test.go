@@ -66,7 +66,7 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	s := sh.set.Current()
 	s.Repositories = []Repository{{Repo: appRepo, Alias: "app", Match: MatchOn, FormFields: "Extension name"}}
 	s.References, s.ReferenceChannels = true, []snowflake.ID{refsA, refsB, refsC, refsD}
-	sh.set.set(s)
+	sh.set.Set(s)
 	sh.synced()
 	h := &refsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logtest.Buffer{}}
 	h.client = discordtest.Client(h.rest)
@@ -470,12 +470,12 @@ func TestReferencesMissingPermissions(t *testing.T) {
 			} {
 				s := base
 				change(&s)
-				h.set.set(s)
+				h.set.Set(s)
 				if got := h.m.Health(h.ctx); strings.Contains(healthtest.Problems(&got), "Missing permissions") {
 					t.Errorf("%s: health = %+v", name, got)
 				}
 			}
-			h.set.set(base)
+			h.set.Set(base)
 			if got := h.m.Health(h.ctx); !strings.Contains(healthtest.Problems(&got), "channel 8001: Missing permissions") {
 				t.Errorf("health = %+v", got)
 			}
@@ -557,7 +557,7 @@ func TestReferencesOff(t *testing.T) {
 	} {
 		s := base
 		change(&s)
-		h.set.set(s)
+		h.set.Set(s)
 		h.post(1, refsA, member, "#1")
 		if got := h.m.queue.Stats(); got.Bytes != 0 {
 			t.Errorf("%s: queued %+v", name, got)
@@ -586,7 +586,7 @@ func TestReferencesEmbedImage(t *testing.T) {
 	h.post(1, refsA, member, "#1")
 	s := h.set.Current()
 	s.EmbedImage = false
-	h.set.set(s)
+	h.set.Set(s)
 	h.post(2, refsB, member, "#1")
 	images := map[snowflake.ID]*discord.EmbedResource{}
 	for _, c := range h.rest.Created() {
@@ -700,7 +700,7 @@ func TestReferencesChangedBeforeRun(t *testing.T) {
 		"references off": func(h *refsHarness) {
 			s := h.set.Current()
 			s.References = false
-			h.set.set(s)
+			h.set.Set(s)
 		},
 		"paused": func(h *refsHarness) { h.m.limits.pause(refsA, h.clk.Now()) },
 		"stale":  func(h *refsHarness) { h.clk.Advance(replyMaxAge + time.Second) },

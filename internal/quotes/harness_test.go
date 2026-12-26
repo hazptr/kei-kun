@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/msgtext"
 	"github.com/hazptr/kei-kun/internal/posthere"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -61,12 +62,6 @@ var errTest = errors.New("test failure")
 
 // start is when the tests' clock starts.
 func start() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
-
-// liveSettings is a settings source the test changes.
-type liveSettings struct{ s atomic.Pointer[Settings] }
-
-func (l *liveSettings) Current() Settings { return *l.s.Load() }
-func (l *liveSettings) set(s Settings)    { l.s.Store(&s) }
 
 // testLocales is i18ntest.Fixed with no command localizations.
 type testLocales struct{ i18ntest.Fixed }
@@ -130,7 +125,7 @@ type env struct {
 	client *bot.Client
 	host   *host.Host
 	clk    *clocktest.Clock
-	set    *liveSettings
+	set    *settingstest.Live[Settings]
 	cards  *fakeCards
 	m      *Module
 	tokens atomic.Int64
@@ -145,10 +140,10 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	t.Helper()
 	r := &discordtest.Rest{}
 	e := &env{
-		t: t, pool: testdb.Pool(t), rest: r, client: discordtest.Client(r), set: &liveSettings{}, cards: &fakeCards{},
+		t: t, pool: testdb.Pool(t), rest: r, client: discordtest.Client(r), set: &settingstest.Live[Settings]{}, cards: &fakeCards{},
 		clk: clocktest.New(start()),
 	}
-	e.set.set(Settings{})
+	e.set.Set(Settings{})
 	e.cacheServer()
 	for _, id := range []snowflake.ID{original1, original2} {
 		e.rest.SetMessage(discord.Message{ID: id, ChannelID: general})

@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -69,31 +70,13 @@ func (f *fakeCDN) requests() int {
 	return len(f.asked)
 }
 
-// liveSettings are settings a test changes while the module runs.
-type liveSettings struct {
-	mu sync.Mutex
-	s  Settings
-}
-
-func (l *liveSettings) Current() Settings {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.s
-}
-
-func (l *liveSettings) set(change func(*Settings)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	change(&l.s)
-}
-
 // copyHarness is the module with copies on, over a database and a fake CDN.
 type copyHarness struct {
 	*harness
 	m     *Module
 	c     *copier
 	cdn   *fakeCDN
-	set   *liveSettings
+	set   *settingstest.Live[Settings]
 	clock *time.Time // the module's; moved between steps, never while one runs
 }
 
@@ -101,9 +84,9 @@ func newCopyHarness(tb testing.TB) *copyHarness {
 	tb.Helper()
 	cdn := &fakeCDN{bodies: map[string][]byte{}, errs: map[string]error{}}
 	cfg := baseConfig()
-	set := &liveSettings{s: DefaultSettings()}
-	set.s = cfg.Channels.in(set.s)
-	set.s.IgnoredChannels, set.s.AttachmentCopies, set.s.AttachmentUploads = cfg.IgnoredChannels, true, true
+	settings := cfg.Channels.in(DefaultSettings())
+	settings.IgnoredChannels, settings.AttachmentCopies, settings.AttachmentUploads = cfg.IgnoredChannels, true, true
+	set := settingstest.NewLive(settings)
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
@@ -268,7 +251,7 @@ func TestCopyLifecycle(t *testing.T) {
 	h.wantFiles(t, "cache over", gone)
 
 	// A shorter retention takes the file with the row, at once.
-	h.set.set(func(s *Settings) { s.LogTTL = 24 * time.Hour })
+	h.set.Change(func(s *Settings) { s.LogTTL = 24 * time.Hour })
 	h.purge(t)
 	h.wantStates(t, "log over", map[int]string{})
 	h.wantFiles(t, "log over")
@@ -289,14 +272,14 @@ func TestCopyFollowsLists(t *testing.T) {
 	h.purge(t)
 	h.wantStates(t, "edited", map[int]string{1: "stored", 2: "stored", 3: "stored"})
 	// Deleted without a record: nothing may show it, so nothing keeps it.
-	h.set.set(func(s *Settings) { s.IgnoredChannels = append(s.IgnoredChannels, chanA) })
+	h.set.Change(func(s *Settings) { s.IgnoredChannels = append(s.IgnoredChannels, chanA) })
 	h.deleteMessage(chanA, 1)
 	h.purge(t)
 	h.wantStates(t, "deleted unlogged", map[int]string{1: "stored", 2: "stored", 3: "stored"})
 	chanB := snowflake.ID(1215000000000000046)
 	h.create(withFiles(message(3, chanB, "x"), h.file(4, pngBytes(4))))
 	h.drain(t)
-	h.set.set(func(s *Settings) { s.IgnoredChannels = append(s.IgnoredChannels, chanB) })
+	h.set.Change(func(s *Settings) { s.IgnoredChannels = append(s.IgnoredChannels, chanB) })
 	h.deleteMessage(chanB, 3)
 	h.purge(t)
 	h.wantStates(t, "never logged", map[int]string{1: "stored", 2: "stored", 3: "stored"})
@@ -315,12 +298,12 @@ func TestCopyPace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
-			h.set.set(func(s *Settings) { s.AttachmentMaxSize = maxAttachMaxSize })
+			h.set.Change(func(s *Settings) { s.AttachmentMaxSize = maxAttachMaxSize })
 			var waited []time.Duration
 			h.c.wait = func(_ context.Context, d time.Duration) error {
 				waited = append(waited, d)
 				if change != nil {
-					h.set.set(change)
+					h.set.Change(change)
 				}
 				return nil
 			}
@@ -351,9 +334,9 @@ func TestCopyPace(t *testing.T) {
 func TestRequeueSince(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.set.set(func(s *Settings) { s.AttachmentCopies = false })
+	h.set.Change(func(s *Settings) { s.AttachmentCopies = false })
 	h.create(withFiles(message(1, chanA, "x"), h.file(1, pngBytes(1))))
-	h.set.set(func(s *Settings) { s.AttachmentCopies = true })
+	h.set.Change(func(s *Settings) { s.AttachmentCopies = true })
 	h.create(withFiles(message(5, chanA, "x"), h.file(5, pngBytes(5))))
 	<-h.c.jobs // lost with the restart
 	h.c.cfg.OnSince = func(context.Context) (time.Time, error) { return sentAt(3), nil }
@@ -398,7 +381,7 @@ func TestNotCopied(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
 			if tt.set != nil {
-				h.set.set(tt.set)
+				h.set.Change(tt.set)
 			}
 			if tt.cfg != nil {
 				tt.cfg(&h.c.cfg)
@@ -433,7 +416,7 @@ func TestNotCopiedAnyMore(t *testing.T) {
 			t.Parallel()
 			h := newCopyHarness(t)
 			h.create(withFiles(message(1, threadA, "x"), h.file(1, pngBytes(1))))
-			h.set.set(change)
+			h.set.Change(change)
 			h.drain(t)
 			if n := h.cdn.requests(); n != 0 {
 				t.Errorf("%d downloads, want none", n)
@@ -472,7 +455,7 @@ func TestOnlyDiscordFetched(t *testing.T) {
 func TestCopyOutcomes(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.set.set(func(s *Settings) { s.AttachmentMaxSize = 1 })
+	h.set.Change(func(s *Settings) { s.AttachmentMaxSize = 1 })
 	big := h.file(1, pngBytes(1))
 	big.Size = 1<<20 + 1
 	lied := h.file(2, make([]byte, 1<<20+1))
@@ -492,7 +475,7 @@ func TestCopyOutcomes(t *testing.T) {
 		t.Errorf("%d failed, want 1", h.c.failed)
 	}
 	// Someone's files past their quota are skipped, another author's aren't.
-	h.set.set(func(s *Settings) { s.AttachmentMaxSize = maxAttachMaxSize })
+	h.set.Change(func(s *Settings) { s.AttachmentMaxSize = maxAttachMaxSize })
 	var atts []discord.Attachment
 	for i := 10; i < 13; i++ {
 		a := h.file(i, png(i))
@@ -761,7 +744,7 @@ func copyHealth(t *testing.T) []healthtest.Case {
 	add("disk not readable")
 	h.c.cfg.Dashboard = ""
 	add("no dashboard")
-	h.set.set(func(s *Settings) { s.AttachmentCopies = false })
+	h.set.Change(func(s *Settings) { s.AttachmentCopies = false })
 	add("switched off")
 	return out
 }
@@ -807,7 +790,7 @@ func TestCopyDisk(t *testing.T) {
 					ferr = errors.New("connection lost")
 				case 3:
 					free, ferr = diskFloor, nil
-					h.set.set(func(s *Settings) { s.AttachmentCopies = !off })
+					h.set.Change(func(s *Settings) { s.AttachmentCopies = !off })
 				}
 				return nil
 			}

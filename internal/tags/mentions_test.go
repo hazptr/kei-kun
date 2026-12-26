@@ -25,7 +25,7 @@ func mentionEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
 	e.client.Caches.AddMember(discord.Member{User: discord.User{ID: botID, Username: "bot", Bot: true}, GuildID: discordtest.GuildID})
-	e.set.change(func(s *Settings) { s.ReplyPing, s.Cooldown = true, 0 })
+	e.set.Change(func(s *Settings) { s.ReplyPing, s.Cooldown = true, 0 })
 	e.start()
 	return e
 }
@@ -204,7 +204,7 @@ func TestStepMentionsReply(t *testing.T) {
 			e := mentionEnv(t)
 			e.create("cf", "Cloudflare")
 			e.create("echo", "Said: {args}")
-			e.set.change(func(s *Settings) { s.ReplyPing = !tt.off })
+			e.set.Change(func(s *Settings) { s.ReplyPing = !tt.off })
 			o := msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: tt.author}
 			mc := e.call(tt.content, o)
 			if mc.Content != tt.want || mc.MessageReference == nil || *mc.MessageReference.MessageID != ref {
@@ -283,7 +283,7 @@ func TestStepSentBy(t *testing.T) {
 	if got, want := e.call("!cf "+staff, reply).Content, mgr+" "+staff+" Cloudflare"+line; got != want {
 		t.Errorf("without the reference %q, want %q", got, want)
 	}
-	e.set.change(func(s *Settings) { s.ReplyPing = false })
+	e.set.Change(func(s *Settings) { s.ReplyPing = false })
 	if got := e.call("!cf "+staff, msgOpts{}).Content; got != "Cloudflare" {
 		t.Errorf("reply_ping off: %q", got)
 	}

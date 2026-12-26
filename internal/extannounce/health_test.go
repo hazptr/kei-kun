@@ -36,13 +36,13 @@ func TestHealth(t *testing.T) {
 		return h
 	}
 	e := sendHarness(t, 7)
-	e.set.set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
+	e.set.Set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
 	e.queue(testURL, update("Alpha"))
 	noChannel := e.m.Health(e.ctx)
 	e.m.EnterShadow()
-	e.set.set(Settings{Channel: 7})
+	e.set.Set(Settings{Channel: 7})
 	shadow := e.m.Health(e.ctx)
-	e.set.set(Settings{})
+	e.set.Set(Settings{})
 	nowhere := e.m.Health(e.ctx)
 	ctx, cancel := context.WithCancel(e.ctx)
 	cancel()
@@ -65,7 +65,7 @@ func TestHealth(t *testing.T) {
 func TestHealthHeld(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	h.set.set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
+	h.set.Set(Settings{Routes: []Route{{URL: "https://gone.example.org/index.json", Channel: 9}}})
 	h.queue(testURL, update("Alpha"))
 	h.invalidIndex()
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Not on the Extension list") != "" {

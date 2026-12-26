@@ -136,7 +136,7 @@ func newJoblessEnv(t *testing.T, o envOpts) *suggestEnv {
 	}
 	o.now = clk.Now
 	e := &suggestEnv{cmdEnv: &cmdEnv{env: newEnv(t, o)}, clk: clk, pool: o.pool}
-	e.set.set(func(s *Settings) { s.VoteChannel = chanA })
+	e.set.Change(func(s *Settings) { s.VoteChannel = chanA })
 	return e
 }
 
@@ -368,7 +368,7 @@ func TestVoteRefused(t *testing.T) {
 		set  func(*voteEnv)
 		want core.Msg
 	}{
-		{"no channel", func(e *voteEnv) { e.set.set(func(s *Settings) { s.VoteChannel = 0 }) }, msgVoteNoChannel()},
+		{"no channel", func(e *voteEnv) { e.set.Change(func(s *Settings) { s.VoteChannel = 0 }) }, msgVoteNoChannel()},
 		{"no Create Polls, known", func(e *voteEnv) { e.cacheChannel(discord.PermissionSendPolls) }, core.MsgMissingPermission("Create Polls")},
 		{"no Read Message History, known", func(e *voteEnv) { e.cacheChannel(discord.PermissionReadMessageHistory) }, core.MsgMissingPermission("Read Message History")},
 		{"a permission only Discord refuses", func(e *voteEnv) {

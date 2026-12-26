@@ -96,7 +96,7 @@ func TestResyncRolesOff(t *testing.T) {
 	if n := syncCount(t, pool, otherGuild); n != 1 {
 		t.Errorf("%d syncs in the other guild, want 1", n)
 	}
-	h.set.update(func(s *Settings) { s.RewardRoles = true })
+	h.set.Change(func(s *Settings) { s.RewardRoles = true })
 	h.m.rolesync(t.Context())
 	if got := h.m.queuedSyncs(); len(got) != 0 || len(h.rest.Calls()) != 0 {
 		t.Errorf("after turning it on: queued %v, calls %v; want none", got, h.rest.Calls())

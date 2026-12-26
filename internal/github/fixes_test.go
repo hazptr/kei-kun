@@ -91,7 +91,7 @@ func (h *fixHarness) makeStaff(user snowflake.ID) {
 func (h *fixHarness) edit(fn func(s *Settings)) {
 	s := h.set.Current()
 	fn(&s)
-	h.set.set(s)
+	h.set.Set(s)
 }
 
 // say posts content by author in ch and lets the queue store what it names; it returns the message.

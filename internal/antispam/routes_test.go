@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 // Anti-spam's routes on the action queue (ADR 0014 G3c): its calls observed per route, its
@@ -129,10 +130,10 @@ func (o *orderedREST) entries() ([]string, time.Time) {
 
 // routeModule is the module on fakes with r as its REST, its alerts and notices recorded and the
 // mod log set, and its settings switchable.
-func routeModule(r discordREST) (*Module, *logtest.Log, *bot.Client, *recordingPoster, *liveSettings) {
+func routeModule(r discordREST) (*Module, *logtest.Log, *bot.Client, *recordingPoster, *settingstest.Live[Settings]) {
 	m, logs, c := fakeModuleClient(&fakeREST{}, nil, time.Now)
 	m.rest = r
-	live := &liveSettings{v: m.settings.Current()}
+	live := settingstest.NewLive(m.settings.Current())
 	posts := &recordingPoster{}
 	m.settings, m.posts = live, posts
 	m.shared = core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})

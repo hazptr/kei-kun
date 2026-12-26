@@ -439,7 +439,7 @@ func TestSearchRoute(t *testing.T) {
 	if list.SevenTVDownUntil == "" || !list.Sources.SevenTV || !list.Sources.BTTV {
 		t.Errorf("list %+v", list)
 	}
-	e.set.set(func(s *Settings) { s.SevenTV = false })
+	e.set.Change(func(s *Settings) { s.SevenTV = false })
 	errorOf(t, e.get(PathSearch+"?q=cat&page=2", CapAdd), http.StatusConflict, CodeSourceOff)
 }
 
@@ -494,7 +494,7 @@ func TestPreviewRoute(t *testing.T) {
 			t.Errorf("%s: %d", p, rec.Code)
 		}
 	}
-	e.set.set(func(s *Settings) { s.BTTV = false })
+	e.set.Change(func(s *Settings) { s.BTTV = false })
 	if rec := preview("/bttv/" + bttvA); rec.Code != http.StatusNotFound {
 		t.Errorf("off: %d", rec.Code)
 	}
@@ -547,7 +547,7 @@ func TestResolveSources(t *testing.T) {
 	if body.Message != "Not available." {
 		t.Errorf("nsfw %q", body.Message)
 	}
-	e.set.set(func(s *Settings) { s.SevenTV = false })
+	e.set.Change(func(s *Settings) { s.SevenTV = false })
 	errorOf(t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://7tv.app/emotes/" + catID}, "application/json", CapAdd), http.StatusConflict, CodeSourceOff)
 	if len(e.http.urls()) != 0 || f.count("Emote") != 2 {
 		t.Errorf("downloads %v, %d reads", e.http.urls(), f.count("Emote"))

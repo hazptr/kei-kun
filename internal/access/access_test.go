@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 const (
@@ -472,18 +472,12 @@ func TestDeclarationRules(t *testing.T) {
 	})
 }
 
-// liveSource is a source whose value tests replace, as settings.Live installs.
-type liveSource struct{ v atomic.Pointer[Settings] }
-
-func (l *liveSource) Current() Settings { return *l.v.Load() }
-
 // TestReload: a new document (as settings.Live installs one) is used at the next check; the same
 // one isn't rebuilt.
 func TestReload(t *testing.T) {
 	t.Parallel()
-	src := &liveSource{}
 	d := Settings{StaffRoles: roles(staffRole), guild: guild}
-	src.v.Store(&d)
+	src := settingstest.NewLive(d)
 	s := New(testCatalog(t), src, nil, slog.New(slog.DiscardHandler))
 	m := member(roles(helpRole), 0)
 	if s.Can(m, capView) {
@@ -495,7 +489,7 @@ func TestReload(t *testing.T) {
 		t.Error("rebuilt without a change")
 	}
 	next := Settings{StaffRoles: roles(staffRole, helpRole), guild: guild}
-	src.v.Store(&next)
+	src.Set(next)
 	if !s.Can(m, capView) {
 		t.Error("the new document isn't in force")
 	}

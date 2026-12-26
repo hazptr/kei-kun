@@ -34,7 +34,7 @@ func (h *harness) publish(code int64) {
 func seeded(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
-	h.set.set(Settings{Channel: 7})
+	h.set.Set(Settings{Channel: 7})
 	h.serve(testURL, v2Body("Repo", pkgAlpha5()))
 	h.poll(0)
 	return h
@@ -88,7 +88,7 @@ func TestHandoffPosts(t *testing.T) {
 func TestHandoffListed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.set.set(Settings{Channel: 7})
+	h.set.Set(Settings{Channel: 7})
 	pkgs := make([]tpkg, 30, 31)
 	for i := range pkgs {
 		pkgs[i] = tpkg{id: fmt.Sprintf("sample%02d", i), name: fmt.Sprintf("Sample %02d", i), code: 5}
@@ -261,7 +261,7 @@ func (h *harness) setRepos(urls ...string) {
 	for _, u := range urls {
 		s.Repositories = append(s.Repositories, extindex.Repository{URL: u, Link: extindex.LinkAPK})
 	}
-	h.ix.set(s)
+	h.ix.Set(s)
 }
 
 // A repository removed from the settings is Unknown until a poll deletes its feed: its rows wait;

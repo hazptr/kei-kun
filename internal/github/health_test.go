@@ -33,7 +33,7 @@ func TestHealth(t *testing.T) {
 	h := newHintsHarness(t)
 	s := h.set.Current()
 	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
-	h.set.set(s)
+	h.set.Set(s)
 	well := h.m.Health(h.ctx)
 	h.m.limits.pause(hintChan, h.clk.Now())
 	accepted := h.m.client
@@ -41,7 +41,7 @@ func TestHealth(t *testing.T) {
 	rejected := h.m.Health(h.ctx)
 	h.m.client = accepted
 	s.Hints = HintsTrial
-	h.set.set(s)
+	h.set.Set(s)
 	h.post(hintMsg(1, hintChan2, member, "Example Scans is broken"))
 	trial := h.m.Health(h.ctx)
 	fixedOn, fixedTrial, fixedBad := fixedHealth(t)
@@ -53,13 +53,13 @@ func TestHealth(t *testing.T) {
 	for i := range s.Repositories {
 		s.Repositories[i].Match = MatchOff
 	}
-	h.set.set(s)
+	h.set.Set(s)
 	noMatch := h.m.Health(h.ctx)
 	s.Hints = HintsOff
-	h.set.set(s)
+	h.set.Set(s)
 	noHints := h.m.Health(h.ctx)
 	s.Repositories = nil
-	h.set.set(s)
+	h.set.Set(s)
 	none := h.m.Health(h.ctx)
 
 	healthtest.Golden(t, []healthtest.Case{

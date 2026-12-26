@@ -123,13 +123,13 @@ func TestFileShown(t *testing.T) {
 	}
 
 	ignored := h.set.Current().IgnoredChannels
-	h.set.set(func(s *Settings) { s.IgnoredChannels = append(slices.Clone(ignored), chanA) })
+	h.set.Change(func(s *Settings) { s.IgnoredChannels = append(slices.Clone(ignored), chanA) })
 	h.wantFile(t, "channel ignored", 1, nil)
 	h.wantFile(t, "its thread", 2, nil)
-	h.set.set(func(s *Settings) { s.IgnoredChannels = ignored })
+	h.set.Change(func(s *Settings) { s.IgnoredChannels = ignored })
 	h.wantFile(t, "logged again", 1, body)
 
-	h.set.set(func(s *Settings) { s.AttachmentCopies = false })
+	h.set.Change(func(s *Settings) { s.AttachmentCopies = false })
 	h.wantFile(t, "switched off", 1, body) // what is there stays until it runs out
 	*h.clock = time.Now().Add(h.set.Current().LogTTL + time.Hour)
 	h.wantFile(t, "past the retention, before the purge", 1, nil)

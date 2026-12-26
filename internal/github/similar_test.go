@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/github/filing"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -87,7 +88,7 @@ func similar(t *testing.T, s *Similar, q db.DBTX, l *filing.Look) string {
 func TestSimilarExtension(t *testing.T) {
 	t.Parallel()
 	const otherRepo = "example-org/extensions"
-	pool, issues, set := testdb.Pool(t), extissues.New(), &liveSettings{}
+	pool, issues, set := testdb.Pool(t), extissues.New(), &settingstest.Live[Settings]{}
 	e := &searchEnv{t: t, pool: pool}
 	e.repo(appRepo, appID, "Example-Org/App", stateOK)
 	e.repo(otherRepo, extRepoID, otherRepo, stateOK)
@@ -121,7 +122,7 @@ func TestSimilarExtension(t *testing.T) {
 		}
 		return s
 	}
-	set.set(conf(MatchOn))
+	set.Set(conf(MatchOn))
 	m := New(Deps{
 		Settings: set, Pool: pool, GuildID: testGuild, Token: "tok",
 		Catalog: &fakeCatalog{exts: []extmatch.Extension{
@@ -162,7 +163,7 @@ func TestSimilarExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	look("closed meanwhile", title, scans, "1 4 3 2 7")
-	set.set(conf(MatchOff))
+	set.Set(conf(MatchOff))
 	look("extension issues off", title, scans, "7 8-completed")
 }
 

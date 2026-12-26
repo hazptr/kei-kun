@@ -284,7 +284,7 @@ func TestReasonMarkerElsewhere(t *testing.T) {
 	t.Run("saved command", func(t *testing.T) {
 		t.Parallel()
 		e := newSavedEnv(t, envOpts{})
-		e.set.p.Store(&Settings{
+		e.set.Set(Settings{
 			SavedReasons:  saved,
 			SavedCommands: []SavedCommand{{Name: "loud", Command: ActionWarn, Reason: typed, Roles: []snowflake.ID{helperRole}}},
 		})

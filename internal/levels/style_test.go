@@ -338,7 +338,7 @@ func TestStyleBeforeFirstSave(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	h := pgModule(t, pool, discordtest.GuildID, newClock())
-	h.set.update(func(s *Settings) { s.XPMin, s.XPMax = award1, award1 })
+	h.set.Change(func(s *Settings) { s.XPMin, s.XPMax = award1, award1 })
 	e := newRankEnv(t, h)
 	h.say(t, member1, chanA)
 	a, _ := e.press(boardPress{by: member1, id: backgroundID, pick: "glow", ephemeral: true})
@@ -445,7 +445,7 @@ func TestStyleRace(t *testing.T) {
 	t.Parallel()
 	pool, clk := testdb.Pool(t), newClock()
 	h, other := pgModule(t, pool, discordtest.GuildID, clk), pgModule(t, pool, discordtest.GuildID, clk)
-	h.set.update(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
+	h.set.Change(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
 	saves := 0 // the one saving goroutine's
 	h.m.db = &flakyFlush{
 		flushDB: h.m.db,

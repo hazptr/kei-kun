@@ -37,7 +37,7 @@ func TestRepositoryStates(t *testing.T) {
 	h := newHarness(t)
 	s := h.set.Current()
 	s.Repositories[0].Link, s.Repositories[0].PageURL = LinkPage, "https://x.example/{pkg}"
-	h.set.set(s)
+	h.set.Set(s)
 	if _, _, st := h.repository(testURL); st != RepoUnknown {
 		t.Errorf("configured, no feed yet: %v", st)
 	}
@@ -60,7 +60,7 @@ func TestRepositoryStates(t *testing.T) {
 	}
 	h.restart()
 	s.Repositories = nil
-	h.set.set(s)
+	h.set.Set(s)
 	if _, _, st := h.repository(testURL); st != RepoUnknown {
 		t.Errorf("before the poll that sees the removal: %v", st)
 	}
@@ -260,7 +260,7 @@ func TestChangesListed(t *testing.T) {
 	h := newHarness(t)
 	s := h.set.Current()
 	s.Content, s.Languages = ContentSafeOnly, "xx"
-	h.set.set(s)
+	h.set.Set(s)
 	night := tpkg{id: "night", name: "Night", code: 1, nsfw: true}
 	old := tpkg{id: "old", name: "Old", code: 1, source: 77}
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3(), night, old))
@@ -298,7 +298,7 @@ func TestConfigured(t *testing.T) {
 	}
 	s := h.set.Current()
 	s.Repositories = nil
-	h.set.set(s)
+	h.set.Set(s)
 	if n, valid := h.m.Configured(); n != 0 || !valid {
 		t.Errorf("Configured = %d, %v", n, valid)
 	}

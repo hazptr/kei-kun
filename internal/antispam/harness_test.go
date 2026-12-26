@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -113,7 +114,7 @@ type harness struct {
 	svc    *dispatcher
 	rest   *discordtest.Rest
 	gates  *gatedRest // the module's REST: h.rest, with calls held at a gate
-	live   *liveSettings
+	live   *settingstest.Live[Settings]
 	access *accesstest.Doc // the access document: Staff's roles, the exempt group's
 	staff  []snowflake.ID
 	client *bot.Client
@@ -166,7 +167,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	shared := core.Shared{Locale: cfg.Locale, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
 	gates := &gatedRest{Rest: r}
 	would := &shadowlogtest.Log{}
-	live := &liveSettings{v: settings}
+	live := settingstest.NewLive(settings)
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
 	m := New(Deps{
 		GuildID: guildID, Settings: live, Shared: core.Fixed(shared), LogChannels: noLogs,
@@ -540,25 +541,6 @@ func (g *gatedRest) BulkDeleteMessages(channelID snowflake.ID, messageIDs []snow
 func (g *gatedRest) GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error) {
 	g.count(routeMember)
 	return g.Rest.GetMember(guildID, userID, opts...)
-}
-
-// liveSettings is the module's settings source in tests; set changes it, as a saved setting
-// would.
-type liveSettings struct {
-	mu sync.Mutex
-	v  Settings
-}
-
-func (l *liveSettings) Current() Settings {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.v
-}
-
-func (l *liveSettings) set(f func(*Settings)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	f(&l.v)
 }
 
 // noLogs is a bot that logs nowhere.

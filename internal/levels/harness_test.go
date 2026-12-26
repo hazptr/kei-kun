@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
 
@@ -736,7 +737,7 @@ type harness struct {
 	would   shadowlogtest.Log
 	client  *bot.Client
 	rest    *discordtest.Rest
-	set     *liveSettings
+	set     *settingstest.Live[Settings]
 	global  *fakeGlobal
 	draw    *fakeDrawer
 	cards   *fakeLook
@@ -768,25 +769,6 @@ func (g *fakeGlobal) set(until time.Time) {
 	g.until = until
 }
 
-// liveSettings is a settings source the test changes.
-type liveSettings struct {
-	mu sync.Mutex
-	s  Settings
-}
-
-func (l *liveSettings) Current() Settings {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.s
-}
-
-// update changes the settings with fn.
-func (l *liveSettings) update(fn func(s *Settings)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	fn(&l.s)
-}
-
 // enabled are the defaults with forum exempt.
 func enabled() Settings {
 	s := DefaultSettings()
@@ -812,7 +794,7 @@ func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) 
 func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int, p *i18n.Printer) *harness {
 	t.Helper()
 	h := &harness{
-		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logtest.Log{}, set: &liveSettings{s: s},
+		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logtest.Log{}, set: settingstest.NewLive(s),
 		global: &fakeGlobal{}, draw: &fakeDrawer{}, cards: newFakeLook(),
 		people: &fakePeople{known: map[snowflake.ID]people.Person{}}, avatars: &fakeAvatars{},
 	}

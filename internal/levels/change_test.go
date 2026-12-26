@@ -31,7 +31,7 @@ const award1 = 20
 func changeHarness(t *testing.T, pool *pgxpool.Pool) *harness {
 	t.Helper()
 	h := pgModule(t, pool, discordtest.GuildID, newClock())
-	h.set.update(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
+	h.set.Change(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
 	return h
 }
 
@@ -725,7 +725,7 @@ func TestChangeAnnounces(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	h := changeHarness(t, pool)
-	h.set.update(func(s *Settings) { s.Announce = AnnounceHere })
+	h.set.Change(func(s *Settings) { s.Announce = AnnounceHere })
 	h.m.EnterShadow() // counted, not queued
 	flush := func() {
 		t.Helper()

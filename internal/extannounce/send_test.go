@@ -197,8 +197,8 @@ func sendHarness(t *testing.T, channels ...snowflake.ID) *harness {
 		s.Routes = append(s.Routes, Route{URL: u, Channel: ch})
 		h.serve(u, v2Body("Repo", pkgAlpha5()))
 	}
-	h.ix.set(ix)
-	h.set.set(s)
+	h.ix.Set(ix)
+	h.set.Set(s)
 	h.poll(0)
 	return h
 }
@@ -566,7 +566,7 @@ func TestSendFiltered(t *testing.T) {
 	h := sendHarness(t, 7)
 	ix := h.ix.Current()
 	ix.Content = extindex.ContentSafeOnly
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	nsfw := update("Hidden")
 	nsfw.New.Content = extindex.ContentNSFW
 	ids := make([]int64, 0, 6)
@@ -647,7 +647,7 @@ func TestSendRemovedRepository(t *testing.T) {
 	h.queue(repoURL(1), update("Gone"))
 	ix := h.ix.Current()
 	ix.Repositories = ix.Repositories[:1]
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	h.poll(runEvery)
 	if h.dc.callCount() != 0 || h.count(`SELECT count(*) FROM extannounce_posts`) != 0 {
 		t.Errorf("%d calls, %d rows", h.dc.callCount(), h.count(`SELECT count(*) FROM extannounce_posts`))
@@ -756,7 +756,7 @@ func TestSendChannelChanged(t *testing.T) {
 	h.poll(runEvery)
 	s := h.set.Current()
 	s.Routes[0].Channel = 200
-	h.set.set(s)
+	h.set.Set(s)
 	if hl := h.m.Health(h.ctx); waitingText(&hl, 100) != "1, attempt 1" {
 		t.Errorf("health = %+v", hl)
 	}
@@ -790,7 +790,7 @@ func TestSendBudget(t *testing.T) {
 		h := sendHarness(t, 7)
 		ix := h.ix.Current()
 		ix.Content = extindex.ContentSafeOnly
-		h.ix.set(ix)
+		h.ix.Set(ix)
 		nsfw := update("Hidden")
 		nsfw.New.Content = extindex.ContentNSFW
 		filtered := h.queue(testURL, nsfw)

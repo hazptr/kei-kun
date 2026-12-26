@@ -109,7 +109,7 @@ func TestReportMember(t *testing.T) {
 func TestSameMessage(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.set.set(Settings{Channel: staffRoom, Role: pingRole})
+	e.set.Set(Settings{Channel: staffRoom, Role: pingRole})
 	if got := e.report(anna, scam(), ""); got != "Sent to staff." {
 		t.Fatalf("answer %q", got)
 	}
@@ -251,7 +251,7 @@ func TestRefusedAtThePress(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			e.set.set(tt.set)
+			e.set.Set(tt.set)
 			if got := refusal(t, e.press(anna, tt.msg)); got != tt.want {
 				t.Errorf("answer %q, want %q", got, tt.want)
 			}
@@ -267,11 +267,11 @@ func TestCheckedAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	token := e.open(anna, scam())
-	e.set.set(Settings{Channel: openRoom})
+	e.set.Set(Settings{Channel: openRoom})
 	if got := e.deferred(e.submit(anna, token, "")); got != "Not sent. Try later." {
 		t.Errorf("answer %q", got)
 	}
-	e.set.set(Settings{Channel: staffRoom})
+	e.set.Set(Settings{Channel: staffRoom})
 	token = e.open(anna, scam())
 	e.client.Caches.AddMember(discord.Member{User: discord.User{ID: author}, GuildID: guild, RoleIDs: []snowflake.ID{staffRole}})
 	if got := e.deferred(e.submit(anna, token, "")); !strings.HasPrefix(got, "They can read") {
@@ -432,8 +432,8 @@ func TestCheckedLast(t *testing.T) {
 		"public": {func(e *env) {
 			e.client.Caches.AddRole(discord.Role{ID: guild, GuildID: guild, Permissions: discord.PermissionAdministrator})
 		}, "Not sent. Try later."},
-		"another channel": {func(e *env) { e.set.set(Settings{Channel: openRoom}) }, "Not sent. Try later."},
-		"unset":           {func(e *env) { e.set.set(Settings{}) }, "Not sent. Try later."},
+		"another channel": {func(e *env) { e.set.Set(Settings{Channel: openRoom}) }, "Not sent. Try later."},
+		"unset":           {func(e *env) { e.set.Set(Settings{}) }, "Not sent. Try later."},
 		"now staff": {func(e *env) {
 			e.client.Caches.AddMember(discord.Member{User: discord.User{ID: author}, GuildID: guild, RoleIDs: []snowflake.ID{staffRole}})
 		}, "They can read the reports. Ask another staff member."},
@@ -746,7 +746,7 @@ func TestLinkable(t *testing.T) {
 func TestHealth(t *testing.T) { //nolint:paralleltest // writes or reads the one golden file
 	report := func(set Settings, change func(e *env)) core.Health {
 		e := newEnv(t)
-		e.set.set(set)
+		e.set.Set(set)
 		if change != nil {
 			change(e)
 		}

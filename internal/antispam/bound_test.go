@@ -336,7 +336,7 @@ func TestLateCopyAfterSettingsChange(t *testing.T) {
 	h.send(message(1, chanA, dupText))
 	h.send(message(2, chanB, dupText))
 	h.send(message(3, chanC, dupText))
-	h.live.set(func(s *Settings) { s.Dup.Window = 2 * time.Minute })
+	h.live.Change(func(s *Settings) { s.Dup.Window = 2 * time.Minute })
 	before := len(h.rest.Calls())
 	h.send(message(4, chanA, dupText))
 	if got := h.rest.Methods()[before:]; !slices.Equal(got, []string{discordtest.MethodDeleteMessage}) {

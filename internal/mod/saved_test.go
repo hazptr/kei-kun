@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 const (
@@ -89,16 +90,11 @@ func (r *savedREST) setUntil(user snowflake.ID, until *time.Time) {
 	r.until[user] = until
 }
 
-// liveSettings is the module's settings, changed by a test.
-type liveSettings struct{ p atomic.Pointer[Settings] }
-
-func (s *liveSettings) Current() Settings { return *s.p.Load() }
-
 // savedEnv is the module with savedDefaults, and two helpers and a plain member Discord knows.
 type savedEnv struct {
 	testEnv
 	discord *savedREST
-	set     *liveSettings
+	set     *settingstest.Live[Settings]
 }
 
 // savedDefaults are timeouts "calm" (1h) and "Quiet" (10m, for nobody but who may use /timeout), warnings
@@ -117,8 +113,8 @@ func savedDefaults() []SavedCommand {
 
 func newSavedEnv(t *testing.T, o envOpts) savedEnv {
 	t.Helper()
-	e := savedEnv{set: &liveSettings{}, discord: &savedREST{until: map[snowflake.ID]*time.Time{}, gone: map[snowflake.ID]bool{}}}
-	e.set.p.Store(&Settings{SavedCommands: savedDefaults()})
+	e := savedEnv{set: &settingstest.Live[Settings]{}, discord: &savedREST{until: map[snowflake.ID]*time.Time{}, gone: map[snowflake.ID]bool{}}}
+	e.set.Set(Settings{SavedCommands: savedDefaults()})
 	o.own = e.set
 	o.rest = func(r discordREST) discordREST {
 		e.discord.discordREST = r
@@ -475,7 +471,7 @@ func TestSavedPasses(t *testing.T) {
 	if v, err := e.mod.OnMessage(t.Context(), claimed); v != core.Pass || err != nil {
 		t.Errorf("claimed: %v, %v", v, err)
 	}
-	e.set.p.Store(&Settings{})
+	e.set.Set(Settings{})
 	if v := e.step(t, savedMsg(helper, call)); v != core.Pass {
 		t.Errorf("none saved: verdict %v, want pass", v)
 	}
@@ -777,7 +773,7 @@ func TestSavedHealth(t *testing.T) {
 	}
 	reads = false
 	check("Prefixes: not readable")
-	e.set.p.Store(&Settings{})
+	e.set.Set(Settings{})
 	check("")
 }
 

@@ -209,7 +209,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `goldentest` | Compares a test's output with a file in its package's testdata. |
 | `clocktest` | A clock that moves only when a test moves it. |
 | `logtest` | Keeps what a test's code logs, as records or as text. |
-| `i18n/i18ntest`, `settings/settingstest` | The message catalog, and checks of a settings group, in tests. |
+| `i18n/i18ntest`, `settings/settingstest` | The message catalog; a settings group's texts, and a settings source a test changes. |
 | `access/accesstest`, `cases/casestest`, `extindex/extindextest`, `posthere/postheretest`, `shadowlog/shadowlogtest` | Test helpers of the package they are in. |
 
 ## The module host

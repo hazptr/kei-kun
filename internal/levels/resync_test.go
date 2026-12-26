@@ -84,7 +84,7 @@ func TestScaleResync(t *testing.T) { //nolint:paralleltest // times the routes
 	})
 	h := newSectionHarness(t)
 	h.m.roles = pgRoles{pool: pool, guild: g}
-	h.set.update(func(s *Settings) { s.RewardRoles = true })
+	h.set.Change(func(s *Settings) { s.RewardRoles = true })
 	timed := func(c sectionCall) *httptest.ResponseRecorder {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), timeout)

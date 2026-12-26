@@ -43,7 +43,7 @@ func newSuggestEnv(t *testing.T, o envOpts) *suggestEnv {
 	}
 	o.now = clk.Now
 	e := &suggestEnv{cmdEnv: newCmdEnv(t, o), clk: clk, pool: o.pool}
-	e.set.set(func(s *Settings) { s.VoteChannel = chanA })
+	e.set.Change(func(s *Settings) { s.VoteChannel = chanA })
 	return e
 }
 
@@ -127,12 +127,12 @@ func TestSuggestAtOnce(t *testing.T) {
 	} {
 		was := e.set.Current()
 		if c.set != nil {
-			e.set.set(c.set)
+			e.set.Change(c.set)
 		}
 		if got := private(t, e.command(c.opts...)); got != c.want.English() {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want.English())
 		}
-		e.set.set(func(s *Settings) { *s = was })
+		e.set.Change(func(s *Settings) { *s = was })
 	}
 	if len(e.http.urls()) != 0 || len(e.methods()) != 0 || len(e.waiting()) != 0 || len(e.m.tries.last) != 0 {
 		t.Errorf("downloads %v, calls %v, waiting %v, tries %v", e.http.urls(), e.methods(), e.waiting(), e.m.tries.last)
@@ -478,7 +478,7 @@ func TestSuggestionsPage(t *testing.T) {
 	}
 	// A server emoji of the name, added meanwhile, changes nothing here.
 	e.m.setList([]discord.Emoji{{ID: 9, Name: "cat"}}, 0)
-	e.set.set(func(s *Settings) { s.VoteChannel = 0 })
+	e.set.Change(func(s *Settings) { s.VoteChannel = 0 })
 	got := decode[Suggestions](t, e.get(PathSuggestions, CapAdd), http.StatusOK)
 	if len(got.Items) != 2 || got.Open || got.Items[0].Name != "cat" || got.Items[0].Animated || got.Items[0].UserID != member(1) ||
 		!got.Items[0].At.Equal(e.clk.Now()) || !got.Items[1].Animated || got.People[member(2)].Name == "" {

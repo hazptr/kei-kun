@@ -255,7 +255,7 @@ func TestFlushWeekTurn(t *testing.T) {
 			t.Parallel()
 			pool, clk := testdb.Pool(t), newClock()
 			h := pgModule(t, pool, discordtest.GuildID, clk)
-			h.set.update(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
+			h.set.Change(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
 			f := &flakyFlush{flushDB: h.m.db}
 			h.m.db = f
 			h.m.seqLoaded = true // from the empty row below: a fault hits the write
@@ -286,7 +286,7 @@ func TestWeekRace(t *testing.T) {
 	users := []snowflake.ID{member1, member2, member3}
 	const says, gifts = 40, 5
 	h, other := pgModule(t, pool, discordtest.GuildID, clk), pgModule(t, pool, discordtest.GuildID, clk)
-	h.set.update(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
+	h.set.Change(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
 	var saves atomic.Int64
 	every := func(n int64) func() error {
 		return func() error {
@@ -427,7 +427,7 @@ func TestRankWeek(t *testing.T) {
 	t.Parallel()
 	pool, clk := testdb.Pool(t), newClock()
 	h := pgModule(t, pool, discordtest.GuildID, clk)
-	h.set.update(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
+	h.set.Change(func(s *Settings) { s.XPMin, s.XPMax, s.Cooldown = award1, award1, 0 })
 	putWeek(t, pool, member1, weekRow{5000, sundaysWeek(), 1220})
 	putXP(t, pool, discordtest.GuildID, member2, 5000, false)
 	e := newRankEnv(t, h)

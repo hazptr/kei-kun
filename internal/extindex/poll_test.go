@@ -84,7 +84,7 @@ func TestPollChangeRow(t *testing.T) {
 	h := newHarness(t)
 	s := h.set.Current()
 	s.Content, s.Languages = ContentSafeOnly, "xx"
-	h.set.set(s)
+	h.set.Set(s)
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
 	h.poll(0)
 	h.serve(testURL, v2Body("Repo",
@@ -357,7 +357,7 @@ func TestPollURLChangeReseeds(t *testing.T) {
 	h.serve(norm, v2Body("Repo", pkgAlpha5(), pkgBeta3(), tpkg{id: "gamma", name: "Gamma", code: 1}))
 	s := h.set.Current()
 	s.Repositories = []Repository{{URL: moved, Link: LinkAPK}}
-	h.set.set(s)
+	h.set.Set(s)
 	h.poll(time.Second)
 	if h.feedCount() != 1 || h.feed(norm).SeededAt == nil {
 		t.Fatalf("new URL not seeded")
@@ -376,14 +376,14 @@ func TestPollRepositoryRemoved(t *testing.T) {
 	const other = "https://other.example.org/index.min.json"
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{URL: other, Link: LinkNone})
-	h.set.set(s)
+	h.set.Set(s)
 	h.serve(testURL, v2Body("Repo", pkgAlpha5()))
 	h.serve(other, []byte(`[]`))
 	h.poll(0)
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
 	h.due()
 	s.Repositories = s.Repositories[1:]
-	h.set.set(s)
+	h.set.Set(s)
 	h.poll(time.Second)
 	if h.feedCount() != 1 || h.feed(other).SeededAt == nil {
 		t.Errorf("feeds = %d", h.feedCount())
@@ -394,7 +394,7 @@ func TestPollRepositoryRemoved(t *testing.T) {
 		}
 	}
 	s.Repositories = nil
-	h.set.set(s)
+	h.set.Set(s)
 	h.poll(time.Second)
 	if h.feedCount() != 0 {
 		t.Errorf("feeds = %d with no repositories", h.feedCount())
@@ -409,7 +409,7 @@ func TestPollBudgetNotCounted(t *testing.T) {
 	const other = "https://other.example.org/index.json"
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{URL: other, Link: LinkNone})
-	h.set.set(s)
+	h.set.Set(s)
 	h.srv.err[testURL] = &StatusError{Code: 503}
 	h.serve(other, v2Body("Other", pkgAlpha5()))
 	h.poll(0)
@@ -536,7 +536,7 @@ func TestPollDataErrorIsRepositoryFailure(t *testing.T) {
 	const other = "https://other.example.org/index.json"
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{URL: other, Link: LinkNone})
-	h.set.set(s)
+	h.set.Set(s)
 	h.serve(testURL, v2Body("Repo", pkgAlpha5()))
 	h.serve(other, v2Body("Other", pkgAlpha5()))
 	h.srv.etag[testURL] = "W/\"caf\xe9\""

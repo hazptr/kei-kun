@@ -110,12 +110,12 @@ func TestPostFiles(t *testing.T) {
 		},
 		{
 			name: "more than a request holds", sizes: []int{9 * mb, 9 * mb, 9 * mb, mb},
-			before:   func(h *copyHarness) { h.set.set(func(s *Settings) { s.AttachmentMaxSize = 25 }) },
+			before:   func(h *copyHarness) { h.set.Change(func(s *Settings) { s.AttachmentMaxSize = 25 }) },
 			uploaded: []int{1, 2, 4}, listed: []int{3},
 		},
 		{
 			name: "one over Discord's size", sizes: []int{21 * mb, 0},
-			before:   func(h *copyHarness) { h.set.set(func(s *Settings) { s.AttachmentMaxSize = 25 }) },
+			before:   func(h *copyHarness) { h.set.Change(func(s *Settings) { s.AttachmentMaxSize = 25 }) },
 			uploaded: []int{2}, listed: []int{1},
 		},
 		{name: "more than a message holds", sizes: make([]int, 11), uploaded: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, listed: []int{11}},
@@ -135,7 +135,7 @@ func TestPostFiles(t *testing.T) {
 		},
 		{
 			name: "copies turned off", sizes: []int{0},
-			copied: func(_ *testing.T, h *copyHarness) { h.set.set(func(s *Settings) { s.AttachmentCopies = false }) },
+			copied: func(_ *testing.T, h *copyHarness) { h.set.Change(func(s *Settings) { s.AttachmentCopies = false }) },
 			listed: []int{1},
 		},
 	} {
@@ -298,7 +298,7 @@ func TestUploadName(t *testing.T) {
 func TestPostFilesOff(t *testing.T) {
 	t.Parallel()
 	h := newCopyHarness(t)
-	h.set.set(func(s *Settings) { s.AttachmentUploads = false })
+	h.set.Change(func(s *Settings) { s.AttachmentUploads = false })
 	h.create(withFiles(message(1, chanA, "a"), h.file(1, pngBytes(1))))
 	h.drain(t)
 	h.deleteMessage(chanA, 1)

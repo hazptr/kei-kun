@@ -161,7 +161,7 @@ func TestAfterBan(t *testing.T) {
 		{name: "delete messages 0", cfg: func(c *Config) { c.HoneypotDeleteSpan = 0 }},
 		{name: "delete messages shorter than the message's age", cfg: func(c *Config) { c.HoneypotDeleteSpan = time.Minute }, wantLater: true},
 		{name: "delete messages set to 0 since", change: func(h *harness) {
-			h.live.set(func(s *Settings) { s.HoneypotDeleteSpan = 0 })
+			h.live.Change(func(s *Settings) { s.HoneypotDeleteSpan = 0 })
 		}},
 		{name: "shadow", cfg: func(c *Config) { c.Shadow = true }},
 		{name: "a member for long", msg: func(m discord.Message) discord.Message { return joinedAt(m, long) }, wantLater: true, wantLeft: true},

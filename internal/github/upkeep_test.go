@@ -59,7 +59,7 @@ func (h *syncHarness) formFields(f string) {
 	s := h.set.Current()
 	s.Repositories = slices.Clone(s.Repositories)
 	s.Repositories[0].FormFields = f
-	h.set.set(s)
+	h.set.Set(s)
 }
 
 func (h *syncHarness) form(number int) string {
@@ -402,7 +402,7 @@ func TestLookupRefused(t *testing.T) {
 	h.gh.add(6, "example-org/other")
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/other", Match: MatchOff})
-	h.set.set(s)
+	h.set.Set(s)
 	for _, tt := range []struct {
 		name, repo string
 		number     int
@@ -664,7 +664,7 @@ func TestRenameInPlace(t *testing.T) {
 	before := h.row(appRepo)
 	s := h.set.Current()
 	s.Repositories = []Repository{{Repo: "example-org/app-two", Match: MatchOn, FormFields: "Extension name"}}
-	h.set.set(s)
+	h.set.Set(s)
 	n := len(h.gh.requests())
 	h.run(syncEvery)
 	// The new key's check, and nothing for its items.
@@ -704,7 +704,7 @@ func TestRenameInPlaceOnlyRenamed(t *testing.T) {
 	h.gh.add(6, "example-org/app-two")
 	s := h.set.Current()
 	s.Repositories = []Repository{{Repo: "example-org/app-two", Match: MatchOn}}
-	h.set.set(s)
+	h.set.Set(s)
 	h.run(syncEvery)
 	if n := h.count(`SELECT count(*) FROM github_repos WHERE repo = $1`, appRepo); n != 0 || h.items(appRepo) != 0 {
 		t.Errorf("old key kept: %d rows, %d items", n, h.items(appRepo))
@@ -1013,7 +1013,7 @@ func TestRenameInPlaceNot(t *testing.T) {
 			if tt.name == "new key already stored" {
 				// Both configured for a run: the new key gets its own row.
 				s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}, {Repo: "example-org/app-two", Match: MatchOn}}
-				h.set.set(s)
+				h.set.Set(s)
 				h.run(syncEvery)
 				if _, err := h.m.pool.Exec(h.ctx, `INSERT INTO github_hint_threads (guild_id, thread_id, pkg, hinted_at, message_id, repo)
 					VALUES ($1, 1, 'p', now(), 2, $2)`, testGuild, "example-org/app-two"); err != nil {
@@ -1024,7 +1024,7 @@ func TestRenameInPlaceNot(t *testing.T) {
 			for _, r := range tt.repos {
 				s.Repositories = append(s.Repositories, Repository{Repo: r, Match: MatchOn})
 			}
-			h.set.set(s)
+			h.set.Set(s)
 			h.run(syncEvery)
 			stored := h.count(`SELECT count(*) FROM github_repos WHERE repo = $1`, appRepo)
 			if tt.name == "new key already stored" {
@@ -1069,13 +1069,13 @@ func TestResyncFailureForgotten(t *testing.T) {
 		t.Fatalf("resync next try %v, want a long backoff", next)
 	}
 	s := h.set.Current()
-	h.set.set(Settings{Search: s.Search, Hints: s.Hints})
+	h.set.Set(Settings{Search: s.Search, Hints: s.Hints})
 	h.run(syncEvery)
 	if !h.m.resyncNext(appRepo).IsZero() {
 		t.Errorf("resync failure kept after the removal")
 	}
 	h.setHook(nil)
-	h.set.set(s)
+	h.set.Set(s)
 	h.run(syncEvery) // check and backfill
 	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Full check error") != "" {
 		t.Errorf("health = %+v", got)

@@ -93,7 +93,7 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 	s := sh.set.Current()
 	s.Repositories = []Repository{{Repo: appRepo, Alias: "app", Match: MatchOn, FormFields: "Extension name"}}
 	s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan, hintForum, hintChan2}
-	sh.set.set(s)
+	sh.set.Set(s)
 	sh.cat.set(ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
 		ext(fourthPkg, "Fourth Source"))
 	sh.gh.put(appID, hintItems()...)
@@ -146,7 +146,7 @@ func (h *hintsHarness) waits() hintWaits {
 func (h *hintsHarness) change(f func(s *Settings)) {
 	s := h.set.Current()
 	f(&s)
-	h.set.set(s)
+	h.set.Set(s)
 }
 
 func (h *hintsHarness) addThread(id, parent snowflake.ID, typ discord.ChannelType, name string) {
@@ -386,7 +386,7 @@ func TestSkipLabels(t *testing.T) {
 		s := h.set.Current()
 		s.Repositories = slices.Clone(s.Repositories)
 		s.Repositories[0].SkipLabels = labels
-		h.set.set(s)
+		h.set.Set(s)
 	}
 	// The checks move the clock past catalogEvery: read the catalog now, so the runs below have
 	// the setting as their only reason.
@@ -568,7 +568,7 @@ func TestHintsWithReferences(t *testing.T) {
 	h := newHintsHarness(t)
 	s := h.set.Current()
 	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
-	h.set.set(s)
+	h.set.Set(s)
 	h.post(hintMsg(1, hintChan, member, "Example Scans: #3"))
 	c := h.rest.Created()
 	if len(c) != 1 || hintLines(c[0].Message) != nil || len(c[0].Message.Embeds) != 1 ||
@@ -1057,7 +1057,7 @@ func TestHintsTrial(t *testing.T) {
 	h := newHintsHarness(t)
 	s := h.set.Current()
 	s.Hints = HintsTrial
-	h.set.set(s)
+	h.set.Set(s)
 	if f := healthFigure(h.m, "Would hint"); f != "0" {
 		t.Errorf("Would hint = %q", f)
 	}
@@ -1149,7 +1149,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	}
 	s := h.set.Current()
 	s.Hints = HintsOff
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx); strings.Contains(healthtest.Problems(&got), "Missing permissions") {
 		t.Errorf("hints off: health = %+v", got)
 	}
@@ -1161,8 +1161,8 @@ func TestHintsMissingPermissions(t *testing.T) {
 func TestHintsOffBeforeRun(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(h *hintsHarness){
-		"off":   func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsOff; h.set.set(s) },
-		"trial": func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsTrial; h.set.set(s) },
+		"off":   func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsOff; h.set.Set(s) },
+		"trial": func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsTrial; h.set.Set(s) },
 		"stale": func(h *hintsHarness) { h.clk.Advance(replyMaxAge + time.Second) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1381,7 +1381,7 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 	h := newHintsHarness(t)
 	s := h.set.Current()
 	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
-	h.set.set(s)
+	h.set.Set(s)
 	h.m.EnterShadow()
 	done := h.rest.Forbid(t)
 	h.post(hintMsg(1, hintChan, member, "see #3"))
@@ -1414,18 +1414,18 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 
 	h.build() // On
 	s.Hints = HintsTrial
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx).Silent; !slices.Equal(got, []string{"github.hints"}) {
 		t.Errorf("On, hints trial: silent %q", got)
 	}
 	s.Repositories = nil
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Repositories") != "None" ||
 		healthtest.Problems(&got) != "Issue hints: No repository with extension issues. Turn on Extension issues" || len(got.Silent) != 0 {
 		t.Errorf("On, hints trial, no repositories: %+v", got)
 	}
 	s.Hints = HintsOn
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx).Silent; len(got) != 0 {
 		t.Errorf("On, hints on: silent %q", got)
 	}

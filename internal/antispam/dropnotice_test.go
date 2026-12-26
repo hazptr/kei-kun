@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 // The notice of members whose actions were dropped (ADR 0014 G5b): the items' subjects, the
@@ -76,24 +77,6 @@ func (p *recordingPoster) firsts() []queuedPost {
 		}
 	}
 	return out
-}
-
-// liveShared is a shared settings source a test can change.
-type liveShared struct {
-	mu sync.Mutex
-	v  core.Shared
-}
-
-func (l *liveShared) Current() core.Shared {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.v
-}
-
-func (l *liveShared) setMod(id snowflake.ID) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.v.Logs.Mod = id
 }
 
 // ids is n IDs from first on.
@@ -256,10 +239,10 @@ func TestDropNoticePost(t *testing.T) {
 			t.Parallel()
 			m, logs := fakeModule(&fakeREST{}, nil, clock)
 			posts := &recordingPoster{}
-			shared := &liveShared{}
+			shared := &settingstest.Live[core.Shared]{}
 			m.posts, m.shared = posts, shared
 			posts.warned = func() int { return len(logs.At(slog.LevelWarn, "members with dropped actions")) }
-			shared.setMod(alertCh) // after New: read when the report comes
+			shared.Change(func(s *core.Shared) { s.Logs.Mod = alertCh }) // after New: read when the report comes
 			m.reportDropped(t.Context(), tt.r)
 			if n := len(logs.At(slog.LevelWarn, "members with dropped actions")); n != len(tt.titles) {
 				t.Errorf("warnings = %d, want one per part with members (%d)", n, len(tt.titles))

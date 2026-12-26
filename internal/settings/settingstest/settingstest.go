@@ -1,6 +1,6 @@
 // Package settingstest gives tests of settings specs and editors an English lookup (a
-// settings.English) for specs of their own, whose messages the shipped catalogs don't have.
-// Test-only.
+// settings.English) for specs of their own, whose messages the shipped catalogs don't have, and
+// tests of modules a settings source they change. Test-only.
 package settingstest
 
 import (

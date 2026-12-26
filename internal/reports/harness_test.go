@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 // IDs of the tests.
@@ -53,24 +53,6 @@ const (
 	page     = "https://bot.example.org"
 )
 
-// liveSettings is a settings source the test changes.
-type liveSettings struct {
-	mu sync.Mutex
-	s  Settings
-}
-
-func (l *liveSettings) Current() Settings {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.s
-}
-
-func (l *liveSettings) set(s Settings) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.s = s
-}
-
 // testLocales is i18ntest.Fixed with no command localizations.
 type testLocales struct{ i18ntest.Fixed }
 
@@ -83,7 +65,7 @@ type env struct {
 	client *bot.Client
 	host   *host.Host
 	clk    *clocktest.Clock
-	set    *liveSettings
+	set    *settingstest.Live[Settings]
 	log    *logtest.Buffer
 	m      *Module
 }
@@ -146,7 +128,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	r := &discordtest.Rest{}
 	e := &env{
 		t: t, rest: r, client: discordtest.Client(r), clk: clocktest.New(time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)),
-		set: &liveSettings{s: Settings{Channel: staffRoom}}, log: &logtest.Buffer{},
+		set: settingstest.NewLive(Settings{Channel: staffRoom}), log: &logtest.Buffer{},
 	}
 	cacheServer(t, e.client)
 	log := slog.New(slog.NewTextHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug}))

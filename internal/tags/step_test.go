@@ -131,11 +131,11 @@ func TestStepPasses(t *testing.T) {
 			t.Errorf("%s: verdict %v, want pass", c.name, v)
 		}
 	}
-	e.set.change(func(s *Settings) { s.Prefix = "" })
+	e.set.Change(func(s *Settings) { s.Prefix = "" })
 	if v := e.step(chanA, "!cf"); v != core.Pass {
 		t.Errorf("prefix off: verdict %v", v)
 	}
-	e.set.change(func(s *Settings) { s.Prefix = "?" })
+	e.set.Change(func(s *Settings) { s.Prefix = "?" })
 	if v := e.step(chanA, "!cf"); v != core.Pass {
 		t.Errorf("other prefix: verdict %v", v)
 	}
@@ -172,7 +172,7 @@ func TestStepShadow(t *testing.T) {
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
 	e.m.EnterShadow()
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	if v := e.step(chanA, "!CF"); v != core.Pass {
 		t.Errorf("shadow verdict %v", v)
@@ -276,7 +276,7 @@ func TestStepReplyReference(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	const ref = snowflake.ID(1215000000000000900)
 	e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref})
@@ -334,7 +334,7 @@ func TestStepReplyPing(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.create("cf", "Cloudflare")
-			e.set.change(func(s *Settings) { s.ReplyPing = !tt.off })
+			e.set.Change(func(s *Settings) { s.ReplyPing = !tt.off })
 			e.start()
 			e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: tt.author, refWebhook: tt.webhook})
 			e.settle()
@@ -373,7 +373,7 @@ func TestStepReplyPingUnknownReference(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.create("cf", tt.body)
-			e.set.change(func(s *Settings) { s.ReplyPing = true })
+			e.set.Change(func(s *Settings) { s.ReplyPing = true })
 			e.start()
 			e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
 				return c.Message.MessageReference != nil
@@ -458,7 +458,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
-	e.set.change(func(s *Settings) { s.Cooldown = 0 })
+	e.set.Change(func(s *Settings) { s.Cooldown = 0 })
 	e.start()
 	e.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""),
 		func(c discordtest.Call) bool { return c.ChannelID == chanA })
@@ -514,7 +514,7 @@ func TestStepExpiredReplyReleasesCooldown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "Cloudflare")
-	e.set.change(func(s *Settings) { s.Cooldown = maxCooldown })
+	e.set.Change(func(s *Settings) { s.Cooldown = maxCooldown })
 	e.step(chanA, "!cf")
 	e.clk.Advance(replyMaxAge + time.Second)
 	e.start()
@@ -562,9 +562,9 @@ func TestHealth(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.create("cf", "x")
-	e.set.change(func(s *Settings) { s.Prefix = "" })
+	e.set.Change(func(s *Settings) { s.Prefix = "" })
 	cases := []healthtest.Case{{Name: "prefix off", Health: e.m.Health(t.Context())}}
-	e.set.change(func(s *Settings) { s.Prefix = "!" })
+	e.set.Change(func(s *Settings) { s.Prefix = "!" })
 	e.m.queue.Enqueue(t.Context(), actionq.Item{Key: 1, Size: 1 << 10})
 	e.m.deleteFails.Add(2)
 	e.m.accessMisses.Add(1)

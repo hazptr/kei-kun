@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -28,12 +29,6 @@ const (
 	issuesURL = "/repos/example-org/app/issues"
 )
 
-// liveSettings is a settings source a test changes between runs.
-type liveSettings struct{ v atomic.Pointer[Settings] }
-
-func (l *liveSettings) Current() Settings { return *l.v.Load() }
-func (l *liveSettings) set(s Settings)    { l.v.Store(&s) }
-
 // syncHarness is the module on a test database with the fake GitHub and a hand-moved clock.
 type syncHarness struct {
 	t    *testing.T
@@ -41,7 +36,7 @@ type syncHarness struct {
 	gh   *ghFake
 	c    *githubapi.Client
 	clk  *clocktest.Clock
-	set  *liveSettings
+	set  *settingstest.Live[Settings]
 	cat  *fakeCatalog
 	pool *pgxpool.Pool
 	ctx  context.Context //nolint:containedctx // the test's, for the helpers
@@ -57,10 +52,10 @@ func at(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Min
 func newSyncHarness(t *testing.T) *syncHarness {
 	t.Helper()
 	gh, c, clk := newGHFake(t)
-	h := &syncHarness{t: t, gh: gh, c: c, clk: clk, set: &liveSettings{}, cat: &fakeCatalog{}, ctx: t.Context()}
+	h := &syncHarness{t: t, gh: gh, c: c, clk: clk, set: &settingstest.Live[Settings]{}, cat: &fakeCatalog{}, ctx: t.Context()}
 	s := DefaultSettings()
 	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, FormFields: "Extension name"}}
-	h.set.set(s)
+	h.set.Set(s)
 	gh.add(appID, "example-org/app")
 	h.pool = testdb.Pool(t)
 	h.m = h.newModule()
@@ -584,7 +579,7 @@ func TestSyncMoved(t *testing.T) {
 	h.gh.mu.Unlock()
 	s := h.set.Current()
 	s.Repositories = []Repository{{Repo: "example-org/old", Match: MatchOn}}
-	h.set.set(s)
+	h.set.Set(s)
 	h.run(0)
 	if r := h.row("example-org/old"); r.State != stateMoved || r.RepoID != 0 || r.Failures != 0 {
 		t.Errorf("row = %+v", r)
@@ -623,7 +618,7 @@ func TestSyncRemovedRepository(t *testing.T) {
 	h.gh.put(appID, seven()...)
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/extensions", Match: MatchOff})
-	h.set.set(s)
+	h.set.Set(s)
 	h.run(0)
 	if h.items("example-org/extensions") != 1 || h.items(appRepo) != 7 {
 		t.Fatalf("items %d, %d", h.items("example-org/extensions"), h.items(appRepo))
@@ -633,7 +628,7 @@ func TestSyncRemovedRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Repositories = s.Repositories[1:]
-	h.set.set(s)
+	h.set.Set(s)
 	h.run(syncEvery)
 	if n := h.count(`SELECT count(*) FROM github_repos WHERE repo = $1`, appRepo); n != 0 || h.items(appRepo) != 0 {
 		t.Errorf("removed repository kept: %d rows, %d items", n, h.items(appRepo))
@@ -693,7 +688,7 @@ func TestSyncAlwaysRefused(t *testing.T) {
 		if refusedFirst {
 			slices.Reverse(s.Repositories)
 		}
-		h.set.set(s)
+		h.set.Set(s)
 		for range 60 { // an hour of runs
 			h.run(time.Minute)
 		}

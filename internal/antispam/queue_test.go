@@ -574,7 +574,7 @@ func TestDeleteAllRechecks(t *testing.T) {
 			})
 		}, 0},
 		{"exempt group changed", func(h *harness) { h.setExempt(plainRole) }, 0},
-		{"honeypot moved", func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = chanC }) }, 0},
+		{"honeypot moved", func(h *harness) { h.live.Change(func(s *Settings) { s.HoneypotChannel = chanC }) }, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -602,8 +602,8 @@ func TestNoOpReleasesClaim(t *testing.T) {
 	}{
 		{
 			"honeypot moved",
-			func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = chanC }) },
-			func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = honeypotCh }) },
+			func(h *harness) { h.live.Change(func(s *Settings) { s.HoneypotChannel = chanC }) },
+			func(h *harness) { h.live.Change(func(s *Settings) { s.HoneypotChannel = honeypotCh }) },
 		},
 		{
 			"member's role made exempt",

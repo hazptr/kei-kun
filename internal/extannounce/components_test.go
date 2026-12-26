@@ -315,13 +315,13 @@ func TestListCurrentSettings(t *testing.T) {
 	next := controlsOf(t, h.open(id).Components).buttons[2].CustomID
 	ix := h.ix.Current()
 	ix.Languages, ix.Repositories[0].Link = "es", extindex.LinkNone
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	mc := h.turn(press{id: next})
 	if d := mc.Embeds[0].Description; strings.Contains(d, "[APK]") || strings.Contains(d, " · en · ") || mc.Embeds[0].Footer.Text != "Page 2 of 2" {
 		t.Errorf("under new settings = %+v", mc.Embeds[0])
 	}
 	ix.Languages = "fr"
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	if got := textOnly(t, h.turn(press{id: next})); got != "No changes." {
 		t.Errorf("every change hidden: %q", got)
 	}
@@ -352,13 +352,13 @@ func TestListRepositoryState(t *testing.T) {
 	ix := h.ix.Current()
 	repos := ix.Repositories
 	ix.Repositories = nil
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	h.due()
 	if got := textOnly(t, h.turn(press{id: next})); got != "Expired." {
 		t.Errorf("removed: %q", got)
 	}
 	ix.Repositories = repos
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	h.poll(time.Hour)
 	if mc := h.open(id); len(mc.Embeds) != 1 {
 		t.Errorf("added again = %+v", mc)
@@ -422,7 +422,7 @@ func TestListSurvivesOffAndResume(t *testing.T) {
 	if err := h.m.Resume(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	h.set.set(Settings{Channel: 7})
+	h.set.Set(Settings{Channel: 7})
 	h.poll(runEvery)
 	h.restart()
 	if mc := h.open(id); len(mc.Embeds) != 1 {
@@ -538,7 +538,7 @@ func TestListLocale(t *testing.T) {
 	i18ntest.NoEnglish(t, h.open(id+1000).Content)
 	ix := h.ix.Current()
 	ix.Languages = "fr"
-	h.ix.set(ix)
+	h.ix.Set(ix)
 	i18ntest.NoEnglish(t, h.open(id).Content)
 }
 

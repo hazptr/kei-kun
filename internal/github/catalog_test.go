@@ -235,7 +235,7 @@ func TestCatalogLeavesOutRepositories(t *testing.T) {
 	h.gh.add(otherID, otherRepo)
 	s := h.set.Current()
 	s.Repositories = append(s.Repositories, Repository{Repo: otherRepo, Match: MatchOff})
-	h.set.set(s)
+	h.set.Set(s)
 	h.cat.set(catalogFixture()...)
 	h.gh.put(appID, ghItem{number: 1, title: "Example Scans blank", updated: at(1)})
 	h.gh.put(otherID, ghItem{number: 7, title: "Example Scans crash", updated: at(2)})
@@ -293,7 +293,7 @@ func TestOpenIssuesNotOK(t *testing.T) {
 
 	s := h.set.Current()
 	s.Repositories[0].Match = MatchOff
-	h.set.set(s)
+	h.set.Set(s)
 	h.catalog(0)
 	if got := h.open(scansPkg); got != "not ok" {
 		t.Errorf("match off = %q", got)
@@ -503,7 +503,7 @@ func TestCatalogRebuildTriggers(t *testing.T) {
 
 	s := h.set.Current()
 	s.HintIgnore = "example scans"
-	h.set.set(s)
+	h.set.Set(s)
 	h.catalog(catalogTick)
 	if got := h.open(scansPkg); got != "0:" {
 		t.Errorf("ignored = %q", got)
@@ -545,7 +545,7 @@ func TestCatalogHealth(t *testing.T) {
 	h.run(0)
 	s := h.set.Current()
 	s.Hints, s.HintChannels = HintsOn, nil
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("before the first map = %+v", got)
 	}
@@ -555,17 +555,17 @@ func TestCatalogHealth(t *testing.T) {
 		t.Errorf("hints on, empty catalog = %+v", got)
 	}
 	s.Hints = HintsTrial
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "Issue hints: No extensions read yet" {
 		t.Errorf("hints trial, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOff
-	h.set.set(s)
+	h.set.Set(s)
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("hints off, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOn
-	h.set.set(s)
+	h.set.Set(s)
 	h.cat.set(catalogFixture()...)
 	h.catalog(catalogEvery)
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
@@ -592,7 +592,7 @@ func TestCatalogHealthSettings(t *testing.T) {
 			h.cat.configure(tt.noRepos, tt.invalid)
 			s := h.set.Current()
 			s.Hints, s.HintChannels = HintsOn, nil
-			h.set.set(s)
+			h.set.Set(s)
 			if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || healthtest.Problems(&got) != tt.want {
 				t.Errorf("before the first map = %+v, want %q", got, tt.want)
 			}
@@ -602,7 +602,7 @@ func TestCatalogHealthSettings(t *testing.T) {
 				t.Errorf("with a catalog = %+v, want %q", got, tt.want)
 			}
 			s.Hints = HintsOff
-			h.set.set(s)
+			h.set.Set(s)
 			if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 				t.Errorf("hints off = %+v", got)
 			}
@@ -656,7 +656,7 @@ func TestCatalogMatcherReuse(t *testing.T) {
 	second := h.m.catalog.Load().exts
 	s := h.set.Current()
 	s.HintIgnore = "nothing listed"
-	h.set.set(s)
+	h.set.Set(s)
 	h.catalog(catalogTick)
 	if c := h.m.catalog.Load(); c.exts == second || h.cat.count() != 4 {
 		t.Errorf("changed hint_ignore: matcher reused %v, catalog reads %d", c.exts == second, h.cat.count())

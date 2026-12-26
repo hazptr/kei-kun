@@ -30,6 +30,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/posthere"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -63,7 +64,7 @@ type searchEnv struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	pool   *pgxpool.Pool
-	set    *liveSettings
+	set    *settingstest.Live[Settings]
 	clk    *clocktest.Clock
 }
 
@@ -77,8 +78,8 @@ func searchSettings() Settings {
 
 func newSearchEnv(t *testing.T, token string) *searchEnv {
 	t.Helper()
-	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: newClock()}
-	e.set.set(searchSettings())
+	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &settingstest.Live[Settings]{}, clk: newClock()}
+	e.set.Set(searchSettings())
 	e.rest = &discordtest.Rest{}
 	e.client = discordtest.Client(e.rest)
 	e.m = New(Deps{
@@ -346,7 +347,7 @@ func TestSearchAutocomplete(t *testing.T) {
 	s := searchSettings()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/gone", Alias: "gone", Match: MatchOff},
 		Repository{Repo: "example-org/new", Match: MatchOff}, Repository{Repo: longRepo, Alias: "long", Match: MatchOff})
-	e.set.set(s)
+	e.set.Set(s)
 	tests := []struct {
 		name string
 		o    opts
@@ -467,11 +468,11 @@ func TestSearchAnswer(t *testing.T) {
 	}
 	noImage := searchSettings()
 	noImage.EmbedImage = false
-	e.set.set(noImage)
+	e.set.Set(noImage)
 	if got := e.search(opts{query: "5#2"}); len(got.Embeds) != 1 || got.Embeds[0].Image != nil {
 		t.Errorf("chosen with embed_image off = %+v, want no image", got)
 	}
-	e.set.set(searchSettings())
+	e.set.Set(searchSettings())
 	if got := e.search(opts{query: "9#1", repo: "app"}); len(got.Embeds) != 1 || got.Embeds[0].Title != "#1 Extension crash" {
 		t.Errorf("chosen in another repository = %+v, want its embed", got)
 	}
@@ -488,11 +489,11 @@ func TestSearchAnswer(t *testing.T) {
 	// no longer answer.
 	removed := searchSettings()
 	removed.Repositories = removed.Repositories[:1]
-	e.set.set(removed)
+	e.set.Set(removed)
 	if got := e.search(opts{query: "9#1"}); len(got.Embeds) != 1 || got.Embeds[0].Title != "No matches" {
 		t.Errorf("choice of a removed repository = %+v, want free text: no matches", got)
 	}
-	e.set.set(searchSettings())
+	e.set.Set(searchSettings())
 
 	mc = e.search(opts{query: "timeout"})
 	lines := strings.Split(mc.Embeds[0].Description, "\n")
@@ -512,7 +513,7 @@ func TestSearchAnswer(t *testing.T) {
 	e.items("example-org/old", item{n: 3, title: "Renamed crash", updated: 1, pr: true})
 	s := searchSettings()
 	s.Repositories = append(s.Repositories, Repository{Repo: "example-org/old", Match: MatchOff})
-	e.set.set(s)
+	e.set.Set(s)
 	mc = e.search(opts{query: "renamed", repo: "example-org/old"})
 	if mc.Embeds[0].Author.Name != "example-org/new-name" ||
 		!strings.Contains(mc.Embeds[0].Description, "https://github.com/example-org/new-name/pull/3") {
@@ -537,7 +538,7 @@ func TestSearchPublic(t *testing.T) {
 	check("private", e.search(opts{query: "crash"}), false)
 	s := searchSettings()
 	s.SearchAnswers, s.References = posthere.Public, false
-	e.set.set(s)
+	e.set.Set(s)
 	other := channelJSON(otherChannel, discord.ChannelTypeGuildText, 0)
 	noSend := discord.PermissionSendMessagesInThreads | discord.PermissionViewChannel
 	noThreads := discord.PermissionSendMessages
@@ -605,7 +606,7 @@ func TestSearchOff(t *testing.T) {
 			t.Parallel()
 			e := newSearchEnv(t, tt.token)
 			e.seedApp()
-			e.set.set(tt.s)
+			e.set.Set(tt.s)
 			if mc := e.search(opts{query: "crash"}); mc.Content != "Off." || !ephemeral(mc) || len(mc.Embeds) != 0 {
 				t.Errorf("answer = %+v, want Off., ephemeral", mc)
 			}

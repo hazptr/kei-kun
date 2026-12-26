@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -365,15 +366,15 @@ func TestScaleCatalogFixed(t *testing.T) { //nolint:paralleltest // measures the
 	s := DefaultSettings()
 	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
 	s.Hints, s.HintFixedDays = HintsOn, 0
-	set := &liveSettings{}
-	set.set(s)
+	set := &settingstest.Live[Settings]{}
+	set.Set(s)
 	m := New(Deps{
 		Settings: set, Pool: pool, GuildID: testGuild, Token: "tok", Catalog: cat, Issues: extissues.New(),
 		Would: &shadowlogtest.Log{}, Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler),
 	})
 	build := func(days int) (uint64, time.Duration) {
 		s.HintFixedDays = days
-		set.set(s)
+		set.Set(s)
 		start := time.Now()
 		if err := m.catalogRun(t.Context()); err != nil {
 			t.Fatal(err)

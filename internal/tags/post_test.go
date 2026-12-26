@@ -44,7 +44,7 @@ func (e *cmdEnv) posted(from int, ch snowflake.ID) discord.MessageCreate {
 func TestTagPostHere(t *testing.T) {
 	t.Parallel()
 	e := newCmdEnv(t)
-	e.set.change(func(s *Settings) { s.Cooldown = time.Minute })
+	e.set.Change(func(s *Settings) { s.Cooldown = time.Minute })
 	e.create("cf", "Hi {mention}")
 	if mc, eph := message(t, only(t, e.tagCmd("cf", memberID, permsSend, chanA))); eph || len(mc.Components) != 0 {
 		t.Fatalf("first answer %+v, want it posted, without the button", mc)

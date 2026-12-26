@@ -466,7 +466,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 		if _, d, _ := e.counts(); d != 1 {
 			t.Errorf("dropped %d, want 1", d)
 		}
-		e.set.update(func(s *Settings) { s.AnnounceChannel = chanB })
+		e.set.Change(func(s *Settings) { s.AnnounceChannel = chanB })
 		if h := e.m.Health(ctx); h.Worst() != core.StateOK {
 			t.Errorf("health %+v with a cached channel, want OK", h)
 		}
@@ -678,7 +678,7 @@ func TestAnnounceQueuedRecheck(t *testing.T) {
 				if st := e.m.queue.Stats(); st.Bytes == 0 {
 					t.Fatalf("queue %+v, want the announcement waiting", st)
 				}
-				e.set.update(tt.change)
+				e.set.Change(tt.change)
 				time.Sleep(10 * time.Second)
 				synctest.Wait()
 				a, d, _ := e.counts()

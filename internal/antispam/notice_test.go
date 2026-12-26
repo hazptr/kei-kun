@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 	"github.com/hazptr/kei-kun/internal/shadowlog/shadowlogtest"
 )
@@ -122,24 +123,6 @@ func (s *memNotices) writeCount() int {
 	return s.writes
 }
 
-// noticeShared is the shared settings of a notice test; set changes them as a save would.
-type noticeShared struct {
-	mu sync.Mutex
-	v  core.Shared
-}
-
-func (l *noticeShared) Current() core.Shared {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.v
-}
-
-func (l *noticeShared) set(f func(*core.Shared)) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	f(&l.v)
-}
-
 // noticeOpts configure newNoticeEnv.
 type noticeOpts struct {
 	shadow bool
@@ -162,7 +145,7 @@ type noticeEnv struct {
 	caches interface {
 		RemoveChannel(snowflake.ID) (discord.GuildChannel, bool)
 	}
-	live  *liveSettings
+	live  *settingstest.Live[Settings]
 	store *memNotices
 	logs  *logtest.Log
 	would *shadowlogtest.Log
@@ -211,8 +194,8 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	if o.cfg != nil {
 		o.cfg(&set)
 	}
-	live := &liveSettings{v: set}
-	shared := &noticeShared{v: o.shared}
+	live := settingstest.NewLive(set)
+	shared := settingstest.NewLive(o.shared)
 	logs, would := &logtest.Log{}, &shadowlogtest.Log{}
 	m := New(Deps{
 		GuildID: guildID, Settings: live, Shared: shared, LogChannels: func() []snowflake.ID { return o.logs },
@@ -438,7 +421,7 @@ func TestNoticeText(t *testing.T) {
 	cat := i18ntest.Translated(t, "de", map[string]string{
 		"antispam.honeypot_notice": "{action, select, softban {Softban-Falle.} other {Bann-Falle.}}",
 	})
-	shared := &noticeShared{}
+	shared := &settingstest.Live[core.Shared]{}
 	m := &Module{locales: i18n.NewLocales(cat, shared)}
 	softban := "This channel is a trap for spam bots. Anyone who posts here is **removed from the server** " +
 		"and their recent messages are deleted."
@@ -454,7 +437,7 @@ func TestNoticeText(t *testing.T) {
 		{"override", "de", "Keep out.\n@everyone", ActionSoftban, "Keep out.\n@everyone"},
 	}
 	for _, tt := range tests {
-		shared.set(func(s *core.Shared) { s.Locale = tt.locale })
+		shared.Change(func(s *core.Shared) { s.Locale = tt.locale })
 		if got := m.noticeCard(noticeLook{text: tt.override, action: tt.action, locale: tt.locale}, 0).Text; got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
@@ -777,7 +760,7 @@ func TestNoticeSettles(t *testing.T) {
 				quiet("unverify")
 
 				n = len(e.rest.Calls())
-				e.live.set(func(s *Settings) { s.HoneypotAction = ActionSoftban })
+				e.live.Change(func(s *Settings) { s.HoneypotAction = ActionSoftban })
 				e.advance(noticeTick)
 				if got := e.methods(n); !slices.Equal(got, tt.afterSet) {
 					t.Errorf("change: calls %v, want %v", got, tt.afterSet)
@@ -827,7 +810,7 @@ func TestNoticeRetry(t *testing.T) {
 				if posts() != 2 {
 					t.Errorf("%d posts past the floor, want 2", posts())
 				}
-				e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Keep out." })
+				e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "Keep out." })
 				e.advance(noticeTick)
 				if posts() != 3 {
 					t.Errorf("%d posts after a change, want 3", posts())
@@ -863,7 +846,7 @@ func TestNoticeShadowKeepsRow(t *testing.T) {
 		if got := shadow.status(); got != "Would post" {
 			t.Errorf("Shadow status = %q, want Would post", got)
 		}
-		shadow.live.set(func(s *Settings) { s.HoneypotNotice = false })
+		shadow.live.Change(func(s *Settings) { s.HoneypotNotice = false })
 		shadow.advance(noticeTick)
 		if got := shadow.status(); got != "Would delete" {
 			t.Errorf("Shadow, notice off: %q, want Would delete", got)
@@ -1260,9 +1243,9 @@ func TestNoticeChanges(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			e := newNoticeEnv(t, noticeOpts{})
 			n := len(e.rest.Calls())
-			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "First." })
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "First." })
 			e.advance(2 * time.Second)
-			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Second." })
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "Second." })
 			e.advance(time.Hour)
 			text, _ := e.lastEdit()
 			if got := e.methods(n); !slices.Equal(got, []string{mEdit}) || text != "Second." {
@@ -1280,7 +1263,7 @@ func TestNoticeChanges(t *testing.T) {
 			e.startQueue()
 			e.startJob()
 			<-h.held
-			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
+			e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
 			close(h.release)
 			e.advance(time.Hour)
 			if got := e.methods(0); !slices.Equal(got, []string{mScan, mPost, mEdit}) {
@@ -1415,7 +1398,7 @@ func TestNoticeRhythm(t *testing.T) {
 		if got := e.methods(n); len(got) != 1 {
 			t.Fatalf("woken: %q, want one read", got)
 		}
-		e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
+		e.live.Change(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
 		e.advance(noticeTick/2 - time.Nanosecond)
 		if n := len(e.writes()); n != 1 {
 			t.Errorf("%d writes before the tick, want the post alone", n)

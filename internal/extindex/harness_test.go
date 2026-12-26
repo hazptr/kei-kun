@@ -8,22 +8,16 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 const testGuild = 42
-
-// liveSettings is a settings source a test changes between runs.
-type liveSettings struct{ v atomic.Pointer[Settings] }
-
-func (l *liveSettings) Current() Settings { return *l.v.Load() }
-func (l *liveSettings) set(s Settings)    { l.v.Store(&s) }
 
 // fakeServer serves one body per URL as a server with ETags would: 304 to a matching
 // If-None-Match, 200 otherwise. err, when set, is returned instead; ignoreETag serves 200 to
@@ -86,7 +80,7 @@ type harness struct {
 	m     *Service
 	srv   *fakeServer
 	clock *clocktest.Clock
-	set   *liveSettings
+	set   *settingstest.Live[Settings]
 	ctx   context.Context //nolint:containedctx // the test's, for the helpers
 }
 
@@ -102,12 +96,12 @@ func newHarness(t *testing.T) *harness {
 			etag: map[string]string{},
 		},
 		clock: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)),
-		set:   &liveSettings{},
+		set:   &settingstest.Live[Settings]{},
 		ctx:   t.Context(),
 	}
 	s := DefaultSettings()
 	s.Repositories = []Repository{{URL: testURL, Link: LinkAPK}}
-	h.set.set(s)
+	h.set.Set(s)
 	h.m = New(h.set, nil, pool, testGuild, h.srv, h.clock.Now, slog.New(slog.DiscardHandler))
 	return h
 }
