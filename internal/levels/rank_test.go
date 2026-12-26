@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -194,7 +195,7 @@ func TestRankGolden(t *testing.T) {
 			fmt.Fprintf(&b, "%s %s\n%s\n", loc.name, f.Description, asJSON(t, ranks[0]))
 		}
 	}
-	golden(t, filepath.Join("testdata", "rank.golden"), b.String())
+	goldentest.Check(t, "rank.golden", b.String())
 }
 
 func asJSON(t *testing.T, v any) []byte {
@@ -204,27 +205,6 @@ func asJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return out
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
 }
 
 // TestProgress: the bar is within 0 to 1, and full at the last level.

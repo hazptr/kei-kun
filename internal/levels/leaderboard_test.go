@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"math"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
@@ -627,7 +627,7 @@ func TestLeaderboardGolden(t *testing.T) {
 		_, boards, _ := h.draw.take()
 		fmt.Fprintf(&b, "%s\n%s\n%s\n%s\n", loc.name, f.Description, asJSON(t, boards[0]), asJSON(t, boardComponents(loc.p, &v)))
 	}
-	golden(t, filepath.Join("testdata", "leaderboard.golden"), b.String())
+	goldentest.Check(t, "leaderboard.golden", b.String())
 }
 
 // TestLeaderboardPseudo: every text of the command's answers, its pages and refusals comes from

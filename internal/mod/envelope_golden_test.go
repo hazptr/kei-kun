@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -68,26 +67,5 @@ func TestEnvelopesGolden(t *testing.T) {
 		writeEnvelope(rec, ae)
 		fmt.Fprintf(&b, "%s\n  error:    %q\n  envelope: %d %s\n", row.site, ae.Error(), rec.Code, rec.Body)
 	}
-	golden(t, filepath.Join("testdata", "envelopes.golden"), b.String())
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "envelopes.golden", b.String())
 }

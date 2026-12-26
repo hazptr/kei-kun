@@ -2,13 +2,12 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/mod"
@@ -48,20 +47,7 @@ func TestSectionsGolden(t *testing.T) {
 	for _, s := range shippedSections(t) {
 		fmt.Fprintf(&b, "%s: %s\n", s.Name, english.Text(s.Title))
 	}
-	p := filepath.Join("testdata", "sections.golden")
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(b.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b.String() != string(want) {
-		t.Errorf("%s differs:\n%s", p, b.String())
-	}
+	goldentest.Check(t, "sections.golden", b.String())
 }
 
 // TestSectionsPseudo: each shipped section's heading comes from the catalog: in en-XA, nothing

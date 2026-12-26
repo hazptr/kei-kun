@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -123,7 +123,7 @@ func TestStatusRoute(t *testing.T) {
 	if err := v.Indent(jsontext.WithIndent("  ")); err != nil {
 		t.Fatal(err)
 	}
-	golden(t, filepath.Join("testdata", "status.golden"), v.String()+"\n")
+	goldentest.Check(t, "status.golden", v.String()+"\n")
 }
 
 // TestStatusOrder: the feature modules come in the modules group's order, then the services in the

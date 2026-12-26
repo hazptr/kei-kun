@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"html"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -174,18 +173,8 @@ func TestPrivacyPage(t *testing.T) {
 			t.Errorf("%q: want it when On, and not in Shadow", text)
 		}
 	}
-	p := filepath.Join("testdata", "privacy.golden")
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(b.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b.String() != string(want) {
-		t.Errorf("the privacy page's text differs from %s: GOLDEN_UPDATE=1 writes it; set textChanged in internal/privacy to today; got:\n%s", p, b.String())
+	if !goldentest.Check(t, "privacy.golden", b.String()) {
+		t.Error("the privacy page's text differs: set textChanged in internal/privacy to today")
 	}
 }
 

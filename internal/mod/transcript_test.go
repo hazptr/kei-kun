@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -333,7 +333,7 @@ func TestCommandsGolden(t *testing.T) {
 			})
 		}
 	})
-	golden(t, filepath.Join("testdata", "commands.golden"), strings.Join(out, ""))
+	goldentest.Check(t, "commands.golden", strings.Join(out, ""))
 }
 
 // TestRegisteredGolden: the commands as they are registered with Discord, against
@@ -357,5 +357,5 @@ func TestRegisteredGolden(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "%s\n", out)
 	}
-	golden(t, filepath.Join("testdata", "registered.golden"), b.String())
+	goldentest.Check(t, "registered.golden", b.String())
 }

@@ -2,7 +2,6 @@ package extlookup
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/githubapi"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -256,7 +256,6 @@ func answerWith(list []change) *changesAnswer {
 // other state (GOLDEN_UPDATE=1 writes testdata/changes.golden).
 func TestChangesGolden(t *testing.T) {
 	t.Parallel()
-	const file = "testdata/changes.golden"
 	var b strings.Builder
 	show := func(name string, a *changesAnswer, n int) {
 		mu := a.update(core.Msg.English, n)
@@ -291,21 +290,7 @@ func TestChangesGolden(t *testing.T) {
 	show("no folder", nowhere, firstChanges)
 	show("no source", &changesAnswer{refused: msgChangesUnavailable()}, firstChanges)
 
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll("testdata", 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(b.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b.String() != string(want) {
-		t.Errorf("answers differ from %s (GOLDEN_UPDATE=1 writes it):\n%s", file, b.String())
-	}
+	goldentest.Check(t, "changes.golden", b.String())
 }
 
 // TestChangesLimits: the longest list is within Discord's limits with every line linked and named.

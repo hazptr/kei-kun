@@ -571,6 +571,8 @@ linters:
           # button with discordtest.
           files: ["$all", "!$test", "!**/internal/healthtest/*.go", "!**/internal/posthere/postheretest/*.go"]
           deny:
+            - pkg: github.com/hazptr/kei-kun/internal/goldentest$
+              desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/healthtest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/discordtest$

@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -99,5 +99,5 @@ func TestTextGolden(t *testing.T) {
 	}
 	rec := meSections(t, nil)
 	fmt.Fprintf(&b, "own.go me: settings section\n  me: %d %s\n", rec.Code, rec.Body.String())
-	golden(t, filepath.Join("testdata", "text.golden"), b.String())
+	goldentest.Check(t, "text.golden", b.String())
 }

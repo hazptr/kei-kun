@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -187,26 +186,5 @@ func TestEnvelopesGolden(t *testing.T) {
 		body := requestID.ReplaceAllString(rec.Body.String(), `"requestId":"…"`)
 		fmt.Fprintf(&b, "%s\n  envelope: %d %s\n", row.site, rec.Code, body)
 	}
-	golden(t, filepath.Join("testdata", "envelopes.golden"), b.String())
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "envelopes.golden", b.String())
 }

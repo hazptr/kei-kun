@@ -3,8 +3,6 @@ package host_test
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +12,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/host"
 )
 
@@ -151,26 +150,5 @@ func TestRepliesGolden(t *testing.T) {
 	for _, state := range replyStates() {
 		fmt.Fprintf(&b, "%s\n  %s\n", state, hostReply(t, host.Config{Inline: true}, "", state))
 	}
-	golden(t, filepath.Join("testdata", "replies.golden"), b.String())
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "replies.golden", b.String())
 }

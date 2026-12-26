@@ -1,13 +1,12 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 )
 
 // TestQualifyGolden: the problems of an invalid group as the bot's start-up error and health
@@ -27,18 +26,5 @@ func TestQualifyGolden(t *testing.T) {
 		core.ErrAboveZeroWhen("wait", "mode", "b"),
 	}
 	got := strings.ReplaceAll(joinProblems(qualify("grp", problems)), "; ", "\n") + "\n"
-	p := filepath.Join("testdata", "qualify.golden")
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "qualify.golden", got)
 }

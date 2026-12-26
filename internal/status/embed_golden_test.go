@@ -2,8 +2,6 @@ package status
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -110,7 +109,7 @@ func TestEmbedGolden(t *testing.T) {
 	for name, rows := range map[string][]core.ModuleHealth{"well": wellRows(), "problems": problemRows(), "long": longRows()} {
 		e := Embed(en, "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, rows, testSilent)
 		withinLimits(t, name, e)
-		golden(t, filepath.Join("testdata", name+".golden"), render(e))
+		goldentest.Check(t, name+".golden", render(e))
 	}
 	var b strings.Builder
 	for _, ping := range []time.Duration{
@@ -121,7 +120,7 @@ func TestEmbedGolden(t *testing.T) {
 		f := Embed(en, "v1.2", started(), ping, nil, nil).Fields[1]
 		fmt.Fprintf(&b, "ping %s: %q = %q\n", ping, f.Name, f.Value)
 	}
-	golden(t, filepath.Join("testdata", "ping.golden"), b.String())
+	goldentest.Check(t, "ping.golden", b.String())
 }
 
 // TestEmbedManyProblems: at most maxProblems modules get a field, the rest are counted; the figures of
@@ -188,25 +187,4 @@ func TestEmbedPseudo(t *testing.T) {
 		}
 	}
 	i18ntest.NoEnglish(t, texts...)
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
 }

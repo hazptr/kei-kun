@@ -2,7 +2,6 @@ package dashboard_test
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 )
 
 // auditSite is one place the dashboard writes an audit row with a summary of its own: act
@@ -87,5 +87,5 @@ func TestAuditGolden(t *testing.T) {
 	for i, s := range auditSites() {
 		fmt.Fprintf(&b, "%s\n  row: %q\n", s.site, siteRow(t, s, i, nil))
 	}
-	golden(t, filepath.Join("testdata", "audit.golden"), b.String())
+	goldentest.Check(t, "audit.golden", b.String())
 }

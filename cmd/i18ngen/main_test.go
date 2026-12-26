@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/text/language"
 
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -27,7 +28,7 @@ import (
 // limits (x-max, an example, a Quoted example, an x-discord message), Discord markup, and
 // translations passing every check: de (a plain int written as a plural, an empty message,
 // its own quote marks) and fr ("many", an elision, a doubled apostrophe). Its messages_gen.go
-// files are the golden output; I18NGEN_UPDATE=1 rewrites them.
+// files are the golden output; GOLDEN_UPDATE=1 rewrites them.
 const fixture = "testdata/module"
 
 // gofumpt is the version golangci-lint (GOLANGCI_LINT_VERSION in the Makefile) formats with.
@@ -71,24 +72,6 @@ func write(t *testing.T, root, rel, content string) {
 	}
 }
 
-// golden compares got with the file at p, or writes it with I18NGEN_UPDATE=1.
-func golden(t *testing.T, p string, got []byte) {
-	t.Helper()
-	if os.Getenv("I18NGEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, got, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatalf("read golden: %v", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%s differs from the golden file; got:\n%s", p, got)
-	}
-}
-
 func TestGolden(t *testing.T) {
 	t.Parallel()
 	g, err := plan(os.DirFS(fixture))
@@ -100,7 +83,7 @@ func TestGolden(t *testing.T) {
 		t.Errorf("generated files = %v, want %v", got, want)
 	}
 	for _, rel := range want {
-		golden(t, filepath.Join(fixture, filepath.FromSlash(rel)), g.files[rel])
+		goldentest.Check(t, filepath.Join("module", filepath.FromSlash(rel)), string(g.files[rel]))
 	}
 	if err := checkTree(os.DirFS(fixture), io.Discard); err != nil {
 		t.Errorf("checkTree(fixture): %v", err)
@@ -123,7 +106,7 @@ func TestRenderImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "testdata/render/messages_gen.go", src)
+	goldentest.Check(t, "render/messages_gen.go", string(src))
 	if !bytes.Contains(src, []byte("func msgMixed(a, b int, c string, d, e time.Duration, f core.Quoted, g snowflake.ID) core.Msg")) {
 		t.Errorf("parameters not grouped:\n%s", src)
 	}

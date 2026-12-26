@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -19,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access/accessapi"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -91,28 +90,7 @@ func TestGroupsGolden(t *testing.T) {
 	if err := json.Indent(&b, getGroups(t, "en"), "", "  "); err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "groups.golden", &b)
-}
-
-// checkGolden compares b, and a line's end, with testdata/name; GOLDEN_UPDATE=1 rewrites that.
-func checkGolden(t *testing.T, name string, b *bytes.Buffer) {
-	t.Helper()
-	b.WriteByte('\n')
-	got := b.String()
-	p := filepath.Join("testdata", name)
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "groups.golden", b.String()+"\n")
 }
 
 // TestAccessGolden: GET /api/access in English over the real catalog and its defaults, as an Admin gets
@@ -154,5 +132,5 @@ func TestAccessGolden(t *testing.T) {
 	if err := json.Indent(&b, rec.Body.Bytes(), "", "  "); err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "access.golden", &b)
+	goldentest.Check(t, "access.golden", b.String()+"\n")
 }

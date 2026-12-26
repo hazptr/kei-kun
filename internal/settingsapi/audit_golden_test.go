@@ -3,11 +3,11 @@ package settingsapi_test
 import (
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -133,5 +133,5 @@ func TestAuditGolden(t *testing.T) {
 		summary := auditSummary(t, row, i18ntest.Fixed{Printer: english(t)}, nil)
 		fmt.Fprintf(&b, "%s\n  summary: %q\n", row.site, summary)
 	}
-	golden(t, filepath.Join("testdata", "audit.golden"), b.String())
+	goldentest.Check(t, "audit.golden", b.String())
 }

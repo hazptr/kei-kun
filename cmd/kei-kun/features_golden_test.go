@@ -12,6 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -122,7 +123,7 @@ func TestFeaturesGolden(t *testing.T) {
 		fmt.Fprintf(&b, "all %s:\n  modules %s\n  chain %s\n  takers %s\n  sections %s\n", all.name, strings.Join(mods, " "),
 			typeNames(built.chain), typeNames(built.takers), strings.Join(sectionNames(built), " "))
 	}
-	checkGolden(t, "features.golden", &b)
+	goldentest.Check(t, "features.golden", b.String()+"\n")
 }
 
 // typeNames are the types of vs.

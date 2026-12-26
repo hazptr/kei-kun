@@ -1,14 +1,12 @@
 package settingscli
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -48,18 +46,5 @@ func TestProblemsGolden(t *testing.T) {
 	}
 	refused := failureText(writeFailure("sample", settings.ValidationError{Fields: goldenProblems()}, settings.Doc{}))
 	got := out + "\n" + refused + "\n"
-	p := filepath.Join("testdata", "problems.golden")
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, strings.TrimSpace(got))
-	}
+	goldentest.Check(t, "problems.golden", got)
 }

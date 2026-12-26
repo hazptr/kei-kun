@@ -4,18 +4,15 @@
 package healthtest
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -45,23 +42,7 @@ func Golden(tb testing.TB, cases []Case) {
 		fmt.Fprintf(&b, "== %s: %s\n%s\n", c.Name, c.Health.Worst(), Text(&c.Health))
 		fromCatalog(tb, &c.Health)
 	}
-	got := []byte(b.String())
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(File), 0o750); err != nil {
-			tb.Fatal(err)
-		}
-		if err := os.WriteFile(File, got, 0o600); err != nil {
-			tb.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(File)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		tb.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		tb.Errorf("health reports differ from %s (GOLDEN_UPDATE=1 writes it); got:\n%s", File, got)
-	}
+	goldentest.Check(tb, filepath.Base(File), b.String())
 }
 
 // fromCatalog fails for each label and problem text of h that is empty or renders as English in

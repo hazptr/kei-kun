@@ -2,8 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/goldentest"
 )
 
 // goldenErrors is every field error constructor with the arguments that render differently:
@@ -78,23 +77,5 @@ func TestMessagesGolden(t *testing.T) {
 		fmt.Fprintf(&b, "%d field=%q\n  cli:       %q\n  form:      %q\n  form ids:  %q\n",
 			i, e.Field(), e.Error(), FormMessage(p, fields, e, names), FormMessage(p, fields, e, nil))
 	}
-	golden(t, filepath.Join("testdata", "messages.golden"), b.String())
-}
-
-// golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
-func golden(t *testing.T, p, got string) {
-	t.Helper()
-	if os.Getenv("GOLDEN_UPDATE") == "1" {
-		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("%s differs:\n%s", p, got)
-	}
+	goldentest.Check(t, "messages.golden", b.String())
 }
