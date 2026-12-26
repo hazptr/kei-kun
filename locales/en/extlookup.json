@@ -48,6 +48,91 @@
       }
     }
   },
+  "changes_button": "Recent changes",
+  "@changes_button": {
+    "description": "/ext answer: button that shows the extension's newest changes to the member who presses it.",
+    "x-max": 80
+  },
+  "changes_more": "More",
+  "@changes_more": {
+    "description": "List of an extension's recent changes: button that makes the list longer.",
+    "x-max": 80
+  },
+  "changes_full": "Full history",
+  "@changes_full": {
+    "description": "List of an extension's recent changes: link button to all of its changes on GitHub.",
+    "x-max": 80
+  },
+  "changes_version": "Version {version}",
+  "@changes_version": {
+    "description": "List of an extension's recent changes: the version that is out now.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "changes_version_out": "Version {version}, out {when}",
+  "@changes_version_out": {
+    "description": "List of an extension's recent changes: the version that is out now and since when, shown as 3 hours ago.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "changes_removed": "Removed {when}.",
+  "@changes_removed": {
+    "description": "List of an extension's recent changes: the extension is no longer in the repository; when it was removed, shown as 3 hours ago.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "changes_link": "[{title}]({url})",
+  "@changes_link": {
+    "description": "List of an extension's recent changes: a change's title from GitHub as a markdown link; keep the markdown as it is.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "changes_none": "No changes found.",
+  "@changes_none": {
+    "description": "Answer to Recent changes: there is nothing to show for this extension."
+  },
+  "changes_later": "Try again in a minute.",
+  "@changes_later": {
+    "description": "Answer to Recent changes: GitHub could not be read right now, for a short time."
+  },
+  "changes_unavailable": "Not available right now.",
+  "@changes_unavailable": {
+    "description": "Answer to Recent changes: GitHub can't be read for longer, or the setting for it is missing or wrong."
+  },
+  "health.no_token": "No GitHub token",
+  "@health.no_token": {
+    "description": "Health problem: the bot has no token to read GitHub with, which Recent changes needs."
+  },
+  "health.token_rejected": "GitHub token rejected",
+  "@health.token_rejected": {
+    "description": "Health problem: GitHub refused the bot's token, which Recent changes needs."
+  },
+  "health.no_source": "Source not found",
+  "@health.no_source": {
+    "description": "Health problem of a GitHub repository, named before it: it doesn't exist or is private. Source is the setting it is in."
+  },
+  "health.source_refused": "Token refused",
+  "@health.source_refused": {
+    "description": "Health problem of a GitHub repository, named before it: its owner doesn't let the bot's token read it."
+  },
   "field": "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}",
   "@field": {
     "description": "/ext answer: the name of a field of the extension's embed (issues: the open GitHub issues that name the extension); other is a fallback that names no field.",

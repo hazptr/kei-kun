@@ -37,7 +37,7 @@ set to be public or posted with [*Post here*](#post-here).
 | `/lockdown end` | Unlocks the channels the lockdown locked. | `mod.lockdown` | [channels.md](channels.md#lockdown) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
-| `/ext <name>` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |
+| `/ext <name>` | Looks up an extension in the stored extension repositories; its *Recent changes* button lists what changed lately. | public | [extensions.md](extensions.md#ext) |
 | `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down). | public | [tags.md](tags.md#using-a-tag) |
 | `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |

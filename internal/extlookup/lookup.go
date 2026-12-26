@@ -1,6 +1,6 @@
 // Package extlookup answers /ext (ADR 0010 §13, ADR 0017 §1): autocomplete and
 // answers over the extension index, read through extindex's calls, with the open issues field
-// from the shared snapshot (extissues).
+// from the shared snapshot (extissues), and an extension's recent changes, read from GitHub.
 package extlookup
 
 import (
@@ -8,9 +8,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -50,6 +52,8 @@ type index interface {
 	Exact(ctx context.Context, q db.DBTX, in extindex.ExactQuery) ([]extindex.Found, error)
 	Row(ctx context.Context, q db.DBTX, id int64, f extindex.Filter) (extindex.Found, bool, error)
 	Filter() extindex.Filter
+	Sources() []string
+	catalog
 }
 
 // IssueFinder finds the open issues that name the extension pkg, in memory (ADR 0011 §8, §10):
@@ -65,19 +69,40 @@ type Module struct {
 	pool     *pgxpool.Pool
 	issues   IssueFinder
 	postHere *posthere.Poster
+	history  *history // nil without a GitHub token
 }
 
 var (
 	_ core.Commander    = (*Module)(nil)
 	_ core.Interactive  = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
 )
 
-// New returns the module. idx is the extension index; pool runs its reads in a read-only
-// transaction; issues finds /ext's open issues; posts answers in the channel, at once or when
-// asked to.
-func New(src core.Source[Settings], idx index, pool *pgxpool.Pool, issues IssueFinder, posts *posthere.Service) *Module {
-	return &Module{settings: src, idx: idx, pool: pool, issues: issues, postHere: posts.Poster(Name, "/post", posthere.Options{})}
+// Deps are what the module works with.
+type Deps struct {
+	Settings core.Source[Settings]
+	Index    index         // the extension index
+	Pool     *pgxpool.Pool // runs the index's reads in a read-only transaction
+	Issues   IssueFinder   // finds /ext's open issues
+	PostHere *posthere.Service
+	GitHub   changeReader // GitHub's API with Token (githubapi.Client)
+	// Token is the GitHub token, "" when none is configured: there are no recent changes then.
+	Token string
+	Now   func() time.Time
+	Log   *slog.Logger
+}
+
+// New returns the module.
+func New(d Deps) *Module {
+	m := &Module{
+		settings: d.Settings, idx: d.Index, pool: d.Pool, issues: d.Issues,
+		postHere: d.PostHere.Poster(Name, "/post", posthere.Options{}),
+	}
+	if d.Token != "" {
+		m.history = newHistory(d.GitHub, d.Index, d.Now, d.Log.With(slog.String("module", Name)))
+	}
+	return m
 }
 
 // Permissions is what the module's posted answers need.
@@ -86,12 +111,16 @@ const Permissions = posthere.Permissions
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
-// Components implements core.Interactive: Post here.
-func (m *Module) Components(r handler.Router) { m.postHere.Mount(r) }
+// Components implements core.Interactive: Post here and the recent changes.
+func (m *Module) Components(r handler.Router) {
+	m.postHere.Mount(r)
+	r.ButtonComponent(patternMore, m.moreChanges) // first: the router takes a pattern for its longer paths too
+	r.ButtonComponent(patternChanges, m.recentChanges)
+}
 
 // ComponentCaps implements core.Interactive.
 func (m *Module) ComponentCaps() map[string]core.CapID {
-	caps := map[string]core.CapID{}
+	caps := map[string]core.CapID{patternChanges: core.Public, patternMore: core.Public}
 	m.postHere.Caps(caps)
 	return caps
 }
@@ -264,6 +293,7 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 	}
 	m.addIssues(&a)
 	mc := answerMessage(core.Msg.English, &a) // English until the module's i18n slice
+	mc.Components = m.changesButton(core.Msg.English, &a)
 	if a.shows() {
 		err = m.postHere.Answer(e, m.settings.Current().Answers, mc)
 	} else {

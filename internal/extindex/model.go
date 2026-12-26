@@ -39,6 +39,7 @@ const (
 type Repo struct {
 	Name    string // the index's name (v2); "" shows the URL's host and path
 	URL     string // normalised
+	Source  string // the GitHub repository of its source code (owner/name, lower case); "" none
 	Link    LinkMode
 	PageURL string // https URL with {pkg}, for LinkPage
 }

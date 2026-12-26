@@ -44,7 +44,9 @@ and the reference limit apply to them.
 ## Fetching
 
 `internal/githubapi` ([ADR 0039](adr/0039-github-client.md)) is the client for GitHub's API with `GITHUB_TOKEN`, shared code
-that knows no feature: `fetch.go` has the requests and limits, `closer.go` the GraphQL query, `token.go` the token's state.
+that knows no feature: `fetch.go` has the requests and limits, `closer.go` and `history.go` the GraphQL queries, `token.go` the
+token's state. `main` builds one, whatever the modes, for its two users: this module and `/ext`'s [recent
+changes](extensions.md#recent-changes).
 It talks to `https://api.github.com` only, so
 it has no address filter (ADR 0010's filter is for staff-chosen URLs); the transport uses no proxy, no
 cookies and doesn't follow redirects itself.
@@ -54,7 +56,7 @@ cookies and doesn't follow redirects itself.
 not on the API host over `https`, or with user info, is refused before anything is sent.
 
 **Kinds**: a request is `Sync` (the jobs), `Live` (a live lookup) or `Answer` (a member waits on a deferred
-answer; nothing sends one yet), plus the token probe (`GET /rate_limit`, free).
+answer: a recent changes query), plus the token probe (`GET /rate_limit`, free).
 
 | | Sync | Live | Answer | Probe |
 |---|---|---|---|---|

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -23,6 +24,7 @@ const (
 	keyInterval     = "interval"
 
 	fieldURL     = "url"
+	fieldSource  = "source"
 	fieldLink    = "link"
 	fieldPageURL = "page_url"
 )
@@ -31,6 +33,7 @@ const (
 const (
 	maxRepositories = 10
 	maxURL          = 500
+	maxSource       = 140 // GitHub's owner (39), "/" and name (100)
 	maxLanguages    = 50
 	maxLanguagesLen = 500
 	minInterval     = time.Minute
@@ -56,6 +59,7 @@ type Settings struct {
 // Repository is one polled index.
 type Repository struct {
 	URL     string // the index URL; its normalised form is the repository's identity
+	Source  string // the GitHub repository of its source code (owner/name, lower case); "" none
 	Link    LinkMode
 	PageURL string // https URL with {pkg}, for LinkPage
 }
@@ -70,6 +74,7 @@ func SettingsSpec() settings.Spec[Settings] {
 	const repos, filters, polling = "repositories", "filters", "polling"
 	record := []settings.Field[Repository]{
 		settings.String(fieldURL, func(r *Repository) *string { return &r.URL }, settings.Opts{MaxLen: maxURL, NaturalKey: true}),
+		settings.String(fieldSource, func(r *Repository) *string { return &r.Source }, settings.Opts{Optional: true, MaxLen: maxSource}),
 		settings.Enum(fieldLink, func(r *Repository) *LinkMode { return &r.Link }, []settings.Choice{
 			{Value: string(LinkAPK)}, {Value: string(LinkPage)}, {Value: string(LinkNone)},
 		}, settings.Opts{}),
@@ -120,6 +125,12 @@ func (s Settings) validateRepositories() []error {
 			errs = append(errs, core.ErrSameKey(field(fieldURL), m))
 		} else {
 			first[norm] = n
+		}
+		switch {
+		case r.Source != strings.ToLower(r.Source):
+			errs = append(errs, core.ErrNotLowercase(field(fieldSource)))
+		case r.Source != "" && !ghhttp.ValidRepo(r.Source):
+			errs = append(errs, core.ErrNotGitHubRepo(field(fieldSource)))
 		}
 		switch {
 		case r.PageURL != "":

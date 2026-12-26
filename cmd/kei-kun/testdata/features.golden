@@ -44,7 +44,7 @@ extannounce on: module; jobs send; gates component /extannounce/open/{post}, com
 extannounce on, invalid: stand-in
 extlookup off: stand-in
 extlookup off, invalid: stand-in
-extlookup on: module; gates command /ext, component /extlookup/post/{caller}/{embeds}
+extlookup on: module; gates command /ext, component /extlookup/post/{caller}/{embeds}, component /extlookup/changes/{row}/more, component /extlookup/changes/{row}
 extlookup on, invalid: stand-in
 emoji off: stand-in
 emoji off, invalid: stand-in

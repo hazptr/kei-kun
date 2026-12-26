@@ -66,7 +66,7 @@ in Go with Postgres, as one container.
 - **Issue filing** ([docs](docs/filing.md)): members file GitHub issues with `/issue new` or a button, through
   the repository's own issue forms, as an account of the project's.
 - **Extension list** ([docs](docs/extensions.md)): polls Mihon/Tachiyomi extension repositories; `/ext`
-  looks an extension up, and [announcements](docs/extannounce.md) post what each publish changed.
+  looks an extension up and lists its recent changes, and [announcements](docs/extannounce.md) post what each publish changed.
 - **Access** ([docs](docs/access.md)): who may use each command, button and page, and who features leave
   alone, by role.
 - **Privacy page** ([docs](docs/dashboard.md#privacy-page)): a public page saying what the bot keeps about

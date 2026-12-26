@@ -1,0 +1,20 @@
+== well: ok
+
+== no token: degraded
+! degraded No GitHub token
+  fix: extensions/repositories
+
+== no token, no source: ok
+
+== token rejected: degraded
+! degraded GitHub token rejected
+  fix: extensions/repositories
+
+== a source not found, and one no longer set: degraded
+! degraded example-org/other: Source not found
+  fix: extensions/repositories
+
+== a source refused: degraded
+! degraded example-org/app: Token refused
+  fix: extensions/repositories
+

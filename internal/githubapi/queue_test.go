@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// ask sends the closing query, the client's one query.
+// ask sends a query, the closing one.
 func ask(ctx context.Context, c *Client) error {
 	_, err := c.Closings(ctx, "example-org/app", 5, []int{3})
 	return err

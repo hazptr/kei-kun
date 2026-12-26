@@ -15,7 +15,7 @@ import (
 )
 
 // What closed an issue (ADR 0027 §1). GitHub's REST API doesn't say it for a pull request, so this
-// is the client's one GraphQL query, read-only.
+// is a GraphQL query, read-only.
 
 // MaxClosings is how many issues one query asks about.
 const MaxClosings = 20

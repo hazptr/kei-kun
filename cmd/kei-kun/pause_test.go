@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -76,7 +79,7 @@ func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, cli
 	log := slog.New(slog.DiscardHandler)
 	return featureDeps{
 		cfg: cfg, guild: discordtest.GuildID, set: set, pool: pool, client: client, acc: testAccess(t, discordtest.GuildID),
-		idx: newIndex(cfg, discordtest.GuildID, set, testText(t), pool, log), issues: issues, global: pendingReset{},
+		idx: newIndex(cfg, discordtest.GuildID, set, testText(t), pool, log), issues: issues, github: newGitHub(cfg, log), global: pendingReset{},
 		members: boundGuard(t, discordtest.GuildID), log: log,
 	}
 }
@@ -136,6 +139,46 @@ func TestRepoModulesIssues(t *testing.T) {
 	if e.IssueFinder() != extlookup.IssueFinder(issues) {
 		t.Errorf("with github invalid: issue finder %#v, want the shared service", e.IssueFinder())
 	}
+}
+
+// TestGitHubClientShared: with the github module Off, extlookup has the one client for GITHUB_TOKEN, which
+// it reports on for an extension repository with a source.
+func TestGitHubClientShared(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.GitHubToken = "tok"
+	set := defaultSettings()
+	set.modes = allModes(core.ModeOn)
+	set.modes["github"] = core.ModeOff
+	ex := extindex.DefaultSettings()
+	ex.Repositories = []extindex.Repository{{URL: "https://repo.example.org/index.json", Link: extindex.LinkNone, Source: "example-org/app"}}
+	set.extensions = group[extindex.Settings]{src: core.Fixed(ex)}
+	client := discordtest.Client(&discordtest.Rest{})
+	fb, d := testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, nil, client, extissues.New())
+	d.github = githubapi.NewClientAt(refusing{}, &url.URL{Scheme: "https", Host: "api.example.org"}, "tok", "test", time.Now, d.log)
+	e, ok := extlookupModule(fb, d).module.(*extlookup.Module)
+	if gh := githubModule(fb, d); !ok || !isStandIn(gh.module) {
+		t.Fatalf("extlookup %v, github %+v", ok, gh)
+	}
+	if h := e.Health(t.Context()); h.Worst() != core.StateOK {
+		t.Errorf("health before: %+v", h)
+	}
+	if _, err := d.github.Repo(t.Context(), "example-org/app", 0); !errors.Is(err, githubapi.ErrTokenRejected) {
+		t.Fatalf("err = %v, want the token rejected", err)
+	}
+	if h := e.Health(t.Context()); h.Worst() != core.StateDegraded || h.Problems[0].Text.English() != "GitHub token rejected" {
+		t.Errorf("health: %+v, want the token rejected", h)
+	}
+}
+
+// refusing is GitHub refusing the token.
+type refusing struct{}
+
+func (refusing) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody}, nil
 }
 
 // TestRepoModulesIndexAlwaysBuilt: the extension index is built and registered whatever its

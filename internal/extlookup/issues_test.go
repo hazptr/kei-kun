@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -96,7 +97,7 @@ func TestIssueLines(t *testing.T) {
 // escapes double and of characters outside the BMP, and links of maxIssueURL bytes.
 func worstIssues() extissues.Issues {
 	repo := strings.Repeat("_", 39) + "/" + strings.Repeat("_", 100)
-	u := githubLink + strings.Repeat("_", maxIssueURL-len(githubLink))
+	u := ghhttp.Web + strings.Repeat("_", maxIssueURL-len(ghhttp.Web))
 	return extissues.Issues{Count: math.MaxInt, Top: []extissues.Issue{
 		{Repo: repo, Number: math.MaxInt, Title: strings.Repeat("*", 256), URL: u},
 		{Repo: repo, Number: math.MaxInt, Title: strings.Repeat("😀", 256), URL: u},
@@ -136,7 +137,7 @@ func TestIssueLinesLimits(t *testing.T) {
 			if got := strings.Count(last.Value, "\n"); got != maxIssues {
 				t.Errorf("%s: %d lines after the count, want %d:\n%s", c.name, got, maxIssues, last.Value)
 			}
-			if got := strings.Count(last.Value, githubLink); got != c.linked {
+			if got := strings.Count(last.Value, ghhttp.Web); got != c.linked {
 				t.Errorf("%s: %d linked, want %d:\n%s", c.name, got, c.linked, last.Value)
 			}
 			total := discordfmt.Units(em.Title) + discordfmt.Units(em.Author.Name)

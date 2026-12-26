@@ -82,3 +82,17 @@ func TestNextWait(t *testing.T) {
 		}
 	}
 }
+
+// TestPages pins the links to GitHub's pages.
+func TestPages(t *testing.T) {
+	t.Parallel()
+	for got, want := range map[string]string{
+		PullURL("example-org/app", 12):         "https://github.com/example-org/app/pull/12",
+		CommitURL("example-org/app", "abc"):    "https://github.com/example-org/app/commit/abc",
+		CommitsURL("example-org/app", "src/x"): "https://github.com/example-org/app/commits/HEAD/src/x",
+	} {
+		if got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+}

@@ -40,7 +40,7 @@ const (
 	liveReserve   = 100
 	answerReserve = 1000
 	// CoreResource is the rate-limit resource of every REST endpoint the client calls,
-	// graphResource the query's (closer.go).
+	// graphResource the queries' (closer.go, history.go).
 	CoreResource  = "core"
 	graphResource = "graphql"
 	// everything stands for both where a wait is set (hold).
@@ -611,6 +611,10 @@ func classifyBody(err error) error {
 	switch {
 	case errors.Is(err, errQueryLimited):
 		kind = errQueryLimited
+	case errors.Is(err, ErrNoRepo):
+		kind = ErrNoRepo
+	case errors.Is(err, ErrRepoRefused):
+		kind = ErrRepoRefused
 	case errors.Is(err, ErrDecode), errors.Is(err, io.EOF), errors.As(err, &syntax), errors.As(err, &typ):
 		kind = ErrDecode
 	case errors.Is(err, io.ErrUnexpectedEOF):

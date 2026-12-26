@@ -110,7 +110,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `cmdsync` | Registers the slash and message commands with Discord. |
 | `emoji` | Adds and manages the server's emoji, takes members' suggestions and runs the votes on them ([emoji.md](emoji.md)). |
 | `extannounce` | Posts updates of extensions to channels ([extannounce.md](extannounce.md)). |
-| `extlookup` | Answers `/ext` from the extension index ([extensions.md](extensions.md#ext)). |
+| `extlookup` | Answers `/ext` from the extension index, and an extension's recent changes from GitHub ([extensions.md](extensions.md#ext)). |
 | `github` | Indexes GitHub issues, answers references and searches, gives hints ([github.md](github.md)). |
 | `github/filing` | `github`'s other half: files issues from Discord ([filing.md](filing.md)). |
 | `github/issueform` | Reads GitHub's issue forms and lays them out as Discord modals. |
@@ -451,6 +451,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `modlog`: posts waiting for their files, and the upload | 500 posts; one upload of 20 MiB at a time | 20 MiB, and 60 MiB while one is sent |
 | `extindex`: one index being fetched | 32 MiB unpacked, 20,000 packages | 52 MiB |
 | `extindex`: the list of extensions | 20,000 extensions, 100,000 words, 4 MiB of names | 2 MiB, measured; a page of the read 10 MiB |
+| `extlookup`: the folders of recent changes read last | 200 folders of 15 changes, 10 minutes | 2 MiB |
 | `extannounce`: change sets being announced | 5 of 2 MiB | 10 MiB |
 | `extannounce`: posts whose list was opened last | 4 posts, 4 MiB of JSON | 14 MiB, measured; 8 MiB more while one is decoded |
 | `posthere`: the cooldown, and answers with files being posted | 2000 entries; 2 answers of 4 MiB | 9 MiB |

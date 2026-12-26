@@ -182,6 +182,14 @@ matching and the answer.
   listed one matches. One hidden by the filters answers `Not found.`, by name or by ID.
 - **The fields leave 1,074 characters free** of an embed's 6,000 for the open issues ([ADR
   0011](0011-github-issues-and-references.md) §10), which come last.
+- **Recent changes** is a button on the answer, not a command: `/ext` is where the name is typed. It opens one short list
+  for the member alone, without search, views or pages, and says nothing of what it leaves out; *Full history* has it all.
+  [extensions.md](../extensions.md#recent-changes) has the rules.
+- **Its changes are read from GitHub when asked for**, with the shared client ([ADR 0039](0039-github-client.md)), and kept 10
+  minutes in memory. An index of them would need a request for each of some 8,000 commits, a job, a table and repairs, to
+  save a second.
+- **The admin names the source repository** (`source`), and that is all: folders and themes follow the layout such
+  repositories share. A setting for another layout comes when a repository has one.
 - One or two letters have no trigram to look up and scan the listed rows: at most 0.8 s at 10 repositories of 20,000
   packages, the limits of §2 and §3, with 2 s allowed.
 

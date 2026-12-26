@@ -81,6 +81,19 @@ func (s *Service) Configured() (n int, valid bool) {
 	return len(repositories(&cur)), true
 }
 
+// Sources are the GitHub repositories of the current settings (Repository.Source), each once; none while
+// the group is invalid.
+func (s *Service) Sources() []string {
+	cur, _ := s.current()
+	var out []string
+	for _, r := range repositories(&cur) {
+		if r.conf.Source != "" && !slices.Contains(out, r.conf.Source) {
+			out = append(out, r.conf.Source)
+		}
+	}
+	return out
+}
+
 // Filter is the display filter of the current settings (content, languages). While the group is
 // invalid it fails closed: safe extensions only.
 func (s *Service) Filter() Filter {
@@ -123,7 +136,7 @@ func (s *Service) Repository(ctx context.Context, q db.DBTX, url string) (r Repo
 	case conf == nil || !stored || row.SeededAt == nil:
 		return Repo{}, time.Time{}, RepoUnknown, nil
 	}
-	return Repo{Name: row.RepoName, URL: norm, Link: conf.Link, PageURL: conf.PageURL}, *row.SeededAt, RepoPresent, nil
+	return Repo{Name: row.RepoName, URL: norm, Source: conf.Source, Link: conf.Link, PageURL: conf.PageURL}, *row.SeededAt, RepoPresent, nil
 }
 
 // scope is what /ext's reads cover: the configured repositories with their settings, or every
@@ -157,7 +170,7 @@ func (sc *scope) repo(url, name string) Repo {
 	if link == "" {
 		link = LinkNone
 	}
-	return Repo{Name: name, URL: url, Link: link, PageURL: conf.PageURL}
+	return Repo{Name: name, URL: url, Source: conf.Source, Link: link, PageURL: conf.PageURL}
 }
 
 // filterArgs are the filter as SearchPackages and ExactPackages take it, the same rule as

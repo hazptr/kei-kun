@@ -37,6 +37,14 @@
   "@settings.repositories.url.help": {
     "description": "Settings form: help under a repository's index URL."
   },
+  "settings.repositories.source.label": "GitHub source (owner/name)",
+  "@settings.repositories.source.label": {
+    "description": "Settings form: label of the GitHub repository with the source code of a repository's extensions. owner/name is the form to type it in."
+  },
+  "settings.repositories.source.help": "The source code on GitHub (owner/name), for Recent changes.",
+  "@settings.repositories.source.help": {
+    "description": "Settings form: help under a repository's source. owner/name is GitHub's form of a repository's name; Recent changes is the button on the answer to /ext."
+  },
   "settings.repositories.link.label": "Link",
   "@settings.repositories.link.label": {
     "description": "Settings form: label of what an extension links to in /ext answers and announcements."

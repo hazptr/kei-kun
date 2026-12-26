@@ -395,7 +395,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: noRetry, members: guard, cards: newCardParts(guild, pool, log), log: log,
-		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), bans: banlock.New(), postHere: newPostHere(client, pick, log),
+		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), github: newGitHub(cfg, log), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -479,6 +479,8 @@ type featureDeps struct {
 	postHere *posthere.Service
 	cards    cardParts
 	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
+	// github is the one client for GITHUB_TOKEN, whatever the modes of its readers, github and extlookup.
+	github *githubapi.Client
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
 	// members says whether the client's member cache is complete (the guard).
@@ -659,11 +661,19 @@ func extannounceModule(fb *featureBuild, d featureDeps) built {
 	})
 }
 
+// newGitHub is the client for GITHUB_TOKEN (ADR 0039). Without a token nothing asks it.
+func newGitHub(cfg Config, log *slog.Logger) *githubapi.Client {
+	return githubapi.NewClient(cfg.GitHubToken, version, time.Now, log.With(slog.String("module", "githubapi")))
+}
+
 // extlookupModule is the extension lookup module. It reads the open issues github publishes to d.issues:
 // none while that isn't built.
 func extlookupModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(extlookup.Name, d.set.extlookup.problems, func(discordOut) core.Module {
-		return extlookup.New(d.set.extlookup.src, d.idx, d.pool, d.issues, d.postHere)
+		return extlookup.New(extlookup.Deps{
+			Settings: d.set.extlookup.src, Index: d.idx, Pool: d.pool, Issues: d.issues, PostHere: d.postHere,
+			GitHub: d.github, Token: d.cfg.GitHubToken, Now: time.Now, Log: d.log,
+		})
 	})
 }
 
@@ -671,10 +681,9 @@ func extlookupModule(fb *featureBuild, d featureDeps) built {
 // publishes the open issues by extension to d.issues.
 func githubModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature("github", d.set.github.problems, func(out discordOut) core.Module {
-		gc := githubapi.NewClient(d.cfg.GitHubToken, version, time.Now, d.log.With(slog.String("module", "github")))
 		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Members: d.members, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
 		return github.New(github.Deps{
-			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: gc, Token: d.cfg.GitHubToken, Catalog: d.idx,
+			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: d.github, Token: d.cfg.GitHubToken, Catalog: d.idx,
 			Issues: d.issues, Discord: dc, Filing: filingService(fb, d, out), Would: d.shadow.For("github"), Now: time.Now,
 			Log: d.log,
 		})

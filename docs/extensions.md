@@ -155,7 +155,8 @@ Package `internal/extlookup`, module `extlookup` (its group `extlookup` has one 
 the `extensions` group's repositories and filters through the index's calls). `/ext <name>` looks up an
 extension in the stored packages of the configured repositories, for everyone (`core.Public`, its
 autocomplete too; [commands.md](commands.md)). It reads Postgres only: one bounded read
-(`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API.
+(`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API. Only its button
+[*Recent changes*](#recent-changes) asks GitHub.
 
 | Option | Kind | Meaning |
 |---|---|---|
@@ -218,6 +219,8 @@ catalog's cut), and when the call fails (logged at warn; the answer goes out wit
 token doesn't remove it: the module keeps serving its map (github.md, Token). Removed packages, lists
 and `Not found.` don't ask.
 
+**Recent changes** is a button on an answer about one extension, listed or removed ([below](#recent-changes)).
+
 **Private by default**, with [*Post here*](commands.md#post-here) on an answer that shows an extension or a list. `answers` `public`
 posts it at once. Answers ping nobody and are in English until the module's i18n slice. Posted answers need View Channels,
 Send Messages, Send Messages in Threads, Embed Links and Attach Files.
@@ -234,6 +237,59 @@ alone and 10 ms with 8 at once, against the host's 2 s; every field within 1024 
 there is an in-memory fake, so these numbers are the read and the rendering; the real `OpenIssues`
 adds at most 30 µs ([github.md](github.md#catalog)), and its readers take no lock
 (`TestOpenIssuesDuringRebuild`).
+
+## Recent changes
+
+`history.go` and `changes.go` of `internal/extlookup`. The button *Recent changes* is on `/ext`'s answer about one
+extension when its repository has a `source` and the bot has a [GitHub token](setup.md#github-token). The [GitHub
+module](github.md) may be Off. On a posted answer anyone may press it. Only who pressed sees the list.
+
+**The list** has the extension's name, `Version <version>, out <time>` (without the time when the bot didn't see it published;
+`Removed <time>.` for a removed one), then a line for each change, newest first: its title, linked to its pull request or
+else its commit, and when it was made. The first 6; *More* shows up to 15 in the same message. *Full history* opens the
+folder's commits on GitHub. The buttons carry the row's `id` (`/extlookup/changes/<id>`, `…/more`), so they work after a
+restart.
+
+**Which changes.** The extension's folder is `src/<language>/<name>`, the last two parts of its package.
+
+| Of | Shown |
+|---|---|
+| the extension's folder | commits that changed at most 20 files, and larger ones whose title starts with its name; the others are clean-ups of the whole repository |
+| its theme's folder | the newest 3 that changed at most 40 files and whose title starts with the theme's name, not older than the extension's first commit, not in the first row already and not about other extensions |
+
+- A number of files GitHub can't tell counts as large.
+- **The theme** is the one its build file names (`build.gradle.kts` or `build.gradle`): `theme = "x"` or `themePkg = 'x'`,
+  in `lib-multisrc/x`. A theme that can't be read is left out, and asked for again at the next press.
+- **About other extensions** is a theme's title that, after the theme's name, names extensions of the index but not this one, by whole
+  words (`extmatch.Matcher`) and names of 5 letters or digits and more.
+- **A listed extension without a build file there** was renamed with its site. It is looked for once more, in
+  `src/<language>/<its name, folded and joined>`, and counts only if the build file there sets the package's last two parts as
+  `pkgName`. Otherwise the answer is `No changes found.`: the old folder's list ends at the move and would look current.
+- **A removed one** shows its folder's commits, which GitHub keeps, without its theme's.
+- **A title** is shown without the pull request's number that ends it and without the name in front (`Name:`, `Name (EN):`,
+  `Name [EN]:`, `Name - ` or `[Name]`, compared folded and joined). The name stays when no word is left, as in `Name: 1.6`,
+  which would read as a version. Its first letter is in upper case, and it is cut to 80 characters.
+
+**When it can't answer**, it says so, with *Full history* where that leads somewhere:
+
+| Answer | When |
+|---|---|
+| `Try again in a minute.` | an error, a timeout, the bot's limit, or GitHub asks to wait at most 2 minutes |
+| `Not available right now.` | GitHub asks to wait longer, the token is rejected, or `source` is empty by now, missing, private or refused to the token |
+| `No changes found.` | nothing to show, or no such folder |
+| `Not found.` | the filters hide the extension, or the index no longer has it |
+
+When *More* can't, the list stays and the sentence comes as a message of its own.
+
+**Cost.** One GraphQL query a folder (`githubapi.Client.History`, the newest 100 commits): 1 for an extension, 2 with a theme,
+3 for a renamed one. GitHub takes about a second for each, up to 5 for a folder nobody asked for lately. A query has 10 s, an answer 15.
+What can be shown is kept in memory for 10 minutes, for at most 200 folders. Members who ask for the same folder at once
+share one query and its outcome. The bot sends at most 30 queries a minute, whoever asks; one that never left the client's queue doesn't count. A theme's query is
+followed by a read of the index's names. Failures are one warning a minute in the log. Nothing is stored.
+
+**Text from strangers.** Titles go through `discordfmt.Plain`, `Defuse` and `EscapeInline`, so they neither ping, link nor end their
+own link. The bot builds every link itself from the repository's name, a number or a hash, all checked. A private
+repository is refused even when the token can read it.
 
 ## Settings
 
@@ -254,6 +310,10 @@ settings are.
 - **Degraded**, a problem per repository leading to `repositories`, for an invalid index, a `4xx`, a
   `Retry-After` wait, a value that couldn't be stored, three failures in a row or bad entries over
   10 %.
+
+`extlookup` reports what keeps [recent changes](#recent-changes) from being read, when a repository has a `source`: **Degraded** with `No GitHub
+token`, `GitHub token rejected` or, for each one that was missing or private when read last, `Source not found`, or whose
+owner refused the token, `Token refused`. Each leads to `repositories`.
 
 ## Permissions
 

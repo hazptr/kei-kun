@@ -238,6 +238,7 @@ linters:
             - github.com/hazptr/kei-kun/internal/extindex
             - github.com/hazptr/kei-kun/internal/extmatch
             - github.com/hazptr/kei-kun/internal/failtext
+            - github.com/hazptr/kei-kun/internal/githubapi/ghhttp # what a GitHub repository's name may be
             - github.com/hazptr/kei-kun/internal/httpbody
             - github.com/hazptr/kei-kun/internal/outbound
             - github.com/hazptr/kei-kun/internal/settings

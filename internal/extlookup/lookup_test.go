@@ -67,7 +67,7 @@ func TestParseID(t *testing.T) {
 
 func TestExtCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(DefaultSettings()), nil, nil, extissues.New(), nil)
+	m := New(Deps{Settings: core.Fixed(DefaultSettings()), Issues: extissues.New()})
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "ext" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {
@@ -104,6 +104,7 @@ type extEnv struct {
 	// answers is the module's own setting.
 	answers *liveAnswers
 	clk     *clock
+	gh      *fakeGitHub
 }
 
 const testGuild = 42
@@ -152,7 +153,11 @@ func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 	e.client = discordtest.Client(e.rest)
 	e.answers = &liveAnswers{}
 	e.answers.set(posthere.Private)
-	e.m = New(e.answers, e.idx, e.pool, issues, postheretest.New(t, e.client, nil, e.clk.now))
+	e.gh = newFakeGitHub()
+	e.m = New(Deps{
+		Settings: e.answers, Index: e.idx, Pool: e.pool, Issues: issues, PostHere: postheretest.New(t, e.client, nil, e.clk.now),
+		GitHub: e.gh, Token: "tok", Now: e.clk.now, Log: slog.New(slog.DiscardHandler),
+	})
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
 		Access: accesstest.New(t, accesstest.Roles(nil, nil)), Members: e.client.Caches,

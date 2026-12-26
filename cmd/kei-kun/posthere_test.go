@@ -126,7 +126,10 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 			Settings: core.Fixed(gh), Pool: pool, GuildID: guild, Token: "tok", Issues: extissues.New(),
 			Discord: github.Discord{PostHere: posts}, Would: &shadowlogtest.Log{}, Now: now, Log: log,
 		})},
-		noJobs{extlookup.New(core.Fixed(extlookup.Settings{Answers: posthere.Public}), idx, pool, extissues.New(), posts)},
+		noJobs{extlookup.New(extlookup.Deps{
+			Settings: core.Fixed(extlookup.Settings{Answers: posthere.Public}), Index: idx, Pool: pool, Issues: extissues.New(),
+			PostHere: posts, Now: now, Log: log,
+		})},
 	); err != nil {
 		t.Fatal(err)
 	}

@@ -52,6 +52,19 @@ func IssueURL(name string, number int) string {
 	return RepoURL(name) + "/issues/" + strconv.Itoa(number)
 }
 
+// PullURL is the page of pull request number of the repository called name; GitHub sends one of an
+// issue on.
+func PullURL(name string, number int) string {
+	return RepoURL(name) + "/pull/" + strconv.Itoa(number)
+}
+
+// CommitURL is the page of the commit hash of the repository called name.
+func CommitURL(name, hash string) string { return RepoURL(name) + "/commit/" + hash }
+
+// CommitsURL is the list of the commits to path on the default branch of the repository called name. It
+// works for a path that is gone, too.
+func CommitsURL(name, path string) string { return RepoURL(name) + "/commits/HEAD/" + path }
+
 // Doer is the HTTP client requests go through: NewClient's in production.
 type Doer interface {
 	Do(req *http.Request) (*http.Response, error)

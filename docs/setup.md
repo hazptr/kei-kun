@@ -163,7 +163,8 @@ dashboard: [filing.md](filing.md#setup).
 
 The rate limit (5000 requests an hour) belongs to the token's account and is shared by all its tokens; an
 account used by the bot alone keeps it for the bot. Without a token the module stays idle and, once
-repositories are configured, reports `No GitHub token. Set GITHUB_TOKEN`.
+repositories are configured, reports `No GitHub token. Set GITHUB_TOKEN`; `/ext` has no [*Recent
+changes*](extensions.md#recent-changes).
 
 ## First start
 

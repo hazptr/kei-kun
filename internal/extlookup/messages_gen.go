@@ -4,6 +4,90 @@ package extlookup
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgChangesButton: "Recent changes"
+func msgChangesButton() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_button",
+		Pattern: "Recent changes",
+	}
+}
+
+// msgChangesFull: "Full history"
+func msgChangesFull() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_full",
+		Pattern: "Full history",
+	}
+}
+
+// msgChangesLater: "Try again in a minute."
+func msgChangesLater() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_later",
+		Pattern: "Try again in a minute.",
+	}
+}
+
+// msgChangesLink: "[{title}]({url})"
+func msgChangesLink(title, url string) core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_link",
+		Args:    []core.Arg{{Name: "title", Value: title}, {Name: "url", Value: url}},
+		Pattern: "[{title}]({url})",
+	}
+}
+
+// msgChangesMore: "More"
+func msgChangesMore() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_more",
+		Pattern: "More",
+	}
+}
+
+// msgChangesNone: "No changes found."
+func msgChangesNone() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_none",
+		Pattern: "No changes found.",
+	}
+}
+
+// msgChangesRemoved: "Removed {when}."
+func msgChangesRemoved(when string) core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_removed",
+		Args:    []core.Arg{{Name: "when", Value: when}},
+		Pattern: "Removed {when}.",
+	}
+}
+
+// msgChangesUnavailable: "Not available right now."
+func msgChangesUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_unavailable",
+		Pattern: "Not available right now.",
+	}
+}
+
+// msgChangesVersion: "Version {version}"
+func msgChangesVersion(version string) core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_version",
+		Args:    []core.Arg{{Name: "version", Value: version}},
+		Pattern: "Version {version}",
+	}
+}
+
+// msgChangesVersionOut: "Version {version}, out {when}"
+func msgChangesVersionOut(version, when string) core.Msg {
+	return core.Msg{
+		ID:      "extlookup.changes_version_out",
+		Args:    []core.Arg{{Name: "version", Value: version}, {Name: "when", Value: when}},
+		Pattern: "Version {version}, out {when}",
+	}
+}
+
 // msgContent: "{content, select, safe {Safe} mixed {Mixed} other {18+}}"
 func msgContent(content string) core.Msg {
 	return core.Msg{
@@ -19,6 +103,38 @@ func msgField(field string) core.Msg {
 		ID:      "extlookup.field",
 		Args:    []core.Arg{{Name: "field", Value: field}},
 		Pattern: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}",
+	}
+}
+
+// msgHealthNoSource: "Source not found"
+func msgHealthNoSource() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.health.no_source",
+		Pattern: "Source not found",
+	}
+}
+
+// msgHealthNoToken: "No GitHub token"
+func msgHealthNoToken() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.health.no_token",
+		Pattern: "No GitHub token",
+	}
+}
+
+// msgHealthSourceRefused: "Token refused"
+func msgHealthSourceRefused() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.health.source_refused",
+		Pattern: "Token refused",
+	}
+}
+
+// msgHealthTokenRejected: "GitHub token rejected"
+func msgHealthTokenRejected() core.Msg {
+	return core.Msg{
+		ID:      "extlookup.health.token_rejected",
+		Pattern: "GitHub token rejected",
 	}
 }
 

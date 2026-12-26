@@ -2,6 +2,7 @@ package extindex
 
 import (
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestSettingsSpec(t *testing.T) {
 		t.Errorf("repositories = %+v", info)
 	}
 	// The ADR's text form parses, and formats back the same.
-	const text = "'https://example.org/repo/index.json' link=page page_url='https://example.org/x?p={pkg}&a=b;c'"
+	const text = "'https://example.org/repo/index.json' source=example-org/app link=page page_url='https://example.org/x?p={pkg}&a=b;c'"
 	raw, err := settings.ParseText(info, text)
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +38,21 @@ func TestSettingsSpec(t *testing.T) {
 	back, err := settings.FormatText(info, raw)
 	if err != nil || back != text {
 		t.Errorf("FormatText = %q, %v; want %q", back, err, text)
+	}
+}
+
+// TestSources: each source once, in order; none while the group is invalid.
+func TestSources(t *testing.T) {
+	t.Parallel()
+	s := DefaultSettings()
+	for i, src := range []string{"example-org/b", "", "example-org/a", "example-org/b"} {
+		s.Repositories = append(s.Repositories, Repository{URL: "https://example.org/" + strings.Repeat("x", i+1), Source: src})
+	}
+	if got := New(core.Fixed(s), nil, nil, 1, nil, time.Now, slog.New(slog.DiscardHandler)).Sources(); !slices.Equal(got, []string{"example-org/b", "example-org/a"}) {
+		t.Errorf("sources = %q", got)
+	}
+	if got := New(nil, nil, nil, 1, nil, time.Now, slog.New(slog.DiscardHandler)).Sources(); got != nil {
+		t.Errorf("sources of an invalid group = %q", got)
 	}
 }
 
@@ -76,6 +92,10 @@ func TestSettingsValidate(t *testing.T) {
 		{"other path", func(s *Settings) {
 			s.Repositories = append(s.Repositories, Repository{URL: "https://repo.example.org/Index.min.json", Link: LinkNone})
 		}, ""},
+		{"source", func(s *Settings) { repo(s).Source = "example-org/app.source" }, ""},
+		{"source in upper case", func(s *Settings) { repo(s).Source = "Example-Org/app" }, "repositories.1.source"},
+		{"source as a link", func(s *Settings) { repo(s).Source = "https://github.com/example-org/app" }, "repositories.1.source"},
+		{"source without an owner", func(s *Settings) { repo(s).Source = "app" }, "repositories.1.source"},
 		{"page without page_url", func(s *Settings) { repo(s).Link = LinkPage }, "repositories.1.page_url"},
 		{"page", func(s *Settings) { repo(s).Link, repo(s).PageURL = LinkPage, "https://x.example/e/{pkg}" }, ""},
 		{"page_url without {pkg}", func(s *Settings) { repo(s).Link, repo(s).PageURL = LinkPage, "https://x.example/e" }, "repositories.1.page_url"},

@@ -1603,6 +1603,18 @@
                   "when": null
                 },
                 {
+                  "key": "source",
+                  "kind": "string",
+                  "label": "GitHub source (owner/name)",
+                  "help": "The source code on GitHub (owner/name), for Recent changes.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 140,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
                   "key": "link",
                   "kind": "enum",
                   "label": "Link",

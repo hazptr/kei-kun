@@ -46,8 +46,8 @@ For the queue:
 `internal/githubapi/ghhttp`. The package knows no feature, no settings and no database; the linter holds it to a list of
 imports. Each feature declares the calls it uses. Filing keeps its own client.
 
-There is one `Client` for `GITHUB_TOKEN`. `main` still builds it with the `github` module, its only user, so there is none
-while that is Off. The next feature that reads GitHub moves it out: built once, whatever the modes, and handed to both.
+There is one `Client` for `GITHUB_TOKEN`. `main` builds it whatever the modules' modes and hands it to `github` and
+`extlookup`.
 
 ### 2. The token's state
 

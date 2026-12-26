@@ -11,6 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
 // Bounds of /ext's answers (ADR 0010 §13), in UTF-16 code units unless named
@@ -34,10 +35,6 @@ const (
 	maxIssueRepo  = 140 // runes of an issue's repository: GitHub's owner (39), "/" and name (100)
 	maxIssueURL   = 200 // bytes of an issue's link; a longer one isn't linked
 )
-
-// githubLink is the prefix of every link the open issues field makes: the issue itself on
-// GitHub, never a URL from its text (ADR 0011's links in GitHub text).
-const githubLink = "https://github.com/"
 
 // Field select keys of the catalog, in the answer's order.
 const (
@@ -139,14 +136,14 @@ func issueLines(text func(core.Msg) string, is *extissues.Issues) string {
 }
 
 // issueLine is one issue in at most room UTF-16 units: its reference linked to the issue on
-// GitHub when the link fits and is one a message may make (discordfmt.SafeLink), and its title
+// GitHub, never to a URL from its text, when the link fits and is one a message may make (discordfmt.SafeLink), and its title
 // from GitHub cut to maxIssueTitle runes and to what is left, both through discordfmt.Inline;
 // "" when not even the reference fits.
 func issueLine(text func(core.Msg) string, is *extissues.Issue, room int) string {
 	// Escape, not EscapeInline: an unlinked reference starts its line.
 	repo := discordfmt.Escape(discordfmt.Defuse(discordfmt.Plain(discordfmt.Truncate(discordfmt.Plain(is.Repo), maxIssueRepo))))
 	ref := text(msgIssueRef(repo, is.Number))
-	if u := discordfmt.SafeLink(is.URL, githubLink, maxIssueURL); u != "" {
+	if u := discordfmt.SafeLink(is.URL, ghhttp.Web, maxIssueURL); u != "" {
 		if linked := text(msgIssueLink(ref, u)); discordfmt.Units(text(msgIssueLine(linked, ""))) < room {
 			ref = linked
 		}

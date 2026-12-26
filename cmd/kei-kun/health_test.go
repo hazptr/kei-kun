@@ -62,7 +62,7 @@ func TestHealthGoldens(t *testing.T) {
 			t.Errorf("%s has %d queues, its health shows %d", mod.Name(), queues, len(shown))
 		}
 	}
-	want := map[string]bool{"extlookup": true, "status": true, "healthcheck": true}
+	want := map[string]bool{"status": true, "healthcheck": true}
 	if !reflect.DeepEqual(silent, want) {
 		t.Errorf("modules that report no health = %v, want %v", silent, want)
 	}
