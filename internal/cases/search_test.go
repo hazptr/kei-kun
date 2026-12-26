@@ -316,16 +316,7 @@ func TestSourceDashboard(t *testing.T) {
 	if !slices.Contains(cases.Sources(), cases.SourceDashboard) {
 		t.Errorf("Sources() %v", cases.Sources())
 	}
-	// Strikes count only anti-spam's cases.
-	n, err := e.svc.CountRecent(t.Context(), e.pool, discordtest.GuildID, searchMember, cases.SourceAntispam, time.Hour)
-	if err != nil || n != 0 {
-		t.Errorf("anti-spam count %d %v", n, err)
-	}
-	n, err = e.svc.CountRecent(t.Context(), e.pool, discordtest.GuildID, searchMember, cases.SourceDashboard, time.Hour)
-	if err != nil || n != 1 {
-		t.Errorf("dashboard count %d %v", n, err)
-	}
-	// The CHECK still refuses anything else.
+	// The CHECK refuses anything else.
 	if _, err := e.pool.Exec(t.Context(), `UPDATE cases SET source = 'cli' WHERE id = $1`, c.ID); err == nil {
 		t.Error("source cli accepted")
 	}

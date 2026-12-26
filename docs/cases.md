@@ -35,19 +35,16 @@ one statement, so:
 A feature can open a case inside its own transaction (a temporary ban commits its case and its
 scheduled unban together); the service never begins one.
 
-## Counting recent cases
+## Recent cases
 
-`CountRecent(ctx, q, guild, member, source, window)` counts a member's cases of one source
-(one of `cases.Sources()`; any other is an error) that end within `window` before now: a case ends when it expires, or when it was
-opened if it doesn't expire. A timeout counts for the window after it ends, not after it starts.
-Undone cases count too. The window is at least a microsecond. Now is the database's `now()`: the
-start of the transaction the count runs in (of the statement, outside one), the clock a case's
-opening time is written with; expiry times are written by the acting module from its own clock, so a skew between the
-two shifts a timeout's window by the skew.
+`LastWithin(ctx, q, guild, member, action, window)` is when a member's newest case of one action was
+opened, whatever its source, if that is within `window` before now. Now is the database's `now()`: the
+start of the transaction it runs in (of the statement, outside one), the clock a case's opening time
+is written with.
 
 Tests move cases in time with `casestest.Age` (`internal/cases/casestest`, test-only), which sets a
 case's opening and expiry relative to the database's `now()`, the start of the transaction; inside
-one transaction that is the instant `CountRecent` compares with.
+one transaction that is the instant `LastWithin` compares with.
 
 ## Searching cases
 

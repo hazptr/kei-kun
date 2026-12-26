@@ -102,13 +102,6 @@ WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND acti
 ORDER BY number
 LIMIT 1;
 
--- name: CountRecentCases :one
--- A member's cases of one source whose end (expires_at, else created_at) is within the window
--- before now(): the database's clock, the one created_at was written with.
-SELECT count(*)::bigint FROM cases
-WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND source = sqlc.arg(source)
-  AND coalesce(expires_at, created_at) > now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond';
-
 -- name: LastCaseWithin :one
 -- When a member's newest case of one action was opened, within the window before now(): the
 -- database's clock, the one created_at was written with.
