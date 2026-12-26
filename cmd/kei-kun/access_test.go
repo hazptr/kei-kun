@@ -215,6 +215,7 @@ func dashboardConfig(t *testing.T) Config {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	return cfg
 }
 
@@ -356,7 +357,8 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	set := defaultSettings()
+	cfg.CLISocket = "" // none
+	set := defaultSettings(t)
 	set.modes = allModes(mode)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())

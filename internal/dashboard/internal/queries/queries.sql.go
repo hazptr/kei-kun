@@ -245,14 +245,15 @@ func (q *Queries) GetSession(ctx context.Context, db DBTX, arg GetSessionParams)
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO dashboard_audit (guild_id, user_id, method, route, section, status, summary, at)
-VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8)
+INSERT INTO dashboard_audit (guild_id, user_id, via, method, route, section, status, summary, at)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9)
 `
 
 type InsertAuditParams struct {
 	GuildID int64
 	UserID  int64
+	Via     string
 	Method  string
 	Route   string
 	Section *string
@@ -265,6 +266,7 @@ func (q *Queries) InsertAudit(ctx context.Context, db DBTX, arg InsertAuditParam
 	_, err := db.Exec(ctx, insertAudit,
 		arg.GuildID,
 		arg.UserID,
+		arg.Via,
 		arg.Method,
 		arg.Route,
 		arg.Section,
@@ -276,7 +278,7 @@ func (q *Queries) InsertAudit(ctx context.Context, db DBTX, arg InsertAuditParam
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, user_id, method, route, section, status, summary, at
+SELECT id, user_id, via, method, route, section, status, summary, at
 FROM dashboard_audit
 WHERE guild_id = ANY($1::bigint[]) AND id < $2
   AND ($3::text IS NULL OR section = $3)
@@ -296,6 +298,7 @@ type ListAuditParams struct {
 type ListAuditRow struct {
 	ID      int64
 	UserID  int64
+	Via     string
 	Method  string
 	Route   string
 	Section *string
@@ -327,6 +330,7 @@ func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) (
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.Via,
 			&i.Method,
 			&i.Route,
 			&i.Section,
@@ -345,7 +349,7 @@ func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) (
 }
 
 const listAuditByUser = `-- name: ListAuditByUser :many
-SELECT id, user_id, method, route, section, status, summary, at
+SELECT id, user_id, via, method, route, section, status, summary, at
 FROM dashboard_audit
 WHERE guild_id = ANY($1::bigint[]) AND user_id = $2 AND id < $3
   AND ($4::text IS NULL OR section = $4)
@@ -366,6 +370,7 @@ type ListAuditByUserParams struct {
 type ListAuditByUserRow struct {
 	ID      int64
 	UserID  int64
+	Via     string
 	Method  string
 	Route   string
 	Section *string
@@ -394,6 +399,7 @@ func (q *Queries) ListAuditByUser(ctx context.Context, db DBTX, arg ListAuditByU
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.Via,
 			&i.Method,
 			&i.Route,
 			&i.Section,

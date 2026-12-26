@@ -43,8 +43,9 @@ func TestBuildHostGlobal(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	cfg.GitHubToken = "tok"
-	set := defaultSettings()
+	set := defaultSettings(t)
 	gs := github.DefaultSettings()
 	gs.Repositories = []github.Repository{{Repo: "example-org/app"}}
 	gs.References, gs.ReferenceChannels = true, []snowflake.ID{1215000000000000060}
@@ -96,7 +97,7 @@ func TestRepoModulesIssues(t *testing.T) {
 	cfg.GitHubToken = "tok"
 	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
 	issues := extissues.New()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	build := func() (lookup, gh built) {
 		fb, d := testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues)
 		return extlookupModule(fb, d), githubModule(fb, d)
@@ -150,7 +151,7 @@ func TestGitHubClientShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.GitHubToken = "tok"
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.modes = allModes(core.ModeOn)
 	set.modes["github"] = core.ModeOff
 	ex := extindex.DefaultSettings()
@@ -191,7 +192,8 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	set := defaultSettings()
+	cfg.CLISocket = "" // none
+	set := defaultSettings(t)
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
 	set.extlookup = group[extlookup.Settings]{problems: []core.FieldError{core.ErrText("extlookup.answers", "x")}}

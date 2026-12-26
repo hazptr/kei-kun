@@ -22,8 +22,9 @@ import (
 )
 
 // everyChannel are settings with references answered in every channel, github alone on.
-func everyChannel() botSettings {
-	set := defaultSettings()
+func everyChannel(tb testing.TB) botSettings {
+	tb.Helper()
+	set := defaultSettings(tb)
 	set.modes = allModes(core.ModeOff)
 	set.modes["github"] = core.ModeOn
 	gs := github.DefaultSettings()
@@ -63,7 +64,7 @@ func TestRepoModulesSelf(t *testing.T) {
 		}
 		client.Caches.AddChannel(c)
 	}
-	set := everyChannel()
+	set := everyChannel(t)
 	gh := githubModule(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, testdb.Pool(t), client, extissues.New()))
 	if gh.step == nil {
 		t.Fatal("github has no step")
@@ -100,8 +101,9 @@ func TestReferencesAllMissingPermission(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+			cfg.CLISocket = "" // none
 			cfg.GitHubToken = "tok"
-			built, err := buildHost(t.Context(), cfg, discordtest.GuildID, everyChannel(), testdb.Pool(t), i18ntest.Catalog(t),
+			built, err := buildHost(t.Context(), cfg, discordtest.GuildID, everyChannel(t), testdb.Pool(t), i18ntest.Catalog(t),
 				botWith(github.Permissions.Remove(lacks)), readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{},
 				slog.New(slog.DiscardHandler), testOps())
 			if err != nil {

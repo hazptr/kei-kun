@@ -39,10 +39,18 @@ import (
 )
 
 // defaultSettings is every group at its defaults, as fixed sources.
-func defaultSettings() botSettings {
+func defaultSettings(tb testing.TB) botSettings {
+	tb.Helper()
+	// The groups as the database would have them, none stored: the dashboard's pages need them to be there.
+	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(tb), slog.New(slog.DiscardHandler))
+	groups, err := describedGroups(reg, i18ntest.ShippedLocales[settings.LiteralChoice](tb))
+	if err != nil {
+		tb.Fatal(err)
+	}
 	logging := modlog.DefaultSettings()
 	logging.LogMessages = 7
 	return botSettings{ // Logging and extannounce need a channel to be healthy
+		groups: groups, registry: reg,
 		modes:       allModes(core.ModeOn),
 		shared:      group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
 		access:      group[access.Settings]{src: core.Fixed(access.SettingsSpec(0).Default())},
@@ -242,6 +250,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	logs := &logtest.Log{}
 	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs), testOps())
 	if err != nil {
@@ -295,7 +304,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), []string{"antispam.duplicate_channels"}) {
@@ -367,7 +376,7 @@ func TestQualify(t *testing.T) {
 // it is built (nothing touches the nil pool) and the chain holds the image reader's step alone.
 func TestBuildHostSharedDown(t *testing.T) {
 	t.Parallel()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.shared = group[core.Shared]{problems: []core.FieldError{core.ErrText("shared.log_mod", "not a channel")}}
 	// extensions and tags don't use shared: invalid, extensions' poll touches nothing, and
 	// extannounce's and tags' stand-ins do no work.
@@ -377,7 +386,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set.modes["autoresp"], set.modes["sticky"] = core.ModeOff, core.ModeOff // no group that could be invalid
 	set.modes["github"] = core.ModeOff                                      // reads its connected account
 	rows, names := health(t, set, testdb.Pool(t))
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {
@@ -395,7 +404,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 // Degraded: Down would make the container unhealthy and have it restarted for nothing.
 func TestFilingInvalidIsDegraded(t *testing.T) {
 	t.Parallel()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.filing = group[filing.Settings]{problems: []core.FieldError{core.ErrText("filing.forms", "x")}}
 	rows, _ := health(t, set, testdb.Pool(t))
 	h := rows["github"]

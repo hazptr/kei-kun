@@ -116,7 +116,8 @@ func summaries(t *testing.T, d *dashboard.Dashboard, target string, limit int) [
 		if len(p.Items) > limit || (p.Next != "" && len(p.Items) != limit) {
 			t.Fatalf("%s: %d rows, next %q", u, len(p.Items), p.Next)
 		}
-		for _, e := range p.Items {
+		for i := range p.Items {
+			e := &p.Items[i]
 			out = append(out, e.Summary)
 		}
 		if p.Next == "" {

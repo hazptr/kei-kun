@@ -81,17 +81,17 @@ language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 ## Settings CLI
 
 `kei-kun settings` shows and changes the stored settings of the bound server. Run it in the bot's
-container, whose environment gives it `DATABASE_URL` (the only variable it reads):
+container, whose environment gives it `DATABASE_URL` and `CLI_SOCKET` (the only variables it reads):
 
 ```sh
 docker compose exec kei-kun /kei-kun settings show [<group>]
 docker compose exec kei-kun /kei-kun settings set [--by <user ID>] <group> <key> <value> [<key> <value>...]
 docker compose exec kei-kun /kei-kun settings reset [--by <user ID>] <group> <key>...
 docker compose exec kei-kun /kei-kun settings history [--limit <n>] <group>
-docker compose restart kei-kun   # after set or reset: the bot reads its settings at start
 ```
 
-When the bot isn't running, `docker compose run --rm kei-kun settings …` works the same. Options
+When the bot isn't running, `docker compose run --rm kei-kun settings …` works the same; beside a running bot it
+can't reach it, so the change waits for a restart. Options
 come before the group. The CLI makes one attempt to reach the database (5 s at most): a database
 that is down or refuses the login is an error at once, with the reason.
 
@@ -136,16 +136,19 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   and `history`); without it the change is recorded as the CLI's, author unknown. An empty `--by`
   is refused. It is a label for
   the audit trail, not a permission check: whoever can run the command can change any setting.
-- **Applies on restart.** The CLI is another process; the bot reads its settings when it starts
-  and doesn't watch the table. If the group changes between the CLI's read and its write, the CLI writes
-  nothing and reports a conflict (`conflict: <group> is now revision N; nothing written`).
+- **Applies at once.** After the write the CLI has the running bot put the group in use, over its socket
+  ([ADR 0043](adr/0043-local-api.md)), and prints `applied`. It prints `Restart required` for what waits for one, as on
+  the dashboard (a mode, a module down since the start), and when no bot runs. If the bot can't be asked, the change is
+  saved and the command fails with `<group> saved, but not applied: …`. Running the command again applies it: a group left
+  unchanged is put in use too. If the group changes between the CLI's read and its write, the CLI writes nothing and
+  reports a conflict (`conflict: <group> is now revision N; nothing written`).
 - The CLI never stores a group the bot hasn't: before the bot's first start `show` prints the
   defaults marked `not stored` and `set`/`reset` refuse. With no server bound every command fails
   with `not bound (bot not added yet)`; before the bot's migrations (no tables), with `no binding
   table (bot not started yet)`.
 - Exit status: `0` done (also for a change that changed nothing); `1` failed or refused, with
-  nothing written, except when only printing the result failed after a write (the message then
-  says the change was possibly saved); `2` a command line that doesn't parse or names no group
+  nothing written, except when applying or printing the result failed (the message then
+  says the change was saved, or possibly saved); `2` a command line that doesn't parse or names no group
   (unknown subcommand or group, missing arguments, a bad option), with the usage. Results go to
   stdout, failures to stderr.
 
@@ -183,6 +186,7 @@ Each start logs `binding: server` with its `guild_id`.
 | `LOG_LEVEL` | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
+| `CLI_SOCKET` | `kei-kun/cli.sock` in the temporary directory (`/tmp` in the image) | The Unix socket `kei-kun settings` reaches the running bot on ([ADR 0043](adr/0043-local-api.md)). An absolute path; anything else is an error. Its directory is created if missing and must be the bot's own with mode `0700`, or the socket isn't served and health says so. |
 | `OCR_SOCKET` | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
 
 ## Dashboard

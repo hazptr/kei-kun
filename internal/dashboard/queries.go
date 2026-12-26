@@ -178,6 +178,7 @@ func (s *store) countSessions(ctx context.Context, now, idleSince time.Time, lim
 // auditEntry is one dashboard_audit row.
 type auditEntry struct {
 	userID  snowflake.ID
+	via     string // AuditDashboard or AuditCLI
 	method  string
 	route   string // the registered pattern
 	section string // "" for the dashboard's own routes
@@ -189,7 +190,7 @@ type auditEntry struct {
 // insertAudit writes an audit row.
 func (s *store) insertAudit(ctx context.Context, e auditEntry) error {
 	err := s.q.InsertAudit(ctx, s.db, queries.InsertAuditParams{
-		GuildID: db.ID64(s.guildID), UserID: db.ID64(e.userID), Method: e.method, Route: e.route,
+		GuildID: db.ID64(s.guildID), UserID: db.ID64(e.userID), Via: e.via, Method: e.method, Route: e.route,
 		Section: optional(e.section), Status: int32(e.status), //nolint:gosec // an HTTP status
 		Summary: optional(e.summary), At: e.at,
 	})
@@ -272,7 +273,7 @@ func (s *store) listAudit(ctx context.Context, q db.DBTX, f auditFilter) ([]audi
 			break // older than the range, as every row after it
 		}
 		out = append(out, auditRow{
-			id: r.ID, userID: db.FromDB(r.UserID), method: r.Method, route: r.Route, section: deref(r.Section),
+			id: r.ID, userID: db.FromDB(r.UserID), via: r.Via, method: r.Method, route: r.Route, section: deref(r.Section),
 			status: int(r.Status), summary: deref(r.Summary), at: r.At,
 		})
 	}
@@ -283,6 +284,7 @@ func (s *store) listAudit(ctx context.Context, q db.DBTX, f auditFilter) ([]audi
 type auditRow struct {
 	id      int64
 	userID  snowflake.ID
+	via     string // AuditDashboard or AuditCLI
 	method  string
 	route   string
 	section string // "" for the dashboard's own routes

@@ -467,6 +467,7 @@ func TestSetupSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	pool := testdb.Pool(t)
 	logs := &logtest.Log{}
 	log := slog.New(logs)

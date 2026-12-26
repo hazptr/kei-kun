@@ -61,7 +61,7 @@ func Sections(d *Dashboard) []string {
 func SetShutdownTimeout(d *Dashboard, t time.Duration) { d.shutdownTimeout = t }
 
 // Server is the http.Server the serve job builds on ctx.
-func Server(ctx context.Context, d *Dashboard) *http.Server { return d.newServer(ctx) }
+func Server(ctx context.Context, d *Dashboard) *http.Server { return d.newServer(ctx, d.handler) }
 
 // SignIn starts a session for userID as st, as the OAuth callback does; old is a session
 // cookie the browser still sends (nil: none). It returns the new session cookie.
@@ -120,6 +120,23 @@ func WaitServing(ctx context.Context, d *Dashboard) (net.Addr, error) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// WaitLocal waits until the CLI's socket is served, or ctx ends.
+func WaitLocal(ctx context.Context, d *Dashboard) error {
+	for {
+		d.mu.Lock()
+		on, changed := d.localOn, d.changed
+		d.mu.Unlock()
+		if on {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-changed:
 		}
 	}

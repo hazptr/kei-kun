@@ -139,6 +139,7 @@ func TestBuildHost(t *testing.T) {
 	}
 	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
 	var reportsChannel discord.GuildTextChannel
@@ -147,7 +148,7 @@ func TestBuildHost(t *testing.T) {
 	}
 	client.Caches.AddChannel(reportsChannel)
 	client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: 8}})
-	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(t), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), testOps())
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +181,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "imagetext", "shadowlog", "modlog", "antispam", "tags", "autoresp", "sticky", "botmsg", "welcome", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "reports", "quotes", "starboard", "botprofile", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	wantOrder(t, &built, []string{"antispam", "mod", "tags", "autoresp", "github", "imagetext", "emoji", "levels"}, []string{"autoresp", "github"})
@@ -225,10 +226,11 @@ func TestBuildHostServerLocale(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
 	shared := i18ntest.NewSharedLocale("en")
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.shared.src = shared
 	catalog := i18ntest.Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
 	logs := &logtest.Log{}
@@ -295,6 +297,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	pool := testdb.Pool(t)
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, core.ModeOn), pool, i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
@@ -343,6 +346,7 @@ func TestModulesThroughHost(t *testing.T) {
 	c.Caches.AddMember(discord.Member{GuildID: discordtest.GuildID, User: discord.User{ID: discordtest.SelfID}})
 	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	pool := testdb.Pool(t)
 	put(t, pool, discordtest.GuildID, map[string]string{
 		"antispam": fmt.Sprintf(`{"honeypot_channel": "%d"}`, honeypot),
@@ -453,6 +457,7 @@ func TestNativeActionPosts(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+			cfg.CLISocket = "" // none
 			r := &discordtest.Rest{}
 			c := discordtest.Client(r)
 			joinGuild(c.Caches, discordtest.GuildID, discord.PermissionAdministrator)
@@ -508,6 +513,7 @@ func TestShadowThroughHost(t *testing.T) {
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
 	logs := &logtest.Log{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	pool := testdb.Pool(t)
 	put(t, pool, discordtest.GuildID, map[string]string{
 		"antispam": fmt.Sprintf(`{"honeypot_channel": "%d"}`, honeypot), "shared": fmt.Sprintf(`{"log_mod": "%d"}`, mod),

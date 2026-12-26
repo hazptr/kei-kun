@@ -52,10 +52,11 @@ func (d *Dashboard) auditList(w http.ResponseWriter, r *http.Request) error {
 		page.Next = webapi.Cursor(idCursor{ID: rows[limit-1].id})
 	}
 	var ids []snowflake.ID
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		page.Items = append(page.Items, AuditEntry{
-			ID: row.id, UserID: row.userID, Method: row.method, Route: row.route, Section: row.section,
-			Status: row.status, Summary: row.summary, At: row.at,
+			ID: row.id, UserID: row.userID, Via: row.via, Method: row.method, Route: row.route,
+			Section: row.section, Status: row.status, Summary: row.summary, At: row.at,
 		})
 		if row.userID != 0 && !slices.Contains(ids, row.userID) {
 			ids = append(ids, row.userID)

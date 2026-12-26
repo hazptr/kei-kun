@@ -136,7 +136,8 @@ may be queried only by the package that owns it ([ADR 0003](0003-module-architec
 ### 10. Configuration
 
 - It is **process configuration**, in environment variables ([configuration.md](../configuration.md#dashboard)): the
-  dashboard can't configure how it is reached. Without `DASHBOARD_BASE_URL` it is off. No key is configured (§4, §6).
+  dashboard can't configure how it is reached. Without `DASHBOARD_BASE_URL` it is off, and the API serves
+  only the CLI, behind a gate of its own ([ADR 0043](0043-local-api.md)). No key is configured (§4, §6).
 - **The public scheme and host come only from the base URL**, never from a header.
 - **A client's address is read from a header only when the peer is a trusted proxy.** Ranges wider than `/8` (`/16` for IPv6)
   are refused as mistakes. An IPv6 client counts as its `/64`, as one user has that many addresses.

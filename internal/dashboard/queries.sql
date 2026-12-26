@@ -45,8 +45,8 @@ SELECT count(*) FROM (
 ) live;
 
 -- name: InsertAudit :exec
-INSERT INTO dashboard_audit (guild_id, user_id, method, route, section, status, summary, at)
-VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(method), sqlc.arg(route), sqlc.narg(section),
+INSERT INTO dashboard_audit (guild_id, user_id, via, method, route, section, status, summary, at)
+VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(via), sqlc.arg(method), sqlc.arg(route), sqlc.narg(section),
         sqlc.arg(status), sqlc.narg(summary), sqlc.arg(at));
 
 -- name: ListAudit :many
@@ -55,7 +55,7 @@ VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(method), sqlc.arg(route)
 -- returns rows in it, where with guild_id = $1 the planner may walk the primary key through
 -- another server's rows (one the deployment was bound to before). One bound on id only: a
 -- second (a range) makes the generic plan expect few rows and sort them all.
-SELECT id, user_id, method, route, section, status, summary, at
+SELECT id, user_id, via, method, route, section, status, summary, at
 FROM dashboard_audit
 WHERE guild_id = ANY(sqlc.arg(guilds)::bigint[]) AND id < sqlc.arg(before)
   AND (sqlc.narg(section)::text IS NULL OR section = sqlc.narg(section))
@@ -65,7 +65,7 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: ListAuditByUser :many
 -- ListAudit for one member, on the member's index.
-SELECT id, user_id, method, route, section, status, summary, at
+SELECT id, user_id, via, method, route, section, status, summary, at
 FROM dashboard_audit
 WHERE guild_id = ANY(sqlc.arg(guilds)::bigint[]) AND user_id = sqlc.arg(user_id) AND id < sqlc.arg(before)
   AND (sqlc.narg(section)::text IS NULL OR section = sqlc.narg(section))

@@ -129,8 +129,8 @@ and the CLI. Two kinds of rule are kept apart:
 
 A save on the Access page is refused when a record it touches breaks a declaration rule, or when one that applied before no
 longer would: adding `@everyone` to a group can break a grant nobody touched. The CLI stores such a record and the bot
-ignores it. `kei-kun access check` answers "why can't they" without the dashboard. A CLI write reaches a running bot at its
-restart, or when a save on the page meets it and answers `409`.
+ignores it. `kei-kun access check` answers "why can't they" without the dashboard. A CLI write applies
+at once in a running bot ([ADR 0043](0043-local-api.md) §7).
 
 ### 8. The dashboard
 

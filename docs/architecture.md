@@ -167,6 +167,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
 | `carl` | Reads Carl-bot's exports, for the imports. |
 | `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |
+| `clisock` | The Unix socket between the running bot and the CLI: who may listen and connect. |
 | `db` | The connection pool, the migrations, transactions, and the time limits for reads and handlers. |
 | `discorderr` | Tells what a failed Discord call means: refused, rate limited, or perhaps done. |
 | `discordfmt` | Escapes, cuts and formats text for Discord. |
@@ -277,6 +278,10 @@ written.
 Each feature adds its pages as a section (`webapi.Provider`), which `main` lists in the order of the navigation. Its
 routes are under `/api/m/<name>/`. Routes are closed by default like commands: `dashboard.New` fails for a route without
 a capability. A problem of the dashboard never makes the bot unhealthy, and moderation never depends on it.
+
+**The CLI's socket** ([ADR 0043](adr/0043-local-api.md)). The module serves the same routes on a Unix socket too, with or without
+`DASHBOARD_BASE_URL`, for commands run in the bot's container. They have a mux of their own (`dashboard/local.go`), which only the
+socket's listener serves. Its gate wants no session: the bot acts, or the member the header `Kei-Kun-By` names, with their rights now.
 
 ## Permissions
 
@@ -393,16 +398,15 @@ no feature: `shared` (the mod log's channel, the language, the bot's profile), `
   CLI) adds a group without touching the database; `Load` and `Write` never store the defaults; `Since` says when a setting took the value it has (by the history). `Group.Set` (the
   dashboard) is `Write` plus the install: the snapshot and, if the module runs, its `Live` take what
   the locked row holds, the new value or, on a conflict, the current one. A mutex per group around
-  the transaction and the install keeps installs in commit order. One process writes live values;
-  a CLI write applies on the next start.
+  the transaction and the install keeps installs in commit order. One process writes live values.
 - **Live values.** A module takes a `core.Source` and reads `Current()` once per use. A change on the dashboard so
   applies at once, without a restart.
 - **Wiring.** `cmd/kei-kun` registers every group of its `settingsList` (spec, field) at
   start and passes each module its `Live` values. A group whose
   stored document is invalid leaves its modules (for `shared`: every module that takes it) down as
   `settings.Unavailable`, its problems named `group.key`; the rest of the bot starts.
-- **CLI.** `kei-kun settings` works on the same groups in the database, without the bot. The bot picks a change up at
-  its next start ([configuration.md](configuration.md#settings-cli)).
+- **CLI.** `kei-kun settings` writes the same groups in the database, without the bot, then has a running one put the group in
+  use over its [socket](#dashboard) ([configuration.md](configuration.md#settings-cli)).
 
 ## Module modes
 

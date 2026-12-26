@@ -70,3 +70,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0040](0040-quotes.md) | Quotes | Accepted |
 | [0041](0041-bot-messages.md) | Bot messages | Accepted |
 | [0042](0042-starboard.md) | Starboard | Accepted |
+| [0043](0043-local-api.md) | The CLI goes through the running bot | Accepted |

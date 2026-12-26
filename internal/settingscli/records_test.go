@@ -63,7 +63,7 @@ func TestRecordsCLI(t *testing.T) {
 	open := func(context.Context) ([]Editor, func(), error) { return []Editor{g}, func() {}, nil }
 	run := func(args ...string) (int, string, string) {
 		var o, e strings.Builder
-		code := Run(t.Context(), args, open, &o, &e)
+		code := Run(t.Context(), args, open, noBot, &o, &e)
 		return code, o.String(), e.String()
 	}
 
@@ -73,7 +73,7 @@ func TestRecordsCLI(t *testing.T) {
 		t.Errorf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
 	code, out, _ = run("set", "ladder", "steps", "warn span=0;timeout span=1h")
-	if code != ExitOK || out != "ladder unchanged (revision 2)\n" {
+	if code != ExitOK || out != "ladder unchanged (revision 2)\n"+RestartHint+"\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 	code, _, errOut = run("set", "ladder", "steps", "warn; timeout span=x")
@@ -152,7 +152,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 	open := func(context.Context) ([]Editor, func(), error) { return []Editor{g}, func() {}, nil }
 	run := func(args ...string) (int, string, string) {
 		var o, e strings.Builder
-		code := Run(t.Context(), args, open, &o, &e)
+		code := Run(t.Context(), args, open, noBot, &o, &e)
 		return code, o.String(), e.String()
 	}
 
@@ -163,7 +163,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 		t.Errorf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
 	// The text show prints, read back by a shell, is the same value.
-	if code, out, _ = run("set", "feeds", "sources", text); code != ExitOK || out != "feeds unchanged (revision 2)\n" {
+	if code, out, _ = run("set", "feeds", "sources", text); code != ExitOK || out != "feeds unchanged (revision 2)\n"+RestartHint+"\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 	code, _, errOut = run("set", "feeds", "sources", `'https://example.org/ note=x`)
@@ -193,7 +193,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "  sources  "+quoted+"  ") {
 		t.Errorf("show escaped = %d:\n%s\nwant %s", code, out, quoted)
 	}
-	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || out != "feeds unchanged (revision 3)\n" {
+	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || out != "feeds unchanged (revision 3)\n"+RestartHint+"\n" {
 		t.Errorf("set escaped again = %d, %q", code, out)
 	}
 	var stored string

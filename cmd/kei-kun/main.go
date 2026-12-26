@@ -418,38 +418,38 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	}
 	profile, data := newBotProfile(set, ops.presence, client, noRetry, log), newMemberData(pool, mods)
 	mods = append(mods, profile, st, healthcheck.New(cfg.HealthFile, h, gw, time.Now, log), pc, sync)
-	if cfg.Dashboard.On() {
-		// The dashboard's sections, in navigation order: modules and editors that implement
-		// webapi.Provider. A stand-in's is listed only while Off, where it has one (featureOrOffPage).
-		sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, profile.Description, log)
-		if err != nil {
-			return builtHost{}, err
-		}
-		// These pages show hits and preview settings in every mode: they don't hang on the module.
-		spam := antispam.PageDeps{GuildID: guild, Read: read, Locales: pick, Cases: cs, People: ppl, Now: time.Now}
-		pages = append(pages, antispam.NewPage(spam), starboard.NewPage(starboard.PageDeps{GuildID: guild, Caches: client.Caches, Self: botSelf{client}}), shadow, sapi)
-		deps := dashboard.Deps{
-			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
-			Read: read, Emoji: client.Rest,
-			BindingLog: bindingLogView{binding.NewStore(pool)},
-			// The access check reads the member and the guild over REST; acc decides what they hold.
-			Access:    dashboard.NewAccess(client.Rest, guild),
-			Caps:      acc,
-			SelfCache: client.Caches, SelfREST: client.Rest,
-			Health: h, Gateway: gw, Version: version, Started: started,
-			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
-			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
-			Policy: newPrivacy(cfg, set, fb, pool), MemberData: data,
-		}
-		if ops.restart != nil { // never a nil pointer in the interface
-			deps.Restart = ops.restart
-		}
-		d, err := dashboard.New(cfg.Dashboard, deps, pages...)
-		if err != nil {
-			return builtHost{}, fmt.Errorf("dashboard: %w", err)
-		}
-		mods = append(mods, d)
+	// The dashboard is built with or without its web server: the CLI uses its API too (ADR 0043). Its
+	// sections, in navigation order: modules and editors that implement webapi.Provider. A stand-in's is
+	// listed only while Off, where it has one (featureOrOffPage).
+	sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, profile.Description, log)
+	if err != nil {
+		return builtHost{}, err
 	}
+	// These pages show hits and preview settings in every mode: they don't hang on the module.
+	spam := antispam.PageDeps{GuildID: guild, Read: read, Locales: pick, Cases: cs, People: ppl, Now: time.Now}
+	pages = append(pages, antispam.NewPage(spam), starboard.NewPage(starboard.PageDeps{GuildID: guild, Caches: client.Caches, Self: botSelf{client}}), shadow, sapi)
+	deps := dashboard.Deps{
+		Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
+		Read: read, Emoji: client.Rest,
+		BindingLog: bindingLogView{binding.NewStore(pool)},
+		// The access check reads the member and the guild over REST; acc decides what they hold.
+		Access:    dashboard.NewAccess(client.Rest, guild),
+		Caps:      acc,
+		SelfCache: client.Caches, SelfREST: client.Rest,
+		Health: h, Gateway: gw, Version: version, Started: started,
+		Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentSwitch,
+		People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
+		Policy: newPrivacy(cfg, set, fb, pool), MemberData: data,
+		Socket: cfg.CLISocket, Install: installSettings(set.groups, sapi.Restart),
+	}
+	if ops.restart != nil { // never a nil pointer in the interface
+		deps.Restart = ops.restart
+	}
+	d, err := dashboard.New(cfg.Dashboard, deps, pages...)
+	if err != nil {
+		return builtHost{}, fmt.Errorf("dashboard: %w", err)
+	}
+	mods = append(mods, d)
 	if err := h.Register(mods...); err != nil { //nolint:contextcheck // handlers run on the host's contexts, not buildHost's
 		return builtHost{}, fmt.Errorf("register modules: %w", err)
 	}

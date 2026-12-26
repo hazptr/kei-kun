@@ -186,6 +186,14 @@ func msgHealthAuditFailed() core.Msg {
 	}
 }
 
+// msgHealthCli: "The command line can't reach the bot"
+func msgHealthCli() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.cli",
+		Pattern: "The command line can't reach the bot",
+	}
+}
+
 // msgHealthDiscordFailed: "Discord didn't answer when checking a member's access"
 func msgHealthDiscordFailed() core.Msg {
 	return core.Msg{

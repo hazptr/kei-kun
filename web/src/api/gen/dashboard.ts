@@ -334,11 +334,20 @@ export interface Audit {
   people: { [key: string]: people.Person};
 }
 /**
+ * How an audited request came (AuditEntry.Via).
+ */
+export const AuditDashboard = "dashboard";
+/**
+ * How an audited request came (AuditEntry.Via).
+ */
+export const AuditCLI = "cli"; // over the CLI's socket
+/**
  * AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.
  */
 export interface AuditEntry {
   id: number /* int64 */;
   userId: string;
+  via: string; // AuditDashboard or AuditCLI
   method: string;
   route: string; // the registered pattern, not the raw path
   section: string; // the section's name; "" for the dashboard's own routes

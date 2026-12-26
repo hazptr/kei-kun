@@ -214,7 +214,7 @@ func TestPublicAnswersBusyServer(t *testing.T) {
 func TestPostHereWired(t *testing.T) {
 	t.Parallel()
 	modes := map[string]core.Mode{"levels": core.ModeOn, "github": core.ModeOn, "extlookup": core.ModeOn, "tags": core.ModeOn, "emoji": core.ModeOn}
-	s := startModesHost(t, modes, defaultSettings(), nil)
+	s := startModesHost(t, modes, defaultSettings(t), nil)
 	t.Cleanup(func() {
 		if err := s.h.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
@@ -262,7 +262,7 @@ func TestPostHereWired(t *testing.T) {
 // TestFixedBadgeWired: the bot built for real counts a member's fixed issues on their card with GitHub Off.
 func TestFixedBadgeWired(t *testing.T) {
 	t.Parallel()
-	s := startModesHost(t, map[string]core.Mode{"levels": core.ModeOn}, defaultSettings(), nil)
+	s := startModesHost(t, map[string]core.Mode{"levels": core.ModeOn}, defaultSettings(t), nil)
 	t.Cleanup(func() {
 		if err := s.h.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)

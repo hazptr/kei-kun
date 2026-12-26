@@ -365,6 +365,10 @@ func changedKeys(fields []settings.FieldInfo, before, after map[string]json.RawM
 	return out
 }
 
+// Restart reports whether doc, the document in use of the group g, applies in full only after a restart:
+// its module has been down since start, or modeRestart.
+func (a *API) Restart(g Editor, doc settings.Doc) bool { return doc.Restart || a.modeRestart(g) }
+
 // modeRestart reports whether a restart would change a module mode that concerns g: for the
 // modules group, any feature module's stored mode differing from the one it runs in; for another
 // group, its own module's (ADR 0020 §5).

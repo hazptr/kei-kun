@@ -56,6 +56,7 @@ func TestProfileWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	log, pool := slog.New(slog.DiscardHandler), testdb.Pool(t)
 	client, guard, presence, err := newBot(cfg, discordtest.GuildID, binding.NewStore(pool), privateCheck{}, newRateLimiter(log), gwwatch.New(log), log,
 		bot.WithGatewayConfigOpts(gateway.WithCompression(gateway.CompressionNone)),
@@ -65,7 +66,7 @@ func TestProfileWiring(t *testing.T) {
 	}
 	shared := &settingstest.Live[core.Shared]{}
 	shared.Set(core.Shared{Bot: core.BotProfile{StatusType: core.BotStatusWatching, StatusText: "the logs", Presence: core.BotIdle}})
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.shared.src = shared
 	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), client, client.Gateway,
 		guard, nil, log, hostOps{presence: presence})
@@ -142,7 +143,7 @@ func TestHostNeedsPresence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
+	if _, err = buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(t), testdb.Pool(t), i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
 		slog.New(slog.DiscardHandler), hostOps{}); err == nil || !strings.Contains(err.Error(), "presence") {
 		t.Errorf("buildHost = %v, want no presence", err)

@@ -161,6 +161,7 @@ func TestParseImportAmariArgs(t *testing.T) {
 		{"--map", "exp", "f"},
 		{"--by", "x", "f"},
 		{"--by", "0", "f"},
+		{"--by", "", "f"},
 		{"--nope", "f"},
 	} {
 		if _, err := parseImportAmariArgs(bad); err == nil {

@@ -136,7 +136,7 @@ func TestFeatureModes(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			set.modes = map[string]core.Mode{"antispam": tt.mode}
 			var runs map[string]modes.Run
 			if tt.last != nil {
@@ -223,7 +223,8 @@ func TestShadowDeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
+	cfg.CLISocket = "" // none
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(t), testdb.Pool(t), i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestShadowDeclared(t *testing.T) {
 // alone (logpost's), and the invite still asks for every module's.
 func TestAllOff(t *testing.T) {
 	t.Parallel()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.modes = allModes(core.ModeOff)
 	pool := testdb.Pool(t)
 	rows, _ := health(t, set, pool)
@@ -267,6 +268,7 @@ func TestAllOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, boundGuard(t, testGuild), nil, slog.New(slog.DiscardHandler), testOps())
 	if err != nil {
@@ -641,7 +643,7 @@ func TestOffPages(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})}
 			r, posts := &discordtest.Rest{}, &postLog{}
 			b := &featureBuild{

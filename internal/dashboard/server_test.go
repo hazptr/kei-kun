@@ -384,9 +384,6 @@ func TestNewErrors(t *testing.T) {
 			t.Errorf("%s: a dashboard with an error", tt.name)
 		}
 	}
-	if _, err := dashboard.New(dashboard.Config{}, testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})); err == nil {
-		t.Error("off config: no error")
-	}
 }
 
 func TestSectionsInOrder(t *testing.T) {

@@ -20,6 +20,7 @@ function entry(over: Partial<AuditEntry> = {}): AuditEntry {
   return {
     id: 1,
     userId: "1188000000000000472",
+    via: "dashboard",
     method: "PATCH",
     route: "/api/m/mod/cases/{n}/reason",
     section: "mod",
@@ -63,6 +64,18 @@ describe("audit page", () => {
     expect(calls).toEqual(["/api/audit"]);
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Server link" })).toBeNull();
+  });
+
+  it("marks what the CLI changed", async () => {
+    const { api } = answering(sectionsMe(false), {
+      "/api/audit": page([entry({ id: 2, via: "cli" }), entry()]),
+    });
+    renderApp(api, { path: "/audit" });
+    await screen.findByRole("table");
+    expect(rows().map((r) => within(r).getAllByRole("cell")[0]?.textContent)).toEqual([
+      "1188000000000000472CLI",
+      "1188000000000000472",
+    ]);
   });
 
   it("drops filter values that aren't valid", () => {

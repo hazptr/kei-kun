@@ -298,9 +298,8 @@ turning on `reward_roles`.
 
 While `reward_roles` is off (except in Shadow) a resync is refused and queues nothing: the dashboard's
 confirmation says *Give reward roles: off*, and the command prints `levels.reward_roles is off,
-nothing queued` and exits 1. While the module is Off the dashboard has no *Sync roles*. The command reads the stored settings, which a running bot follows only
-when they were saved on the dashboard: after `settings set levels reward_roles true`, restart the bot
-before the resync, or it deletes the rows.
+nothing queued` and exits 1. While the module is Off the dashboard has no *Sync roles*. The command reads the stored settings: when `settings set levels
+reward_roles true` didn't print `applied`, restart the bot before the resync, or it deletes the rows.
 
 ## Importing from Amari
 

@@ -132,6 +132,10 @@
   "@health.not_serving": {
     "description": "Health problem of the dashboard; the bot's log says why."
   },
+  "health.cli": "The command line can't reach the bot",
+  "@health.cli": {
+    "description": "Health problem of the dashboard: the CLI's socket isn't served; the bot's log says why."
+  },
   "health.web_missing": "Web files missing. Install the bot again",
   "@health.web_missing": {
     "description": "Health problem of the dashboard: its pages aren't in the installation."

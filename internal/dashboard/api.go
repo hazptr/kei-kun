@@ -263,10 +263,17 @@ type Audit struct {
 	People map[snowflake.ID]people.Person `json:"people"`
 }
 
+// How an audited request came (AuditEntry.Via).
+const (
+	AuditDashboard = "dashboard"
+	AuditCLI       = "cli" // over the CLI's socket
+)
+
 // AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.
 type AuditEntry struct {
 	ID      int64        `json:"id"`
 	UserID  snowflake.ID `json:"userId"`
+	Via     string       `json:"via"` // AuditDashboard or AuditCLI
 	Method  string       `json:"method"`
 	Route   string       `json:"route"`   // the registered pattern, not the raw path
 	Section string       `json:"section"` // the section's name; "" for the dashboard's own routes

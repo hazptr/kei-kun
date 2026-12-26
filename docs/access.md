@@ -52,9 +52,8 @@ and Administrators, and the member actions only those Discord lets act by hand.
 | `scopes` | overrides of a scope's default, whole: `scope`, `groups`, `roles` (at most 25); neither is nobody |
 
 It is edited on the dashboard's [Access page](#the-access-page); the Settings pages don't show it.
-The CLI ([configuration](configuration.md#settings-cli)) is the fallback without the dashboard. The
-running bot doesn't see a CLI write until a restart, or until a later save on the Access page gets
-as far as writing (it then answers `409` and the bot runs on the CLI's revision from then on):
+The CLI ([configuration](configuration.md#settings-cli)) is the fallback without the dashboard. What it
+writes applies at once in a running bot; a page open on the older revision gets a `409` when it saves:
 
 ```sh
 kei-kun settings set access staff_roles 1215000000000000001 moderator_roles 1215000000000000002

@@ -91,7 +91,7 @@ func TestPrivacyCoversSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	declared := map[string]bool{}
-	for _, p := range privacyParts(Config{}, defaultSettings(), &featureBuild{}) {
+	for _, p := range privacyParts(Config{}, defaultSettings(t), &featureBuild{}) {
 		for _, k := range p.Declare().Keeps {
 			for _, table := range k.Tables {
 				declared[table] = true
@@ -131,7 +131,7 @@ func TestPrivacyCoversSchema(t *testing.T) {
 // internal/privacy.
 func TestPrivacyPage(t *testing.T) {
 	t.Parallel()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	logging := modlog.DefaultSettings()
 	logging.AttachmentCopies = true
 	spam := antispam.DefaultSettings()
@@ -160,7 +160,7 @@ func TestPrivacyPage(t *testing.T) {
 	}{
 		{"Every feature On, every table with rows", cfg, set, on, true},
 		{"Every feature off, every table with rows", cfg, set, off, true},
-		{"Every feature off, no rows", Config{}, defaultSettings(), off, false},
+		{"Every feature off, no rows", Config{}, defaultSettings(t), off, false},
 	} {
 		page := renderPrivacy(t, c.cfg, c.set, c.fb, c.rows, i18ntest.Catalog(t).Printer())
 		b.WriteString("=== " + c.name + " ===\n\n" + pageText(page) + "\n")
@@ -182,7 +182,7 @@ func TestPrivacyPage(t *testing.T) {
 // TestPrivacyPagePseudo: the page's text all comes from the catalog.
 func TestPrivacyPagePseudo(t *testing.T) {
 	t.Parallel()
-	set := defaultSettings()
+	set := defaultSettings(t)
 	page := renderPrivacy(t, Config{}, set, &featureBuild{}, true, i18ntest.Pseudo(t))
 	_, body, _ := strings.Cut(page, "<body>")
 	for _, text := range regexp.MustCompile(`<[^>]*>`).Split(body, -1) {

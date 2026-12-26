@@ -261,8 +261,7 @@ Settings are saved through the same store as `kei-kun settings`, with the same r
 - **A change names the revision it was made on.** When someone saved since, it is `409` `conflict` and nothing is
   saved.
 - **A group that wouldn't be valid** is `422`, with every problem at its field.
-- **A change made with `kei-kun settings`** reaches the running bot at its next start, or when the same group is next saved
-  on the dashboard.
+- **A change made with `kei-kun settings`** applies at once too ([configuration.md](configuration.md#settings-cli)).
 
 Every viewer with `settings.view` sees the values. A change needs `settings.<group>`, and a **protected** setting
 `settings.protected` too (the owner and Administrators by default). Protected are all of `shared` and
@@ -483,7 +482,7 @@ under the contact, to copy for the Developer Portal ([setup.md](setup.md#discord
 ## Audit trail
 
 Every change made on the dashboard, every sign-in, refused sign-in and sign-out writes a row: the member, the route, the result and a
-one-line summary. Refused changes count too, except those over the rate limit. Rows are kept, except as [Delete
+one-line summary. A change made over the CLI's socket ([ADR 0043](adr/0043-local-api.md)) is marked `CLI`. Refused changes count too, except those over the rate limit. Rows are kept, except as [Delete
 data](#delete-data) says. A row that can't be written is logged and turns the health row Degraded for 5 minutes; the change
 itself stands.
 
@@ -514,9 +513,10 @@ bot's health check down and moderation never depends on it. It is Degraded when:
   API still runs and every page answers `503` "Dashboard not built." A build placed there later is
   served without a restart;
 - an audit row failed to write in the last 5 minutes;
+- the CLI's socket isn't served: its directory isn't the bot's own, or another bot answers on it (the bot retries with backoff);
 - a sign-in or access check failed on Discord's side in the last 5 minutes.
 
-Its figure is *Sessions*, the live ones (up to 1000, then `1000+`; not in setup mode). The listen
+Without `DASHBOARD_BASE_URL` only the audit and the socket count, and there is no figure. Its figure is *Sessions*, the live ones (up to 1000, then `1000+`; not in setup mode). The listen
 address and an error's text are in the log.
 
 ## Checking it by hand

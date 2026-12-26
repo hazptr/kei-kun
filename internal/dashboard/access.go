@@ -200,10 +200,14 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 // viewer is the request's viewer on session s: the session's member and the capabilities it
 // holds under the access document in force now.
 func (d *Dashboard) viewer(s *session) webapi.Viewer {
-	m := s.staff.Member(s.row.userID)
+	return d.viewerOf(s.row.userID, s.staff)
+}
+
+// viewerOf is userID as a viewer: the member st describes and the capabilities it holds now.
+func (d *Dashboard) viewerOf(userID snowflake.ID, st Staff) webapi.Viewer {
+	m := st.Member(userID)
 	return webapi.Viewer{
-		UserID: s.row.userID, Name: s.staff.Name, Username: s.staff.Username, Admin: s.staff.Admin, Member: m,
-		Caps: d.caps.Caps(m),
+		UserID: userID, Name: st.Name, Username: st.Username, Admin: st.Admin, Member: m, Caps: d.caps.Caps(m),
 	}
 }
 
@@ -222,7 +226,7 @@ func (d *Dashboard) revoke(r *http.Request, k webapi.Kind, userID snowflake.ID) 
 		webapi.SetAuditSummary(r, summary)
 	} else {
 		d.audit(ctx, auditEntry{
-			userID: userID, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
+			userID: userID, via: AuditDashboard, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
 			status: http.StatusUnauthorized, summary: summary, at: d.now(),
 		})
 	}
@@ -265,7 +269,7 @@ func (d *Dashboard) recheck(r *http.Request, k webapi.Kind, userID snowflake.ID)
 		st, err := d.checkAccess(ctx, userID)
 		if errors.Is(err, ErrRefused) && k != webapi.KindChange {
 			d.audit(ctx, auditEntry{
-				userID: userID, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
+				userID: userID, via: AuditDashboard, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
 				status:  http.StatusUnauthorized,
 				summary: d.serverText(msgAuditRevoked()), at: d.now(),
 			})

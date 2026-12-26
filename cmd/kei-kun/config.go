@@ -36,6 +36,8 @@ type Config struct {
 	ExtreposAllowPrivate bool
 	// OCRSocket is the image reader's Unix socket (OCR_SOCKET); "" leaves reading images off.
 	OCRSocket string
+	// CLISocket is the Unix socket the CLI reaches the running bot on (CLI_SOCKET; ADR 0043).
+	CLISocket string
 	// GitHubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names, trimmed;
 	// "" none (ADR 0011 §3). Never logged: it is one of Secrets.
 	GitHubToken string
@@ -118,7 +120,8 @@ func LoadConfig(get func(string) string) (Config, error) {
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
 
-		OCRSocket: r.absPath("OCR_SOCKET"),
+		OCRSocket: r.absPath("OCR_SOCKET", ""),
+		CLISocket: r.cliSocket(),
 
 		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
 		RestartPolicy:        r.restartPolicy(),
@@ -241,10 +244,11 @@ func dbPassword(s string) string {
 	return c.Password
 }
 
-// CLIConfig is what `kei-kun settings` reads from the environment: the database, as the bot
-// reads it (in the bot's container, the bot's own). The server is the database's binding.
+// CLIConfig is what `kei-kun settings` reads from the environment: the database and the socket, as the
+// bot reads them (in the bot's container, the bot's own). The server is the database's binding.
 type CLIConfig struct {
 	DatabaseURL string
+	CLISocket   string
 	// Secrets are the values the log never shows, as in Config.
 	Secrets []string
 }
@@ -252,7 +256,7 @@ type CLIConfig struct {
 // LoadCLIConfig reads the CLI's configuration through get.
 func LoadCLIConfig(get func(string) string) (CLIConfig, error) {
 	r := &envReader{get: get}
-	c := CLIConfig{DatabaseURL: r.required("DATABASE_URL"), Secrets: secretValues(get)}
+	c := CLIConfig{DatabaseURL: r.required("DATABASE_URL"), CLISocket: r.cliSocket(), Secrets: secretValues(get)}
 	return c, errors.Join(r.errs...)
 }
 
@@ -266,9 +270,14 @@ func (r *envReader) healthFile() string {
 	return v
 }
 
-// absPath is an optional path variable: "" unset, else an absolute path, cleaned.
-func (r *envReader) absPath(key string) string {
-	v := r.str(key, "")
+// cliSocket is CLI_SOCKET, by default in a directory of its own in the temporary one.
+func (r *envReader) cliSocket() string {
+	return r.absPath("CLI_SOCKET", filepath.Join(os.TempDir(), "kei-kun", "cli.sock"))
+}
+
+// absPath is an optional path variable: def unset, else an absolute path, cleaned.
+func (r *envReader) absPath(key, def string) string {
+	v := r.str(key, def)
 	if v == "" {
 		return ""
 	}

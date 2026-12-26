@@ -131,6 +131,10 @@ type Deps struct {
 	MemberData memberData
 	// Emoji is required: lists the server's emoji for /api/emoji (the client's Rest).
 	Emoji emojiREST
+	// Socket is the CLI's Unix socket (ADR 0043 §1), an absolute path; "": none. Install, required
+	// with it, puts a settings group's stored value in use.
+	Socket  string
+	Install installer
 	// Locales is required: it picks the printer of each request, which renders its error
 	// envelope, plain-text page and section titles, and the server's, which renders the
 	// dashboard's own audit summaries (i18n.NewLocales).
@@ -165,15 +169,19 @@ func (deps Deps) check() error {
 	case deps.Locales == nil:
 		return errors.New("no locales")
 	}
-	return deps.checkHealth()
+	return deps.checkRest()
 }
 
-func (deps Deps) checkHealth() error {
+// checkRest is check for what the health report and the CLI's socket need.
+func (deps Deps) checkRest() error {
 	if deps.Health == nil {
 		return errors.New("no health report")
 	}
 	if deps.Names == nil || deps.Titles == nil {
 		return errors.New("no names for the health report")
+	}
+	if deps.Socket != "" && deps.Install == nil {
+		return errors.New("no settings installer")
 	}
 	return nil
 }
@@ -254,7 +262,11 @@ type Dashboard struct {
 	shutdownTimeout time.Duration
 	handler         http.Handler
 	sections        []*webapi.Section
-	gates           []RouteGate // Routes
+	// local is the CLI's handler and socket where it is served (serveLocal), "" for nowhere; install
+	// puts a stored settings group in use for it.
+	local   http.Handler
+	socket  string
+	install installer
 	// Sign-in (§6): the client ID, Discord's endpoints (tests replace them), the dashboard's own
 	// HTTP client for them, and the login state's per-process seal.
 	clientID   snowflake.ID
@@ -268,6 +280,7 @@ type Dashboard struct {
 
 	mu              sync.Mutex
 	addr            net.Addr  // while serving
+	localOn         bool      // while serving the socket
 	auditFailedAt   time.Time // the last failed audit write
 	discordFailedAt time.Time // the last access check Discord failed
 	// headerFailedAt is the last unusable client address header from a trusted peer;
@@ -299,16 +312,13 @@ var (
 	_ core.Capable  = (*Dashboard)(nil)
 )
 
-// New returns the dashboard for cfg (which must be on), with the providers' sections in
-// navigation order. It fails, never panics, for a missing dependency, a bad or repeated section
+// New returns the dashboard for cfg, with the providers' sections in navigation order: the web server
+// when cfg is on, and the CLI's API on deps.Socket either way (ADR 0043 §3). It fails, never panics, for a missing dependency, a bad or repeated section
 // name, a malformed or repeated path, two handlers for one method and path, a registration
 // outside a provider's API, a route without a capability (outside Need, or under core.Public)
 // or under one nobody declared, a section Cap likewise, or a pattern http.ServeMux refuses or
 // finds in conflict.
 func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error) {
-	if !cfg.On() {
-		return nil, errors.New("no base URL")
-	}
 	if err := deps.check(); err != nil {
 		return nil, err
 	}
@@ -327,17 +337,36 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.emojis = newEmojiList(deps.Emoji, deps.GuildID, d.now, deps.Log)
+	d.socket, d.install = deps.Socket, deps.Install
 	d.gate = d.signedIn
-	api, err := d.mountAPI(d.ownRoutes(), providers, d.notFound)
+	if d.sections, err = collectSections(providers); err != nil {
+		return nil, err
+	}
+	if d.local, err = d.mountLocal(d.sections); err != nil {
+		return nil, err
+	}
+	if !cfg.On() {
+		return d, nil
+	}
+	api, err := d.mountAPI(d.ownRoutes(), d.sections, d.ownGate, d.currentGate, d.notFound)
 	if err != nil {
 		return nil, err
 	}
-	mux, err := d.routes(api, http.HandlerFunc(d.login), http.HandlerFunc(d.callback))
+	if err := d.mountWeb(api, http.HandlerFunc(d.login), http.HandlerFunc(d.callback)); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// mountWeb sets the web server's handler: api, login and callback, the static files and the public pages
+// behind the middleware.
+func (d *Dashboard) mountWeb(api, login, callback http.Handler) error {
+	mux, err := d.routes(api, login, callback)
 	if err != nil {
-		return nil, fmt.Errorf("routes: %w", err)
+		return fmt.Errorf("routes: %w", err)
 	}
 	d.handler = d.middleware(mux)
-	return d, nil
+	return nil
 }
 
 // NewSetup returns the setup variant for cfg (which must be on), served while no server is bound
@@ -357,16 +386,14 @@ func NewSetup(cfg Config, deps SetupDeps) (*Dashboard, error) {
 		return nil, err
 	}
 	d.unbound, d.setupInvite = deps.State, deps.InviteURL
-	api, err := d.mountAPI(d.publicRoutes(), nil, d.unauthenticated)
+	api, err := d.mountAPI(d.publicRoutes(), nil, d.ownGate, d.currentGate, d.unauthenticated)
 	if err != nil {
 		return nil, err
 	}
 	toRoot := http.HandlerFunc(d.toRoot)
-	mux, err := d.routes(api, toRoot, toRoot)
-	if err != nil {
-		return nil, fmt.Errorf("routes: %w", err)
+	if err := d.mountWeb(api, toRoot, toRoot); err != nil {
+		return nil, err
 	}
-	d.handler = d.middleware(mux)
 	return d, nil
 }
 
@@ -404,7 +431,9 @@ func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCac
 		httpClient:      &http.Client{Timeout: discordTimeout},
 		seal:            seal,
 	}
-	d.logProxies()
+	if cfg.On() {
+		d.logProxies()
+	}
 	return d, nil
 }
 
@@ -414,33 +443,55 @@ func (d *Dashboard) setupMode() bool { return d.unbound != nil }
 // Name implements core.Module.
 func (d *Dashboard) Name() string { return "dashboard" }
 
-// Jobs implements core.Worker: serve, sweep (expired sessions, hourly; not in setup mode) and
-// self (the bot's user before READY, once).
+// Jobs implements core.Worker: with a web server, serve, sweep (expired sessions, hourly; not in setup
+// mode) and self (the bot's user before READY, once); with a socket, cli.
 func (d *Dashboard) Jobs() []core.Job {
-	if d.setupMode() {
-		return []core.Job{{Name: "serve", Run: d.serve}, {Name: "self", Run: d.fetchSelf}}
+	var jobs []core.Job
+	if d.cfg.On() {
+		jobs = append(jobs, core.Job{Name: "serve", Run: d.serve})
+		if !d.setupMode() {
+			jobs = append(jobs, core.Every("sweep", func() time.Duration { return sweepEvery }, d.sweep))
+		}
+		jobs = append(jobs, core.Job{Name: "self", Run: d.fetchSelf})
 	}
-	return []core.Job{
-		{Name: "serve", Run: d.serve},
-		core.Every("sweep", func() time.Duration { return sweepEvery }, d.sweep),
-		{Name: "self", Run: d.fetchSelf},
+	if d.socket != "" {
+		jobs = append(jobs, core.Job{Name: "cli", Run: d.serveLocal})
 	}
+	return jobs
 }
 
 // problemWindow is how long a failed audit write or a failed access check on Discord's side
 // keeps the row Degraded.
 const problemWindow = 5 * time.Minute
 
-// Health implements core.Reporter: Degraded while not serving, while the web directory isn't
-// built, or within 5 minutes of a failed audit write or an access check Discord failed; never
-// Down. The address, the directory and the causes are in the log. It counts the live sessions, up
-// to sessionCountCap; not in setup mode.
+// Health implements core.Reporter: Degraded within 5 minutes of a failed audit write, while the CLI's
+// socket isn't served, and for what webHealth finds with a web server; never Down. The causes are in
+// the log.
 func (d *Dashboard) Health(ctx context.Context) core.Health {
 	d.mu.Lock()
-	addr, auditAt, discordAt, headerAt := d.addr, d.auditFailedAt, d.discordFailedAt, d.headerFailedAt
+	auditAt, cliDown := d.auditFailedAt, d.socket != "" && !d.localOn
 	d.mu.Unlock()
 	now := d.now()
 	var h core.Health
+	if d.cfg.On() {
+		d.webHealth(ctx, &h, now)
+	}
+	if recent(auditAt, now) {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthAuditFailed()})
+	}
+	if cliDown {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthCli()})
+	}
+	return h
+}
+
+// webHealth adds the web server's problems to h: not serving, the web directory not built, within 5
+// minutes of an access check Discord failed or an unusable client address, no trusted proxies. It
+// counts the live sessions, up to sessionCountCap; not in setup mode.
+func (d *Dashboard) webHealth(ctx context.Context, h *core.Health, now time.Time) {
+	d.mu.Lock()
+	addr, discordAt, headerAt := d.addr, d.discordFailedAt, d.headerFailedAt
+	d.mu.Unlock()
 	problem := func(text core.Msg) { h.Add(core.Problem{State: core.StateDegraded, Text: text}) }
 	if addr == nil {
 		problem(msgHealthNotServing())
@@ -450,14 +501,10 @@ func (d *Dashboard) Health(ctx context.Context) core.Health {
 	} else {
 		problem(msgHealthWebMissing())
 	}
-	recent := func(at time.Time) bool { return !at.IsZero() && now.Sub(at) < problemWindow }
-	if recent(auditAt) {
-		problem(msgHealthAuditFailed())
-	}
-	if recent(discordAt) {
+	if recent(discordAt, now) {
 		problem(msgHealthDiscordFailed())
 	}
-	if recent(headerAt) {
+	if recent(headerAt, now) {
 		problem(msgHealthHeader())
 	}
 	if !d.cfg.backoffOn() {
@@ -466,8 +513,10 @@ func (d *Dashboard) Health(ctx context.Context) core.Health {
 	if !d.setupMode() {
 		h.Headline(msgHealthSessions(), d.sessionCount(ctx, now))
 	}
-	return h
 }
+
+// recent reports whether at, zero for never, is less than problemWindow before now.
+func recent(at, now time.Time) bool { return !at.IsZero() && now.Sub(at) < problemWindow }
 
 // noteProblem records when an audit write or a Discord check failed, for Health.
 func (d *Dashboard) noteProblem(at *time.Time) {
@@ -481,6 +530,11 @@ func (d *Dashboard) setServing(addr net.Addr) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.addr = addr
+	d.wake()
+}
+
+// wake tells whoever waits that what is served changed; d.mu is held.
+func (d *Dashboard) wake() {
 	close(d.changed)
 	d.changed = make(chan struct{})
 }

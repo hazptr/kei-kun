@@ -171,7 +171,9 @@ func parseImportAmariArgs(args []string) (importAmariArgs, error) {
 	ia := importAmariArgs{file: fs.Arg(0), opts: levels.ImportOptions{
 		DryRun: *dryRun, Replace: *replace, AllowIncomplete: *incomplete, Map: *mapping,
 	}}
-	if *by != "" {
+	byGiven := false // an empty --by is refused, not ignored
+	fs.Visit(func(f *flag.Flag) { byGiven = byGiven || f.Name == "by" })
+	if byGiven {
 		id, err := parseUserID("--by", *by)
 		if err != nil {
 			return importAmariArgs{}, err

@@ -10,7 +10,7 @@ import (
 )
 
 // auditRequest writes the audit row of a state-changing request once its status is known:
-// who (the session's user, or the gate's viewer), method, route pattern, section, the final
+// who (the session's user, or the gate's viewer), how (the web or the CLI), method, route pattern, section, the final
 // status (refusals once the session passed CSRF and the rate limit, and failures too; 500 for
 // a handler that panicked, 499 when nothing was written because the client went away) and the
 // handler's summary, and logs it at info. A request no user can be named for (signed out) has
@@ -34,7 +34,7 @@ func (d *Dashboard) auditRequest(r *http.Request, section, summary string, compl
 		slog.String("user_id", st.userID.String()), slog.String("method", r.Method), slog.String("route", st.route),
 		slog.Int("status", status))
 	d.audit(r.Context(), auditEntry{
-		userID: st.userID, method: r.Method, route: st.route, section: section, status: status,
+		userID: st.userID, via: st.via, method: r.Method, route: st.route, section: section, status: status,
 		summary: summary, at: d.now(),
 	})
 }

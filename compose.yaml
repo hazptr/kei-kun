@@ -28,7 +28,7 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     # Shutdown drains the modules for up to 10 s, then the log posts; 15 s more covers the rest.
     stop_grace_period: 25s
-    # Nothing in the image is written to but the health report, which goes to /tmp.
+    # Nothing in the image is written to but the health report and the CLI's socket, which go to /tmp.
     read_only: true
     tmpfs:
       - /tmp

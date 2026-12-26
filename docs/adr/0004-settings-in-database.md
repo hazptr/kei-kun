@@ -88,7 +88,8 @@ and at the start, a setting without a field, a default that doesn't validate and
 ### 8. One process, and the CLI
 
 One bot process per server writes live values. `kei-kun settings` (`show`, `set`, `reset`, `history`) is for the host when the
-dashboard isn't there. It uses the same checks and history, and what it writes applies at the next start.
+dashboard isn't there. It uses the same checks and history, and has a running bot put what it wrote in use ([ADR
+0043](0043-local-api.md) §7).
 
 The name given with `--by` is a label for the history. Nothing could verify it.
 

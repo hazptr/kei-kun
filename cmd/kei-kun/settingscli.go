@@ -25,6 +25,7 @@ const cliConnectTimeout = 5 * time.Second
 // and before anything else, so a broken catalog fails the command without reaching the database.
 func settingsCommand(ctx context.Context, args []string, get func(string) string, catalogs fs.FS, out, errOut io.Writer,
 ) int {
+	var socket string
 	open := func(ctx context.Context) ([]settingscli.Editor, func(), error) {
 		catalog, err := i18n.Load(catalogs)
 		if err != nil {
@@ -34,6 +35,7 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 		if err != nil {
 			return nil, nil, fmt.Errorf("config: %w", err)
 		}
+		socket = cfg.CLISocket
 		pool, err := db.Connect(ctx, cfg.DatabaseURL, cliConnectTimeout)
 		if err != nil {
 			return nil, nil, err
@@ -52,7 +54,8 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 		}
 		return eds, pool.Close, nil
 	}
-	return settingscli.Run(ctx, args, open, out, errOut)
+	apply := func(ctx context.Context, group string) (bool, error) { return applySettings(ctx, socket, group) }
+	return settingscli.Run(ctx, args, open, apply, out, errOut)
 }
 
 // describeGroups adds every group of settingsList, with locales shared.locale's choices, to

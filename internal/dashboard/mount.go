@@ -19,22 +19,14 @@ import (
 // sectionPrefix is where a section's endpoints mount: /api/m/<name><path>.
 const sectionPrefix = webapi.SectionPrefix
 
-// mountAPI collects each provider's section, in order (d.sections), and builds the /api dispatcher with the
-// dashboard's own routes (own) and the sections'; missing answers a path none of them has. It fails for a bad or repeated name, a bad or
+// mountAPI builds an /api dispatcher with the dashboard's own routes (own), each behind the gate ownGate
+// gives it, and the sections', behind section; missing answers a path none of them has. It fails for a bad or
 // repeated path, two handlers for one method and path, a registration outside API or outside
 // Need, a capability nobody declared (a section's, a route's, or an own route's that is neither
 // a capability nor a marker), and a pattern http.ServeMux refuses or finds in conflict.
-func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missing http.HandlerFunc) (http.Handler, error) {
-	secs, err := collectSections(providers)
-	if err != nil {
-		return nil, err
-	}
-	d.sections = secs // /api/me lists them
-	d.gates = []RouteGate{
-		{Method: http.MethodGet, Path: loginRoute, Cap: webapi.Public},
-		{Method: http.MethodGet, Path: callbackRoute, Cap: CapUse}, // admitSignIn
-		{Method: http.MethodGet, Path: privacyRoute, Cap: webapi.Public},
-	}
+func (d *Dashboard) mountAPI(own []ownRoute, secs []*webapi.Section, ownGate func(ownRoute) func() gate,
+	section func() gate, missing http.HandlerFunc,
+) (http.Handler, error) {
 	paths := map[string]*pathRoutes{}
 	var order []string
 	var errs []error
@@ -51,14 +43,12 @@ func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missin
 		if err := d.checkOwnCap(o.e); err != nil {
 			errs = append(errs, err)
 		}
-		add(o.e.Path, nil, o.e, d.ownGate(o))
-		d.gates = append(d.gates, RouteGate{Method: o.e.Method, Path: o.e.Path, Cap: o.e.Cap})
+		add(o.e.Path, nil, o.e, ownGate(o))
 	}
 	for _, s := range secs {
 		errs = append(errs, d.checkSection(s))
 		for _, e := range s.Endpoints {
-			add(sectionPrefix+s.Name+e.Path, s, e, d.currentGate)
-			d.gates = append(d.gates, RouteGate{Method: e.Method, Path: sectionPrefix + s.Name + e.Path, Section: s.Cap, Cap: e.Cap})
+			add(sectionPrefix+s.Name+e.Path, s, e, section)
 		}
 	}
 	mux := http.NewServeMux()
@@ -117,9 +107,24 @@ type RouteGate struct {
 	Section, Cap core.CapID
 }
 
-// Routes are the gates of every route the dashboard serves, sign-in first, then its own /api
+// Routes are the gates of every route the web server has, sign-in first, then the dashboard's own /api
 // routes and each section's, in mount order: what the registration test walks.
-func (d *Dashboard) Routes() []RouteGate { return slices.Clone(d.gates) }
+func (d *Dashboard) Routes() []RouteGate {
+	out := []RouteGate{
+		{Method: http.MethodGet, Path: loginRoute, Cap: webapi.Public},
+		{Method: http.MethodGet, Path: callbackRoute, Cap: CapUse}, // admitSignIn
+		{Method: http.MethodGet, Path: privacyRoute, Cap: webapi.Public},
+	}
+	for _, o := range d.ownRoutes() {
+		out = append(out, RouteGate{Method: o.e.Method, Path: o.e.Path, Cap: o.e.Cap})
+	}
+	for _, s := range d.sections {
+		for _, e := range s.Endpoints {
+			out = append(out, RouteGate{Method: e.Method, Path: sectionPrefix + s.Name + e.Path, Section: s.Cap, Cap: e.Cap})
+		}
+	}
+	return out
+}
 
 // currentGate is the gate as it is when a request comes (tests replace it after New).
 func (d *Dashboard) currentGate() gate { return d.gate }

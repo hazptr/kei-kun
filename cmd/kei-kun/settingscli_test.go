@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -81,15 +82,22 @@ func hasRow(out string, cols ...string) bool {
 func migratedDB(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	dsn := testdb.URL(t)
+	pool := openPool(t, dsn)
+	if err := db.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	return pool, dsn
+}
+
+// openPool opens the database at dsn until the test ends.
+func openPool(t *testing.T, dsn string) *pgxpool.Pool {
+	t.Helper()
 	pool, err := db.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := db.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
-		t.Fatal(err)
-	}
-	return pool, dsn
+	return pool
 }
 
 // cliDB is a migrated test database for the CLI bound to testGuild, with its environment;
@@ -100,7 +108,7 @@ func cliDB(t *testing.T) (*pgxpool.Pool, func(string) string) {
 	if _, _, err := binding.NewStore(pool).Bind(t.Context(), testGuild); err != nil {
 		t.Fatal(err)
 	}
-	return pool, env(map[string]string{"DATABASE_URL": dsn})
+	return pool, env(map[string]string{"DATABASE_URL": dsn, "CLI_SOCKET": filepath.Join(t.TempDir(), "s", "cli.sock")})
 }
 
 // cli runs `kei-kun settings args…` with get's environment.
@@ -208,7 +216,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 
 	// The same value again writes nothing.
-	if code, out, _ = cli(t, get, "set", "antispam", "honeypot_action", "softban"); code != 0 || out != "antispam unchanged (revision 2)\n" {
+	if code, out, _ = cli(t, get, "set", "antispam", "honeypot_action", "softban"); code != 0 || out != "antispam unchanged (revision 2)\n"+settingscli.RestartHint+"\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 
@@ -351,7 +359,8 @@ func TestCLIConflict(t *testing.T) {
 	open := func(context.Context) ([]settingscli.Editor, func(), error) {
 		return []settingscli.Editor{racingEditor{Group: g, t: t}}, func() {}, nil
 	}
-	code := settingscli.Run(t.Context(), []string{"set", "antispam", "honeypot_channel", "40"}, open, &out, &errOut)
+	noBot := func(context.Context, string) (bool, error) { return false, nil }
+	code := settingscli.Run(t.Context(), []string{"set", "antispam", "honeypot_channel", "40"}, open, noBot, &out, &errOut)
 	want := "kei-kun settings: conflict: antispam is now revision 2; nothing written\n"
 	if code != 1 || out.String() != "" || errOut.String() != want {
 		t.Errorf("= %d, %q, %q; want %q", code, out.String(), errOut.String(), want)

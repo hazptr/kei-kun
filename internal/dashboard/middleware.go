@@ -27,6 +27,7 @@ const (
 // under /api the signed-in session and its user.
 type reqState struct {
 	id      string
+	via     string // AuditDashboard or AuditCLI
 	route   string
 	w       *statusWriter
 	section string // the /api route's section; "" for the dashboard's own
@@ -92,15 +93,15 @@ func (d *Dashboard) middleware(mux http.Handler) http.Handler {
 	h = d.logRequests(h)
 	h = d.checkHost(h)
 	h = d.securityHeaders(h)
-	return d.recoverPanics(h)
+	return d.recoverPanics(AuditDashboard, h)
 }
 
-// recoverPanics gives the request its ID and state, and turns a panic below into a logged
+// recoverPanics gives the request its ID and state, with how it came (via, for its audit row), and turns a panic below into a logged
 // 500 (the envelope under /api) if nothing was written yet. After a partial write it aborts the
 // connection instead, so a truncated response never looks complete.
-func (d *Dashboard) recoverPanics(next http.Handler) http.Handler {
+func (d *Dashboard) recoverPanics(via string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		st := &reqState{id: rand.Text(), w: &statusWriter{ResponseWriter: w}}
+		st := &reqState{id: rand.Text(), via: via, w: &statusWriter{ResponseWriter: w}}
 		r = r.WithContext(context.WithValue(r.Context(), stateKey{}, st))
 		defer d.recoverFrom(r, st)
 		next.ServeHTTP(st.w, r)

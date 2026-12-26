@@ -33,6 +33,9 @@ type sample struct {
 }
 
 // Validate: count at least 1; mode b needs a room (a rule naming room, which may be a default).
+// noBot is an Apply without a running bot.
+func noBot(context.Context, string) (bool, error) { return false, nil }
+
 func (s sample) Validate() error {
 	var errs []error
 	if s.Count < 1 {
@@ -117,7 +120,7 @@ func runOn(t *testing.T, args []string, eds ...Editor) (code int, out, errOut st
 	t.Helper()
 	var o, e strings.Builder
 	open := func(context.Context) ([]Editor, func(), error) { return eds, func() {}, nil }
-	code = Run(t.Context(), args, open, &o, &e)
+	code = Run(t.Context(), args, open, noBot, &o, &e)
 	return code, o.String(), e.String()
 }
 
@@ -205,16 +208,16 @@ func TestRunBeforeTheGroups(t *testing.T) {
 		return nil, nil, errors.New("connect to the database: refused")
 	}
 	var out, errOut strings.Builder
-	if code := Run(t.Context(), []string{"set", "x"}, open, &out, &errOut); code != 2 || opened ||
+	if code := Run(t.Context(), []string{"set", "x"}, open, noBot, &out, &errOut); code != 2 || opened ||
 		errOut.String() != "kei-kun settings: set: group, then key and value pairs\n"+Usage {
 		t.Errorf("usage = %d, opened %v, %q", code, opened, errOut.String())
 	}
 	out.Reset()
-	if code := Run(t.Context(), []string{"--help"}, open, &out, &errOut); code != 0 || opened || out.String() != Usage {
+	if code := Run(t.Context(), []string{"--help"}, open, noBot, &out, &errOut); code != 0 || opened || out.String() != Usage {
 		t.Errorf("help = %d, %q", code, out.String())
 	}
 	errOut.Reset()
-	if code := Run(t.Context(), []string{"show"}, open, &out, &errOut); code != 1 ||
+	if code := Run(t.Context(), []string{"show"}, open, noBot, &out, &errOut); code != 1 ||
 		errOut.String() != "kei-kun settings: connect to the database: refused\n" {
 		t.Errorf("open failing = %d, %q", code, errOut.String())
 	}
@@ -363,6 +366,47 @@ func TestSetReportsWhatChanged(t *testing.T) {
 	}
 }
 
+// TestApply: a saved change is put in use once, by its group's name, and the last line says what came of
+// it; a bot that can't be asked fails the command, the change saved. Nothing saved asks no bot.
+func TestApply(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		version int64 // the document's after the write
+		applied bool
+		err     error
+		code    int
+		out     string
+		errOut  string
+	}{
+		{"applied", 5, true, nil, ExitOK, "sample saved: revision 5\n" + Applied + "\n", ""},
+		{"needs a restart, or no bot", 5, false, nil, ExitOK, "sample saved: revision 5\n" + RestartHint + "\n", ""},
+		{"can't ask", 5, false, errors.New("no way in"), ExitFailed, "sample saved: revision 5\n", "kei-kun settings: sample saved, but not applied: no way in\n"},
+		{"unchanged, applied", 4, true, nil, ExitOK, "sample unchanged (revision 4)\n" + Applied + "\n", ""},
+		{"unchanged, can't ask", 4, false, errors.New("no way in"), ExitFailed, "sample unchanged (revision 4)\n", "kei-kun settings: sample saved, but not applied: no way in\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ed := newFake(t)
+			ed.doc = settings.Doc{Exists: true, Version: 4, Values: values(t, `{"count": 3}`)}
+			ed.after = settings.Doc{Exists: true, Version: tt.version, Values: ed.doc.Values}
+			var asked []string
+			var out, errOut strings.Builder
+			open := func(context.Context) ([]Editor, func(), error) { return []Editor{ed}, func() {}, nil }
+			code := Run(t.Context(), []string{"set", "sample", "count", "3"}, open, func(_ context.Context, group string) (bool, error) {
+				asked = append(asked, group)
+				return tt.applied, tt.err
+			}, &out, &errOut)
+			if code != tt.code || out.String() != tt.out || errOut.String() != tt.errOut {
+				t.Errorf("= %d, %q, %q", code, out.String(), errOut.String())
+			}
+			if len(asked) != 1 || asked[0] != "sample" {
+				t.Errorf("asked %v", asked)
+			}
+		})
+	}
+}
+
 // TestNothingAfterTheWrite: what the report needs is read before Write, so a failure there
 // leaves the database alone.
 func TestNothingAfterTheWrite(t *testing.T) {
@@ -442,12 +486,12 @@ func TestOutputFailure(t *testing.T) {
 	ed.after = settings.Doc{Exists: true, Version: 2, Values: values(t, `{"count": 4}`)}
 	open := func(context.Context) ([]Editor, func(), error) { return []Editor{ed}, func() {}, nil }
 	var errOut strings.Builder
-	if code := Run(t.Context(), []string{"show"}, open, failingWriter{}, &errOut); code != 1 ||
+	if code := Run(t.Context(), []string{"show"}, open, noBot, failingWriter{}, &errOut); code != 1 ||
 		errOut.String() != "kei-kun settings: write output: broken pipe\n" {
 		t.Errorf("show = %d, %q", code, errOut.String())
 	}
 	errOut.Reset()
-	if code := Run(t.Context(), []string{"set", "sample", "count", "4"}, open, failingWriter{}, &errOut); code != 1 ||
+	if code := Run(t.Context(), []string{"set", "sample", "count", "4"}, open, noBot, failingWriter{}, &errOut); code != 1 ||
 		errOut.String() != "kei-kun settings: write output: broken pipe (change possibly saved; check with show)\n" {
 		t.Errorf("set = %d, %q", code, errOut.String())
 	}

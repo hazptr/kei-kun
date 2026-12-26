@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useId, useState } from "react";
 import { Navigate, NavLink, Outlet } from "react-router";
 import {
   type Audit,
+  AuditCLI,
   type AuditEntry,
   BindingAdopted,
   BindingBound,
@@ -223,9 +224,18 @@ function change(e: AuditEntry): string {
     : t("audit.methodRoute", { method: e.method, route: e.route });
 }
 
-/** The member, linking to their member page. */
-function MemberLink({ id, people }: { readonly id: string; readonly people: People }) {
-  return <PersonName id={id} person={people[id]} to={memberPath(id)} />;
+/** Who made the change: the member, linking to their member page, and CLI for one made there. */
+function Actor({ entry, people }: { readonly entry: AuditEntry; readonly people: People }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <PersonName id={entry.userId} person={people[entry.userId]} to={memberPath(entry.userId)} />
+      {entry.via === AuditCLI && (
+        <span className="inline-flex h-6 items-center rounded bg-muted px-2 font-medium text-muted-foreground text-xs">
+          {t("audit.cli")}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: number }) {
@@ -265,7 +275,7 @@ function AuditTable({ items, people }: RowsProps) {
           {items.map((e) => (
             <tr key={e.id} className="border-b last:border-b-0">
               <td className="px-4 py-3">
-                <MemberLink id={e.userId} people={people} />
+                <Actor entry={e} people={people} />
               </td>
               <td className="px-4 py-3 break-words">{change(e)}</td>
               <td className="px-4 py-3 text-muted-foreground">
@@ -291,7 +301,7 @@ function AuditCards({ items, people }: RowsProps) {
       {items.map((e) => (
         <li key={e.id} className="flex flex-col gap-2 p-4">
           <div className="flex items-center justify-between gap-2">
-            <MemberLink id={e.userId} people={people} />
+            <Actor entry={e} people={people} />
             <When at={e.at} />
           </div>
           <p className="break-words text-sm">{change(e)}</p>

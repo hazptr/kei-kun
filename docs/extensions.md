@@ -296,8 +296,7 @@ repository is refused even when the token can read it.
 ## Settings
 
 The `extensions` group, *Extension list* on the dashboard, is in [configuration.md](configuration.md#extensions). Its filters apply to
-`/ext` and to posts; hints ignore them. A change applies on the next run once it is live: at once from the dashboard, after the
-next start from the CLI.
+`/ext` and to posts; hints ignore them. A change applies on the next run.
 
 ## Health
 

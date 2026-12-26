@@ -1,7 +1,7 @@
 // Package settingscli is `kei-kun settings`, the administrator's settings CLI (ADR 0004): show,
 // set, reset and history of the stored settings groups. It edits groups through
-// settings.Group's Load, Write and History, never seeds and installs nothing: a change applies
-// when the bot restarts. cmd/kei-kun opens the database and describes the groups; this package
+// settings.Group's Load, Write and History and never seeds; a running bot then puts the saved group in
+// use (Apply), and without one it applies at the next start. cmd/kei-kun opens the database and describes the groups; this package
 // parses the command line, runs it and prints the result.
 package settingscli
 
@@ -41,7 +41,7 @@ const Usage = `usage:
 const (
 	ExitOK = 0
 	// ExitFailed: the command failed or was refused. A refusal, and any failure before or during
-	// the write, writes nothing; only a failure to print the result can follow a saved change.
+	// the write, writes nothing; only a failure to apply the change or to print can follow a saved one.
 	ExitFailed = 1
 	ExitUsage  = 2 // the command line doesn't parse, or names no group
 )
@@ -53,7 +53,9 @@ const (
 	historyLimit = 20
 	// maxHistoryLimit is settings.Group.History's bound.
 	maxHistoryLimit = 1000
-	// RestartHint follows a change: the bot reads its settings at start.
+	// Applied follows a change the running bot has put in use.
+	Applied = "applied"
+	// RestartHint follows a change that waits for a start.
 	RestartHint = "Restart required: docker compose restart kei-kun"
 	timeLayout  = "2006-01-02 15:04:05 UTC"
 )
@@ -73,6 +75,10 @@ type Editor interface {
 // (the database pool). Run calls it once the command line parses.
 type Open func(ctx context.Context) (eds []Editor, release func(), err error)
 
+// Apply has the running bot put group, as stored now, in use: false when that takes a restart or no bot
+// runs.
+type Apply func(ctx context.Context, group string) (applied bool, err error)
+
 // request is a parsed command line.
 type request struct {
 	verb  string // show, set, reset, history
@@ -85,9 +91,10 @@ type request struct {
 
 type keyValue struct{ key, value string }
 
-// Run runs `kei-kun settings args…` on the groups open returns and returns the exit status.
+// Run runs `kei-kun settings args…` on the groups open returns, a saved change applied with apply, and
+// returns the exit status.
 // Results go to out, failures to errOut.
-func Run(ctx context.Context, args []string, open Open, out, errOut io.Writer) int {
+func Run(ctx context.Context, args []string, open Open, apply Apply, out, errOut io.Writer) int {
 	req, err := parseArgs(args)
 	if errors.Is(err, flag.ErrHelp) {
 		_, _ = io.WriteString(out, Usage) // the exit status is the result
@@ -110,7 +117,7 @@ func Run(ctx context.Context, args []string, open Open, out, errOut io.Writer) i
 			req.group, strings.Join(names(eds), ", "), Usage)
 		return ExitUsage
 	}
-	return run(ctx, req, eds, out, errOut)
+	return run(ctx, req, eds, apply, out, errOut)
 }
 
 func names(eds []Editor) []string {
@@ -224,16 +231,16 @@ func parsePositional(req *request, rest []string) error {
 }
 
 // run runs req on the groups eds, which hold req.group.
-func run(ctx context.Context, req request, eds []Editor, out, errOut io.Writer) int {
+func run(ctx context.Context, req request, eds []Editor, apply Apply, out, errOut io.Writer) int {
 	p := &printer{w: out}
 	var err error
 	switch req.verb {
 	case "show":
 		err = showGroups(ctx, p, eds, req.group)
 	case "set":
-		err = setGroup(ctx, p, findEditor(eds, req.group), req)
+		err = setGroup(ctx, p, findEditor(eds, req.group), apply, req)
 	case "reset":
-		err = resetGroup(ctx, p, findEditor(eds, req.group), req)
+		err = resetGroup(ctx, p, findEditor(eds, req.group), apply, req)
 	default:
 		err = historyGroup(ctx, p, findEditor(eds, req.group), req.limit)
 	}
@@ -329,7 +336,7 @@ func loadStored(ctx context.Context, ed Editor) (settings.Doc, error) {
 }
 
 // setGroup parses req's values and writes them over the version it just read.
-func setGroup(ctx context.Context, p *printer, ed Editor, req request) error {
+func setGroup(ctx context.Context, p *printer, ed Editor, apply Apply, req request) error {
 	fields := ed.Fields()
 	values := make(map[string]json.RawMessage, len(req.pairs))
 	var problems []string
@@ -349,17 +356,18 @@ func setGroup(ctx context.Context, p *printer, ed Editor, req request) error {
 	if len(problems) > 0 {
 		return refusedError{group: ed.Name(), problems: problems}
 	}
-	return write(ctx, p, ed, req.by, settings.Patch{Values: values})
+	return write(ctx, p, ed, apply, req.by, settings.Patch{Values: values})
 }
 
 // resetGroup removes req's keys from the document, so they take their defaults.
-func resetGroup(ctx context.Context, p *printer, ed Editor, req request) error {
-	return write(ctx, p, ed, req.by, settings.Patch{Reset: req.keys})
+func resetGroup(ctx context.Context, p *printer, ed Editor, apply Apply, req request) error {
+	return write(ctx, p, ed, apply, req.by, settings.Patch{Reset: req.keys})
 }
 
-// write applies patch over the version it reads first, then reports what changed. Everything it
-// needs is read before the write, so a failure after it can only be the output's.
-func write(ctx context.Context, p *printer, ed Editor, by snowflake.ID, patch settings.Patch) error {
+// write applies patch over the version it reads first, reports what changed and has a running bot put it
+// in use. Everything else it needs is read before the write, so a failure after it is the output's or
+// the bot's.
+func write(ctx context.Context, p *printer, ed Editor, apply Apply, by snowflake.ID, patch settings.Patch) error {
 	defaults, err := ed.Defaults()
 	if err != nil {
 		return fmt.Errorf("defaults of settings group %s: %w", ed.Name(), err)
@@ -376,24 +384,19 @@ func write(ctx context.Context, p *printer, ed Editor, by snowflake.ID, patch se
 	}
 	if after.Version == doc.Version {
 		p.printf("%s unchanged (revision %d)\n", ed.Name(), after.Version)
-		return nil
+	} else {
+		p.printf("%s saved: revision %d\n", ed.Name(), after.Version)
+		p.changes(fields, defaults, doc.Values, after.Values)
 	}
-	p.printf("%s saved: revision %d\n", ed.Name(), after.Version)
-	for _, key := range changedKeys(fields, doc.Values, after.Values) {
-		f, known := fieldByKey(fields, key)
-		raw, stored := after.Values[key]
-		switch {
-		case stored:
-			text, _ := valueText(f, known, raw)
-			p.printf("  %s = %s\n", key, text)
-		case known:
-			text, _ := valueText(f, true, defaults[key])
-			p.printf("  %s = %s (default)\n", key, text)
-		default:
-			p.printf("  %s removed\n", key)
-		}
+	applied, err := apply(ctx, ed.Name()) // unchanged too: an earlier change may have been saved without the bot
+	if err != nil {
+		return fmt.Errorf("%s saved, but not applied: %w", ed.Name(), err)
 	}
-	p.printf("%s\n", RestartHint)
+	if applied {
+		p.printf("%s\n", Applied)
+	} else {
+		p.printf("%s\n", RestartHint)
+	}
 	return nil
 }
 
@@ -682,5 +685,23 @@ type printer struct {
 func (p *printer) printf(format string, args ...any) {
 	if p.err == nil {
 		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
+// changes prints the keys whose value differs between the documents before and after.
+func (p *printer) changes(fields []settings.FieldInfo, defaults, before, after map[string]json.RawMessage) {
+	for _, key := range changedKeys(fields, before, after) {
+		f, known := fieldByKey(fields, key)
+		raw, stored := after[key]
+		switch {
+		case stored:
+			text, _ := valueText(f, known, raw)
+			p.printf("  %s = %s\n", key, text)
+		case known:
+			text, _ := valueText(f, true, defaults[key])
+			p.printf("  %s = %s (default)\n", key, text)
+		default:
+			p.printf("  %s removed\n", key)
+		}
 	}
 }

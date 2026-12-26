@@ -209,7 +209,6 @@ ignored, with a warning each. Settings are changed on the dashboard's Settings p
 ```sh
 docker compose exec kei-kun /kei-kun settings show
 docker compose exec kei-kun /kei-kun settings set <group> <key> <value>
-docker compose restart kei-kun
 ```
 
 ## Access
@@ -217,12 +216,11 @@ docker compose restart kei-kun
 On a fresh install only the server owner and Administrators are staff, and the Moderators group is
 empty. Fill both on the first run, on the dashboard's Access page (*Groups*: Staff's roles, then
 Moderators'; [access.md](access.md#the-access-page)), signed in as the owner or an Administrator.
-Changes there apply at once. Without the dashboard, use the CLI and restart
+Changes there apply at once. Without the dashboard, use the CLI
 ([access.md](access.md#the-access-settings-group)):
 
 ```sh
 docker compose exec kei-kun /kei-kun settings set access staff_roles '<role ID> <role ID>' moderator_roles '<role ID>'
-docker compose restart kei-kun
 docker compose exec kei-kun /kei-kun access check <user ID>
 ```
 

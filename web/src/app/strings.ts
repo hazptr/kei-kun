@@ -366,6 +366,7 @@ const messages = {
   "audit.status": "Status",
   "audit.failed": "Failed",
   "audit.when": "When",
+  "audit.cli": "CLI",
   "audit.none": "–",
   "audit.methodRoute": "{method} {route}",
   "audit.action": "Action",

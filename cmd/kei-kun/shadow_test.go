@@ -72,6 +72,7 @@ func startModesHost(t *testing.T, modes map[string]core.Mode, set botSettings, s
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	cfg.CLISocket = "" // none
 	set.modes = allModes(core.ModeOff)
 	maps.Copy(set.modes, modes)
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Locale: "en", Logs: core.LogChannels{Mod: shadowModLog}})}
@@ -190,7 +191,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			set.tags.src = core.Fixed(tags.Settings{Prefix: "!"})
 			s := startShadowHost(t, "tags", mode, set, nil)
 			s.checkRegistered(t, "tags", mode, "tag", "tags")
@@ -235,7 +236,7 @@ func TestShadowLogDeletesThroughHost(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			set.tags.src = core.Fixed(tags.Settings{Prefix: "!"})
 			s := startShadowHost(t, "tags", core.ModeShadow, set, nil)
 			addTag(t, s, "cf", "Cloudflare")
@@ -266,7 +267,7 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			s := startShadowHost(t, "autoresp", mode, defaultSettings(), nil)
+			s := startShadowHost(t, "autoresp", mode, defaultSettings(t), nil)
 			addAutoResponse(t, s, autoresp.RuleInput{
 				Name: "help", MatchType: autoresp.MatchWord, Pattern: "help", Response: "See the guide", DeleteMessage: true,
 				Cooldown: "10s", Enabled: true,
@@ -304,7 +305,7 @@ func TestAutorespTagThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			s := startModesHost(t, map[string]core.Mode{autoresp.Name: core.ModeOn, "tags": mode}, defaultSettings(), nil)
+			s := startModesHost(t, map[string]core.Mode{autoresp.Name: core.ModeOn, "tags": mode}, defaultSettings(t), nil)
 			addTag(t, s, "guide", "See {user}'s guide")
 			var id int64
 			for _, m := range s.h.Modules() {
@@ -325,7 +326,7 @@ func TestAutorespTagThroughHost(t *testing.T) {
 			}
 		})
 	}
-	set := defaultSettings()
+	set := defaultSettings(t)
 	set.modes = allModes(core.ModeOff)
 	client := discordtest.Client(&discordtest.Rest{})
 	fb := testFeatureBuild(t, set, client, nil)
@@ -386,7 +387,7 @@ func TestWelcomeShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			set.welcome.src = core.Fixed(welcome.Settings{Channel: shadowChat, Tag: "Hello"})
 			m := discord.Member{User: discord.User{ID: shadowMember, Username: "a_b"}, GuildID: discordtest.GuildID}
 			s := startModesHost(t, map[string]core.Mode{welcome.Name: mode, "tags": core.ModeShadow}, set, func(c *bot.Client) {
@@ -437,7 +438,7 @@ func TestStickyShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			s := startShadowHost(t, sticky.Name, mode, defaultSettings(), func(c *bot.Client) {
+			s := startShadowHost(t, sticky.Name, mode, defaultSettings(t), func(c *bot.Client) {
 				c.Caches.AddChannel(textChannel(t, shadowChat))
 			})
 			s.post(t, sticky.Name, sticky.PathStickies, sticky.CreateSticky{ChannelID: shadowChat, Sticky: sticky.Input{
@@ -481,7 +482,7 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			ls := levels.DefaultSettings()
 			ls.RewardRoles, ls.Announce, ls.XPMin, ls.XPMax = true, levels.AnnounceHere, 1000, 1000
 			set.levels.src = core.Fixed(ls)
@@ -526,7 +527,7 @@ func TestAntispamNoticeShadowThroughHost(t *testing.T) {
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			set := defaultSettings()
+			set := defaultSettings(t)
 			as := antispam.DefaultSettings()
 			as.HoneypotChannel = honeypot
 			set.antispam.src = core.Fixed(as)
@@ -576,7 +577,7 @@ func TestRepoModulesShadowThroughHost(t *testing.T) {
 		for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
 			t.Run(module+" "+string(mode), func(t *testing.T) {
 				t.Parallel()
-				set := defaultSettings()
+				set := defaultSettings(t)
 				gs := github.DefaultSettings()
 				gs.Hints = github.HintsTrial
 				gs.Repositories = []github.Repository{{Repo: "example-org/app", Match: github.MatchOn}}
