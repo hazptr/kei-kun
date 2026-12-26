@@ -72,8 +72,8 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	}
 	a, answerBad := m.testAnswer(r, &req)
 	bad = append(bad, answerBad...)
-	if len(bad) > 0 {
-		return Tested{}, bad
+	if refused := bad.Err(); refused != nil {
+		return Tested{}, refused
 	}
 	text, err := m.images.Read(r.Context(), file)
 	switch {

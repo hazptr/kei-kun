@@ -123,6 +123,7 @@ linters:
         - webapi.BadRequest(
         - webapi.BadParam(
         - webapi.Refusals).Answer(
+        - webapi.Refusals).Err(
         - core.Loop( # returns the error of the caller's own step
         - cardlook.Draw( # as does this, of its reading and drawing
         - errors.New(

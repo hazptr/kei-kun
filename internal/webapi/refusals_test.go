@@ -16,19 +16,19 @@ type brackets struct{}
 
 func (brackets) Text(m core.Msg) string { return "[" + m.English() + "]" }
 
-// TestRefusals: no message is no refusal; the answer has the first message and every field in
+// TestRefusals: no message is no refusal and no error; the answer has the first message and every field in
 // order, with the message's ID as its code, also out of a wrapped error.
 func TestRefusals(t *testing.T) {
 	t.Parallel()
 	var bad webapi.Refusals
 	bad.Add("name", core.Msg{})
-	if len(bad) != 0 {
-		t.Fatalf("no message: %+v", bad)
+	if err := bad.Err(); len(bad) != 0 || err != nil {
+		t.Fatalf("no message: %+v, %v", bad, err)
 	}
 	bad.Add("b", core.MsgNotAllowed())
 	bad.Add("", core.Literal("Full."))
 	bad.Add("a", core.MsgNotAllowed())
-	got, ok := errors.AsType[webapi.Refusals](fmt.Errorf("save: %w", bad))
+	got, ok := errors.AsType[webapi.Refusals](fmt.Errorf("save: %w", bad.Err()))
 	if !ok || got.Error() != "refused: "+core.MsgNotAllowed().English() {
 		t.Fatalf("error %v, %v", got, ok)
 	}

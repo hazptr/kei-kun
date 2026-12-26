@@ -247,8 +247,8 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	if utf8.RuneCountInString(req.Message) > MaxSample {
 		bad.Add(fieldMessage, msgSampleLong(MaxSample))
 	}
-	if len(bad) > 0 {
-		return Tested{}, m.answer(r, bad)
+	if err := bad.Err(); err != nil {
+		return Tested{}, m.answer(r, err)
 	}
 	text := newSubject(req.Message)
 	if !mt.match(&text) {

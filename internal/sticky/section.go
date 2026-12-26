@@ -227,8 +227,8 @@ func (m *Module) editSticky(r *http.Request, req EditSticky) (Sticky, error) {
 		return Sticky{}, err
 	}
 	f, bad := clean(&req.Sticky)
-	if len(bad) > 0 {
-		return Sticky{}, m.answer(r, bad)
+	if err := bad.Err(); err != nil {
+		return Sticky{}, m.answer(r, err)
 	}
 	if err := m.update(r.Context(), by, at.id, req.BaseUpdatedAt, func(*fields) fields { return f }); err != nil {
 		return Sticky{}, m.answer(r, err)
@@ -271,8 +271,8 @@ func (m *Module) deleteSticky(r *http.Request) (Deleted, error) {
 // create saves a new sticky of channel; bad are the refusals found already.
 func (m *Module) create(ctx context.Context, by, channel snowflake.ID, in *Input, bad webapi.Refusals) error {
 	f, more := clean(in)
-	if bad = append(bad, more...); len(bad) > 0 {
-		return bad
+	if err := append(bad, more...).Err(); err != nil {
+		return err
 	}
 	return m.write(ctx, func(q db.DBTX) (stored, error) {
 		n, err := countStickies(ctx, q, m.guild)

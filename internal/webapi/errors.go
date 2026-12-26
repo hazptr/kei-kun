@@ -99,10 +99,19 @@ type Refusal struct {
 }
 
 // Refusals is the error of a change with at least one refusal, in the order the viewer reads them.
+// Err makes one that may be empty an error.
 type Refusals []Refusal
 
 // Error is the first refusal in English.
 func (r Refusals) Error() string { return "refused: " + r[0].Msg.English() }
+
+// Err is r as an error, nil when nothing is refused.
+func (r Refusals) Err() error {
+	if len(r) == 0 {
+		return nil
+	}
+	return r
+}
 
 // Add appends the refusal of field by msg; the zero Msg is none.
 func (r *Refusals) Add(field string, msg core.Msg) {

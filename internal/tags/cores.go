@@ -75,8 +75,8 @@ func refusal(err error) (core.Msg, bool) {
 func (m *Module) create(ctx context.Context, a Actor, name string, b Body, o Options) (Outcome, error) {
 	name = cleanName(name)
 	b, o, bad := cleanFields(b, o, m.guild)
-	if bad = withName(bad, name); len(bad) > 0 {
-		return Outcome{}, bad
+	if err := withName(bad, name).Err(); err != nil {
+		return Outcome{}, err
 	}
 	return m.write(ctx, a, "create", func(q db.DBTX) (Outcome, error) {
 		n, err := countTags(ctx, q, m.guild)
@@ -95,8 +95,8 @@ func (m *Module) create(ctx context.Context, a Actor, name string, b Body, o Opt
 // editor opened.
 func (m *Module) edit(ctx context.Context, a Actor, id int64, b Body, o Options, base time.Time) (Outcome, error) {
 	b, o, bad := cleanFields(b, o, m.guild)
-	if len(bad) > 0 {
-		return Outcome{}, bad
+	if err := bad.Err(); err != nil {
+		return Outcome{}, err
 	}
 	return m.write(ctx, a, "edit", func(q db.DBTX) (Outcome, error) {
 		t, err := existing(ctx, q, m.guild, id)

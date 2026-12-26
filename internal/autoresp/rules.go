@@ -171,8 +171,8 @@ func cleanRoles(ids []snowflake.ID, guild snowflake.ID) ([]snowflake.ID, core.Ms
 // it.
 func (m *Module) create(ctx context.Context, by snowflake.ID, in *RuleInput) (int64, error) {
 	f, bad := clean(in, m.guild)
-	if len(bad) > 0 {
-		return 0, bad
+	if err := bad.Err(); err != nil {
+		return 0, err
 	}
 	var id int64
 	err := m.write(ctx, func(q db.DBTX) error {
@@ -199,8 +199,8 @@ func (m *Module) create(ctx context.Context, by snowflake.ID, in *RuleInput) (in
 // edit replaces rule id's fields with in's, changed by by, if the rule is still as of base.
 func (m *Module) edit(ctx context.Context, by snowflake.ID, id int64, in *RuleInput, base time.Time) error {
 	f, bad := clean(in, m.guild)
-	if len(bad) > 0 {
-		return bad
+	if err := bad.Err(); err != nil {
+		return err
 	}
 	return m.change(ctx, "edit", by, id, base, func(cur *fields) { *cur = f })
 }
@@ -291,8 +291,8 @@ func checkTotal(rows []stored, id int64, f *fields) error {
 		return nil
 	}
 	m, bad := cleanPattern(f.MatchType, f.Pattern, f.IgnoreCase)
-	if len(bad) > 0 {
-		return bad
+	if err := bad.Err(); err != nil {
+		return err
 	}
 	total := m.insts
 	for i := range rows {
