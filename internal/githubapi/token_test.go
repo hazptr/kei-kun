@@ -81,20 +81,20 @@ func TestTokenState(t *testing.T) {
 	if err := f.issue(t); !errors.Is(err, ErrTokenRejected) || !errors.Is(f.c.Allowed(Live), ErrTokenRejected) || f.hits.Load() != 1 {
 		t.Errorf("another request: %v, %d sent", err, f.hits.Load())
 	}
-	f.clk.add(ProbeEvery - time.Second)
+	f.clk.Advance(ProbeEvery - time.Second)
 	if f.c.TokenOK(t.Context()) || f.hits.Load() != 1 {
 		t.Errorf("before the probe is due: %d requests", f.hits.Load())
 	}
-	f.clk.add(time.Second)
+	f.clk.Advance(time.Second)
 	if f.c.TokenOK(t.Context()) || f.sent("/rate_limit") != 1 {
 		t.Errorf("a refused probe: %d sent", f.sent("/rate_limit"))
 	}
 	f.refusing.Store(false)
-	f.clk.add(ProbeEvery - time.Second)
+	f.clk.Advance(ProbeEvery - time.Second)
 	if f.c.TokenOK(t.Context()) || !f.c.TokenRejected() || f.sent("/rate_limit") != 1 {
 		t.Errorf("before the second probe is due: %d sent", f.sent("/rate_limit"))
 	}
-	f.clk.add(time.Second)
+	f.clk.Advance(time.Second)
 	if !f.c.TokenOK(t.Context()) || f.c.TokenRejected() || f.sent("/rate_limit") != 2 {
 		t.Errorf("the second probe: rejected %v, %d sent", f.c.TokenRejected(), f.sent("/rate_limit"))
 	}
@@ -145,7 +145,7 @@ func TestOneProbe(t *testing.T) {
 	if err := f.issue(t); !errors.Is(err, ErrTokenRejected) {
 		t.Fatalf("err = %v", err)
 	}
-	f.clk.add(ProbeEvery)
+	f.clk.Advance(ProbeEvery)
 	const callers = 20
 	answers := make(chan bool, callers)
 	for range callers {
@@ -201,16 +201,16 @@ func TestProbeOutcomes(t *testing.T) {
 			if err := f.issue(t); !errors.Is(err, ErrTokenRejected) {
 				t.Fatalf("err = %v", err)
 			}
-			f.clk.add(ProbeEvery)
+			f.clk.Advance(ProbeEvery)
 			if f.c.TokenOK(ctx) {
 				t.Error("the first probe accepted")
 			}
 			if tt.next > 0 {
-				f.clk.add(tt.next - time.Second)
+				f.clk.Advance(tt.next - time.Second)
 				if f.c.TokenOK(t.Context()) || f.sent("/rate_limit") != 1 {
 					t.Errorf("probed again too early: %d sent", f.sent("/rate_limit"))
 				}
-				f.clk.add(time.Second)
+				f.clk.Advance(time.Second)
 			}
 			if !f.c.TokenOK(t.Context()) || f.sent("/rate_limit") != 2 {
 				t.Errorf("the next probe: %d sent", f.sent("/rate_limit"))

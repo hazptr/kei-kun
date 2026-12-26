@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -23,11 +24,6 @@ type liveSettings struct{ v atomic.Pointer[Settings] }
 
 func (l *liveSettings) Current() Settings { return *l.v.Load() }
 func (l *liveSettings) set(s Settings)    { l.v.Store(&s) }
-
-// clock is a test's clock, moved by hand.
-type clock struct{ t time.Time }
-
-func (c *clock) now() time.Time { return c.t }
 
 // fakeServer serves one body per URL as a server with ETags would: 304 to a matching
 // If-None-Match, 200 otherwise. err, when set, is returned instead; ignoreETag serves 200 to
@@ -89,7 +85,7 @@ type harness struct {
 	t     *testing.T
 	m     *Service
 	srv   *fakeServer
-	clock *clock
+	clock *clocktest.Clock
 	set   *liveSettings
 	ctx   context.Context //nolint:containedctx // the test's, for the helpers
 }
@@ -105,20 +101,20 @@ func newHarness(t *testing.T) *harness {
 			bodies: map[string][]byte{}, err: map[string]error{}, block: map[string]bool{}, tooLarge: map[string]bool{},
 			etag: map[string]string{},
 		},
-		clock: &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+		clock: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)),
 		set:   &liveSettings{},
 		ctx:   t.Context(),
 	}
 	s := DefaultSettings()
 	s.Repositories = []Repository{{URL: testURL, Link: LinkAPK}}
 	h.set.set(s)
-	h.m = New(h.set, nil, pool, testGuild, h.srv, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, nil, pool, testGuild, h.srv, h.clock.Now, slog.New(slog.DiscardHandler))
 	return h
 }
 
 // restart builds a new service on the same database, as a restart of the bot does.
 func (h *harness) restart() {
-	h.m = New(h.set, nil, h.m.pool, testGuild, h.srv, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, nil, h.m.pool, testGuild, h.srv, h.clock.Now, slog.New(slog.DiscardHandler))
 }
 
 // invalid builds the service as main does while the stored group is invalid: no settings, its
@@ -126,14 +122,14 @@ func (h *harness) restart() {
 func (h *harness) invalid() {
 	h.m = New(nil, []core.Problem{{
 		State: core.StateDown, Text: core.MsgHealthNoStatus(), Fix: core.FixSetting(Name, "interval"),
-	}}, h.m.pool, testGuild, h.srv, h.clock.now,
+	}}, h.m.pool, testGuild, h.srv, h.clock.Now,
 		slog.New(slog.DiscardHandler))
 }
 
 // poll moves the clock by d, then runs the job once.
 func (h *harness) poll(d time.Duration) {
 	h.t.Helper()
-	h.clock.t = h.clock.t.Add(d)
+	h.clock.Advance(d)
 	if err := h.m.poll(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}
@@ -145,7 +141,7 @@ func (h *harness) due() {
 	f := h.feed(testURL)
 	d := time.Second
 	if f.NextAt != nil {
-		d = f.NextAt.Sub(h.clock.t) + time.Second
+		d = f.NextAt.Sub(h.clock.Now()) + time.Second
 	}
 	h.poll(d)
 }

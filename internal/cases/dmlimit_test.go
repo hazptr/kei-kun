@@ -13,39 +13,22 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
-
-// fakeClock is a clock the test moves by hand.
-type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *fakeClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *fakeClock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // limitEnv is a Service on a fake clock and REST.
 type limitEnv struct {
 	svc   *cases.Service
 	rest  *discordtest.Rest
-	clock *fakeClock
+	clock *clocktest.Clock
 }
 
 func newLimitEnv() limitEnv {
 	r := &discordtest.Rest{}
-	clock := &fakeClock{t: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)}
-	svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, clock.now, slog.New(slog.DiscardHandler))
+	clock := clocktest.New(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC))
+	svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, clock.Now, slog.New(slog.DiscardHandler))
 	return limitEnv{svc: svc, rest: r, clock: clock}
 }
 
@@ -102,32 +85,32 @@ func TestDMLimitRefill(t *testing.T) {
 	e := newLimitEnv()
 	e.send(t, 10, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 5, cases.DMModerator, cases.DMSent)
-	e.clock.add(5*time.Second - time.Nanosecond)
+	e.clock.Advance(5*time.Second - time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
-	e.clock.add(time.Nanosecond)
+	e.clock.Advance(time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSent) // the reserve's token
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
 	// 12 s more: two tokens each, the partial interval carried over.
-	e.clock.add(12 * time.Second)
+	e.clock.Advance(12 * time.Second)
 	e.send(t, 2, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 2, cases.DMModerator, cases.DMSent) // the reserve's two
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
-	e.clock.add(3 * time.Second) // 15 s since each bucket's last token: the third
+	e.clock.Advance(3 * time.Second) // 15 s since each bucket's last token: the third
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMModerator, cases.DMSent) // the reserve's carried-over third
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
 	// A long pause fills the buckets, no further.
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	e.send(t, 10, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 5, cases.DMModerator, cases.DMSent)
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
 	// A bucket that was full doesn't bank the time: 5 s after emptying it, one token.
-	e.clock.add(5 * time.Second)
+	e.clock.Advance(5 * time.Second)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 }
@@ -136,11 +119,11 @@ func TestDMLimitRefill(t *testing.T) {
 func TestDMLimitNoBanking(t *testing.T) {
 	t.Parallel()
 	e := newLimitEnv()
-	e.clock.add(3 * time.Second)
+	e.clock.Advance(3 * time.Second)
 	e.send(t, 10, cases.DMAutomatic, cases.DMSent)
-	e.clock.add(2 * time.Second)
+	e.clock.Advance(2 * time.Second)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
-	e.clock.add(3 * time.Second)
+	e.clock.Advance(3 * time.Second)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 }
 
@@ -150,11 +133,11 @@ func TestDMLimitClockBack(t *testing.T) {
 	t.Parallel()
 	e := newLimitEnv()
 	e.send(t, 10, cases.DMAutomatic, cases.DMSent)
-	e.clock.add(-time.Hour)
+	e.clock.Advance(-time.Hour)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
-	e.clock.add(5*time.Second - time.Nanosecond)
+	e.clock.Advance(5*time.Second - time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
-	e.clock.add(time.Nanosecond)
+	e.clock.Advance(time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 }
@@ -213,13 +196,13 @@ func TestDMLimitCoolOff(t *testing.T) {
 	}
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
-	e.clock.add(10*time.Minute - time.Nanosecond)
+	e.clock.Advance(10*time.Minute - time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
-	e.clock.add(time.Nanosecond)
+	e.clock.Advance(time.Nanosecond)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSkipped)
-	e.clock.add(5 * time.Second)
+	e.clock.Advance(5 * time.Second)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSent)
 	e.send(t, 1, cases.DMAutomatic, cases.DMSkipped)
 	e.send(t, 1, cases.DMModerator, cases.DMSent) // the reserve's first token

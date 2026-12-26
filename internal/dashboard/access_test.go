@@ -191,7 +191,7 @@ func TestTimedOut(t *testing.T) {
 	}
 	until(h.clock.Now().Add(2 * time.Minute))
 	expect(t, "checked less than 30 s ago", h.do(change(ck)), http.StatusOK, "")
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	expect(t, "change", h.do(change(ck)), http.StatusForbidden, "timed_out")
 	calls := h.access.callCount()
 	expect(t, "other session, from the row", h.do(change(second)), http.StatusForbidden, "timed_out")
@@ -206,19 +206,19 @@ func TestTimedOut(t *testing.T) {
 	}
 
 	// Its end passes: allowed, though Discord still names the past end.
-	h.clock.advance(2 * time.Minute)
+	h.clock.Advance(2 * time.Minute)
 	expect(t, "over", h.do(change(ck)), http.StatusOK, "")
 
 	// Lifted early: the next check finds none.
 	until(h.clock.Now().Add(time.Hour))
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	expect(t, "again", h.do(change(ck)), http.StatusForbidden, "timed_out")
 	until(time.Time{})
 	expect(t, "lifted, not checked yet", h.do(change(ck)), http.StatusForbidden, "timed_out")
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	expect(t, "lifted", h.do(change(ck)), http.StatusOK, "")
 	until(h.clock.Now().Add(time.Hour))
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	expect(t, "sign out", h.do(req{method: "POST", path: dashboard.PathLogout, ck: ck}), http.StatusOK, "")
 }
 
@@ -234,7 +234,7 @@ func TestViewerUsername(t *testing.T) {
 		})
 	}})
 	ck := h.signIn(32, false)
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	for _, what := range []string{"checked", "stored"} {
 		got = webapi.Viewer{}
 		expect(t, what, h.do(req{method: "POST", path: "/api/m/who/who", ck: ck}), http.StatusOK, "")

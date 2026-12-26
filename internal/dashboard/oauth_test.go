@@ -451,7 +451,7 @@ func TestLoginLimited(t *testing.T) {
 		t.Errorf("11th start: %d to %q", resp.Code, resp.Header().Get("Location"))
 	}
 	e.login("") // another address
-	e.clock.advance(time.Minute)
+	e.clock.Advance(time.Minute)
 	if resp := e.get("/auth/login"); cookieNamed(resp, "kei_login") == nil {
 		t.Error("refused in the next minute")
 	}
@@ -741,7 +741,7 @@ func TestCallbackRefusals(t *testing.T) {
 	// Expired: 10 minutes after the login.
 	ck, loc := e.login("")
 	code, state := e.discord.authorize(loc, staffID)
-	e.clock.advance(10 * time.Minute)
+	e.clock.Advance(10 * time.Minute)
 	lands(t, "expired", e.callback(code, state, ck), "/?signin=expired")
 	if token, _ := e.discord.calls(); token != 0 {
 		t.Errorf("token endpoint called for an expired login")
@@ -790,7 +790,7 @@ func TestExchangeCapEndToEnd(t *testing.T) {
 	if token, _ := e.discord.calls(); token != 30 {
 		t.Errorf("token calls = %d, want 30", token)
 	}
-	e.clock.advance(time.Minute)
+	e.clock.Advance(time.Minute)
 	lands(t, "next minute", try(), "/?signin=expired")
 	if token, _ := e.discord.calls(); token != 31 {
 		t.Errorf("token calls = %d, want 31", token)

@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -40,7 +41,7 @@ type harness struct {
 	d      *dashboard.Dashboard
 	logs   *logs
 	pool   *pgxpool.Pool
-	clock  *clock
+	clock  *clocktest.Clock
 	access *fakeAccess
 	doc    *accesstest.Doc // the access document in force
 	data   *fakeMemberData
@@ -298,14 +299,14 @@ func TestSessionExpiry(t *testing.T) {
 	active := h.signIn(2, false)
 	signedIn := h.clock.Now()
 
-	h.clock.advance(4 * time.Minute)
+	h.clock.Advance(4 * time.Minute)
 	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active at 4 min: %d", status)
 	}
 	if got := h.seenAt(active); !got.Equal(signedIn) {
 		t.Errorf("seen_at written within 5 minutes: %v", got)
 	}
-	h.clock.advance(2 * time.Minute)
+	h.clock.Advance(2 * time.Minute)
 	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active at 6 min: %d", status)
 	}
@@ -313,7 +314,7 @@ func TestSessionExpiry(t *testing.T) {
 		t.Errorf("seen_at %v after 6 minutes, want %v", got, h.clock.Now())
 	}
 
-	h.clock.advance(24*time.Hour - 6*time.Minute)
+	h.clock.Advance(24*time.Hour - 6*time.Minute)
 	rec := h.do(req{method: "GET", path: dashboard.PathMe, ck: idle})
 	expect(t, "idle 24 h", rec, http.StatusUnauthorized, "unauthenticated")
 	if set := rec.Header().Get("Set-Cookie"); !strings.Contains(set, "kei_session=;") || !strings.Contains(set, "Max-Age=0") {
@@ -325,16 +326,16 @@ func TestSessionExpiry(t *testing.T) {
 	// A request every 23 h, up to the 7 days.
 	end := signedIn.Add(7 * 24 * time.Hour)
 	for h.clock.Now().Add(23 * time.Hour).Before(end) {
-		h.clock.advance(23 * time.Hour)
+		h.clock.Advance(23 * time.Hour)
 		if _, status := h.meActive(active); status != http.StatusOK {
 			t.Fatalf("active at %v: %d", h.clock.Now().Sub(signedIn), status)
 		}
 	}
-	h.clock.advance(end.Sub(h.clock.Now()) - time.Second)
+	h.clock.Advance(end.Sub(h.clock.Now()) - time.Second)
 	if _, status := h.meActive(active); status != http.StatusOK {
 		t.Fatalf("active a second before 7 days: %d", status)
 	}
-	h.clock.advance(time.Second)
+	h.clock.Advance(time.Second)
 	if _, status := h.meActive(active); status != http.StatusUnauthorized {
 		t.Errorf("active at 7 days: %d", status)
 	}
@@ -348,7 +349,7 @@ func TestIdleUnderPolling(t *testing.T) {
 	ck := h.signIn(3, false)
 	signedIn := h.clock.Now()
 	for range 23 {
-		h.clock.advance(time.Hour)
+		h.clock.Advance(time.Hour)
 		if _, status := h.me(ck); status != http.StatusOK {
 			t.Fatalf("poll at %v: %d", h.clock.Now().Sub(signedIn), status)
 		}
@@ -365,11 +366,11 @@ func TestIdleUnderPolling(t *testing.T) {
 	if got := h.seenAt(ck); !got.Equal(changed) {
 		t.Errorf("seen_at %v after a change, want %v", got, changed)
 	}
-	h.clock.advance(24*time.Hour - time.Second)
+	h.clock.Advance(24*time.Hour - time.Second)
 	if _, status := h.me(ck); status != http.StatusOK {
 		t.Fatalf("a second before 24 h: %d", status)
 	}
-	h.clock.advance(time.Second)
+	h.clock.Advance(time.Second)
 	if _, status := h.me(ck); status != http.StatusUnauthorized {
 		t.Errorf("24 h after the last use: %d", status)
 	}
@@ -444,14 +445,14 @@ func TestSweep(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "")
 	h.signIn(1, false) // reaches 7 days while in use
-	h.clock.advance(time.Hour)
+	h.clock.Advance(time.Hour)
 	h.signIn(2, false) // never used again
-	h.clock.advance(6*24*time.Hour + 22*time.Hour)
+	h.clock.Advance(6*24*time.Hour + 22*time.Hour)
 	h.signIn(3, false)
 	if _, err := h.pool.Exec(t.Context(), `UPDATE dashboard_sessions SET seen_at = $1 WHERE user_id = 1`, h.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	h.clock.advance(time.Hour) // user 1 at 7 days
+	h.clock.Advance(time.Hour) // user 1 at 7 days
 	if err := dashboard.Sweep(t.Context(), h.d); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +510,7 @@ func TestCSRF(t *testing.T) {
 			code = "csrf"
 		}
 		expect(t, tt.name, rec, tt.status, code)
-		h.clock.advance(time.Minute) // a window each: a user's failures log once per window
+		h.clock.Advance(time.Minute) // a window each: a user's failures log once per window
 	}
 	if n := len(h.logs.find("csrf check failed")); n != 15 {
 		t.Errorf("%d csrf log records, want 15", n)
@@ -582,7 +583,7 @@ func TestCSRFMultipart(t *testing.T) {
 		{"multipart on a JSON route", req{method: "POST", path: "/api/m/files/json", ck: ck, body: upload.body, header: form}},
 	} {
 		expect(t, tt.name, h.do(tt.q), http.StatusForbidden, "csrf")
-		h.clock.advance(time.Minute)
+		h.clock.Advance(time.Minute)
 	}
 	if _, status := h.me(ck); status != http.StatusOK {
 		t.Errorf("session gone after refusals: %d", status)
@@ -598,7 +599,7 @@ func TestRecheckTiming(t *testing.T) {
 	second := h.signIn(8, false)
 	step := func(name string, after time.Duration, q req, wantCalls int) {
 		t.Helper()
-		h.clock.advance(after)
+		h.clock.Advance(after)
 		q.ck = ck
 		expect(t, name, h.do(q), http.StatusOK, "")
 		if got := h.access.callCount(); got != wantCalls {
@@ -632,7 +633,7 @@ func TestRecheckSingleflight(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", things())
 	ck := h.signIn(9, false)
-	h.clock.advance(time.Minute)
+	h.clock.Advance(time.Minute)
 	release := make(chan struct{})
 	started := make(chan struct{}, 16)
 	h.access.set(func(f *fakeAccess) { f.hold, f.started = release, started })
@@ -668,7 +669,7 @@ func TestRecheckRefused(t *testing.T) {
 	h.signIn(10, false)
 	h.signIn(11, false)
 	h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{10: true, 11: true} })
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	rec := h.do(req{method: "POST", path: "/api/m/things/things", ck: ck})
 	expect(t, "refused", rec, http.StatusUnauthorized, "revoked")
 	if !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
@@ -696,7 +697,7 @@ func TestRecheckDiscordDown(t *testing.T) {
 	h := newHarness(t, "", things())
 	ck := h.signIn(12, false)
 	h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
-	h.clock.advance(time.Minute)
+	h.clock.Advance(time.Minute)
 	expect(t, "change", h.do(req{method: "POST", path: "/api/m/things/things", ck: ck}),
 		http.StatusServiceUnavailable, "discord_unavailable")
 	expect(t, "read", h.do(req{method: "GET", path: "/api/m/things/things/1", ck: ck}), http.StatusOK, "")
@@ -706,17 +707,17 @@ func TestRecheckDiscordDown(t *testing.T) {
 	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "Discord didn't answer when checking a member's access") {
 		t.Errorf("health %+v", hl)
 	}
-	h.clock.advance(5 * time.Minute)
+	h.clock.Advance(5 * time.Minute)
 	expect(t, "read after 5 min", h.do(req{method: "GET", path: dashboard.PathMe, ck: ck}),
 		http.StatusServiceUnavailable, "discord_unavailable")
 	h.access.set(func(f *fakeAccess) { f.err = nil })
-	h.clock.advance(5 * time.Minute)
+	h.clock.Advance(5 * time.Minute)
 	if hl := health(h); strings.Contains(healthtest.Problems(&hl), "Discord") {
 		t.Errorf("health after 5 minutes: %+v", hl)
 	}
 	expect(t, "change once Discord works", h.do(req{method: "POST", path: "/api/m/things/things", ck: ck}), http.StatusOK, "")
 	h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
-	h.clock.advance(10 * time.Minute)
+	h.clock.Advance(10 * time.Minute)
 	expect(t, "logout with Discord down", h.do(req{method: "POST", path: dashboard.PathLogout, ck: ck}), http.StatusOK, "")
 	if n := h.sessions(12); n != 0 {
 		t.Errorf("%d sessions after logout", n)
@@ -786,7 +787,7 @@ func TestSessionMember(t *testing.T) {
 	if _, status := h.me(ck); status != http.StatusOK {
 		t.Errorf("before the recheck: %d", status)
 	}
-	h.clock.advance(5*time.Minute + time.Second)
+	h.clock.Advance(5*time.Minute + time.Second)
 	expect(t, "after the recheck", h.do(req{method: "GET", path: dashboard.PathMe, ck: ck}), http.StatusUnauthorized, "revoked")
 
 	// A session holding a role that is no longer Staff is refused at once.
@@ -895,7 +896,7 @@ func TestAuditFailure(t *testing.T) {
 	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "Audit page") {
 		t.Errorf("health %+v", hl)
 	}
-	h.clock.advance(5 * time.Minute)
+	h.clock.Advance(5 * time.Minute)
 	if hl := health(h); strings.Contains(healthtest.Problems(&hl), "audit") {
 		t.Errorf("health after 5 minutes %+v", hl)
 	}

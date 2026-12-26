@@ -451,7 +451,7 @@ func TestSearchRoute(t *testing.T) {
 func TestPreviewRoute(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	e.with7TV()
 	preview := func(p string) *httptest.ResponseRecorder { return e.get(PathPreview+p, CapAdd) }
 	before := len(e.http.urls())
@@ -498,7 +498,7 @@ func TestPreviewRoute(t *testing.T) {
 	if rec := preview("/bttv/" + bttvA); rec.Code != http.StatusNotFound {
 		t.Errorf("off: %d", rec.Code)
 	}
-	c.advance(shownTTL)
+	c.Advance(shownTTL)
 	if rec := preview("/7tv/" + catID); rec.Code != http.StatusNotFound {
 		t.Errorf("expired: %d", rec.Code)
 	}
@@ -511,16 +511,16 @@ func TestPreviewRoute(t *testing.T) {
 func TestShownSet(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	s := newShownSet(c.now)
+	s := newShownSet(c.Now)
 	for i := range shownSize + 1 {
 		s.add(Source7TV, strconv.Itoa(i))
 	}
 	if s.has(Source7TV, "0") || !s.has(Source7TV, "1") || !s.has(Source7TV, strconv.Itoa(shownSize)) || s.has(SourceBTTV, "1") {
 		t.Error("eviction")
 	}
-	c.advance(shownTTL - time.Second)
+	c.Advance(shownTTL - time.Second)
 	s.add(Source7TV, "1")
-	c.advance(time.Second)
+	c.Advance(time.Second)
 	if !s.has(Source7TV, "1") || s.has(Source7TV, "2") {
 		t.Error("ttl")
 	}

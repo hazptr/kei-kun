@@ -245,7 +245,7 @@ func TestSizeChoiceRecorded(t *testing.T) {
 func TestSearchCacheAndFlight(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.with7TV()
 	hold := make(chan struct{})
 	rec := recordedSearch(t)
@@ -276,12 +276,12 @@ func TestSearchCacheAndFlight(t *testing.T) {
 	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 2, 3); err != nil || f.count("Search") != 2 {
 		t.Errorf("page 2: %v, %d searches", err, f.count("Search"))
 	}
-	c.advance(searchCacheTTL)
+	c.Advance(searchCacheTTL)
 	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 3 {
 		t.Errorf("expired: %v, %d searches", err, f.count("Search"))
 	}
 	lru := newSearchCache(searchCacheSize)
-	now := c.now()
+	now := c.Now()
 	for i := range searchCacheSize + 1 {
 		lru.put(itoa(i), searchResult{}, now, searchCacheTTL)
 		if i == 0 {
@@ -302,7 +302,7 @@ func TestSearchCacheAndFlight(t *testing.T) {
 func TestSearchBudget(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.with7TV()
 	low := recordedSearch(t)
 	low.header = low.header.Clone()
@@ -324,22 +324,22 @@ func TestSearchBudget(t *testing.T) {
 	if f.count("Search") != 1 {
 		t.Errorf("%d searches", f.count("Search"))
 	}
-	c.advance(29 * time.Second)
+	c.Advance(29 * time.Second)
 	if _, err := e.m.seven.search(t.Context(), "pepe", sortTopAllTime, 1, 3); !errors.Is(err, errSearchPaused) {
 		t.Errorf("before the reset: %v", err)
 	}
-	c.advance(time.Second)
+	c.Advance(time.Second)
 	if _, err := e.m.seven.search(t.Context(), "pepe", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 2 {
 		t.Errorf("after the reset: %v, %d searches", err, f.count("Search"))
 	}
 
 	limited := served{body: fixture(t, "search-ratelimited.json.gz"), header: headerFixture(t, "search-ratelimited.headers")}
 	f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return limited } })
-	c.advance(time.Minute)
+	c.Advance(time.Minute)
 	if _, err := e.m.seven.search(t.Context(), "zz", sortTopAllTime, 1, 3); !errors.Is(err, errSearchPaused) {
 		t.Fatalf("rate limited: %v", err)
 	}
-	if st := e.m.seven.status(); !st.PausedUntil.Equal(c.now().Add(13*time.Second)) || !st.DownUntil.IsZero() {
+	if st := e.m.seven.status(); !st.PausedUntil.Equal(c.Now().Add(13*time.Second)) || !st.DownUntil.IsZero() {
 		t.Errorf("status %+v", st)
 	}
 }
@@ -351,7 +351,7 @@ func TestSearchBudget(t *testing.T) {
 func TestBackoff(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.with7TV()
 	answer := func(s served) { f.set(func(f *fake7TV) { f.emotes[catID] = s }) }
 	fails := []struct {
@@ -372,8 +372,8 @@ func TestBackoff(t *testing.T) {
 		if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
 			t.Fatalf("failure %d: %v", i, err)
 		}
-		if st := e.m.seven.status(); !st.DownUntil.Equal(c.now().Add(fl.wait)) {
-			t.Errorf("failure %d: until %v, want +%v", i, st.DownUntil.Sub(c.now()), fl.wait)
+		if st := e.m.seven.status(); !st.DownUntil.Equal(c.Now().Add(fl.wait)) {
+			t.Errorf("failure %d: until %v, want +%v", i, st.DownUntil.Sub(c.Now()), fl.wait)
 		}
 		if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
 			t.Errorf("during the backoff: %v", err)
@@ -384,7 +384,7 @@ func TestBackoff(t *testing.T) {
 		if n := e.http.apiPosts() - before; n != 1 {
 			t.Errorf("failure %d: %d requests", i, n)
 		}
-		c.advance(fl.wait)
+		c.Advance(fl.wait)
 	}
 	answer(served{body: fixture(t, "emote-cat.json")})
 	if _, err := e.m.seven.emote(t.Context(), catID); err != nil {
@@ -394,10 +394,10 @@ func TestBackoff(t *testing.T) {
 	if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
 		t.Fatal(err)
 	}
-	if st := e.m.seven.status(); !st.DownUntil.Equal(c.now().Add(30 * time.Second)) {
-		t.Errorf("after a success the backoff starts at 30 s again: %v", st.DownUntil.Sub(c.now()))
+	if st := e.m.seven.status(); !st.DownUntil.Equal(c.Now().Add(30 * time.Second)) {
+		t.Errorf("after a success the backoff starts at 30 s again: %v", st.DownUntil.Sub(c.Now()))
 	}
-	c.advance(30 * time.Second)
+	c.Advance(30 * time.Second)
 	for _, s := range []served{{status: http.StatusForbidden}, {body: bytes.Repeat([]byte(" "), maxJSON+1)}} {
 		answer(s)
 		if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceFailed) || e.m.seven.down() {

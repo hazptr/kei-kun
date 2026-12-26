@@ -172,7 +172,7 @@ func TestSlash7TV(t *testing.T) {
 func TestAutocomplete7TV(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newCmdEnv(t, envOpts{now: c.now})
+	e := newCmdEnv(t, envOpts{now: c.Now})
 	f := e.with7TV()
 	got := e.autocomplete("ca", permsAdd)
 	want := []discord.AutocompleteChoice{
@@ -271,7 +271,7 @@ func TestAdd7TVOutage(t *testing.T) {
 func TestHealth(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.with7TV()
 	fresh := e.m.Health(t.Context())
 	if h := fresh; len(h.Problems) != 0 || len(h.Groups) != 0 {
@@ -283,7 +283,7 @@ func TestHealth(t *testing.T) {
 	if h := down; h.Worst() != core.StateDegraded || healthtest.Problem(&h.Problems[0]) != "! degraded 7TV can't be reached, retry 2026-12-21T12:00:30Z" {
 		t.Errorf("down %+v", h)
 	}
-	c.advance(30 * time.Second)
+	c.Advance(30 * time.Second)
 	low := recordedSearch(t)
 	low.header = low.header.Clone()
 	low.header.Set("X-Ratelimit-Search-Remaining", "0")
@@ -295,14 +295,14 @@ func TestHealth(t *testing.T) {
 	if h := e.m.Health(t.Context()); len(h.Problems) != 0 {
 		t.Errorf("paused under a minute %+v", h)
 	}
-	c.advance(time.Minute + time.Second)
+	c.Advance(time.Minute + time.Second)
 	paused := e.m.Health(t.Context())
 	if h := paused; healthtest.Problems(&h) != "7TV search paused: too many requests" {
 		t.Errorf("paused %+v", h)
 	}
 	e.m.mu.Lock()
-	e.m.slots.list, e.m.slots.at = []discord.Emoji{{Name: "a"}, {Name: "b", Animated: true}}, c.now()
-	e.m.paused = c.now().Add(time.Hour)
+	e.m.slots.list, e.m.slots.at = []discord.Emoji{{Name: "a"}, {Name: "b", Animated: true}}, c.Now()
+	e.m.paused = c.Now().Add(time.Hour)
 	e.m.mu.Unlock()
 	healthtest.Golden(t, []healthtest.Case{
 		{Name: "fresh", Health: fresh},

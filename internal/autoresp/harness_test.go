@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -56,17 +56,9 @@ const (
 	repoB = "https://b.example.org/index.json"
 )
 
-// clock is the tests' settable clock.
-type clock struct{ ns atomic.Int64 }
-
-func newClock() *clock {
-	c := &clock{}
-	c.ns.Store(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC).UnixNano())
-	return c
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 }
-
-func (c *clock) now() time.Time          { return time.Unix(0, c.ns.Load()).UTC() }
-func (c *clock) advance(d time.Duration) { c.ns.Add(int64(d)) }
 
 // fakePeople names every ID "user <id>".
 type fakePeople struct{}
@@ -162,7 +154,7 @@ type env struct {
 	pool   *pgxpool.Pool
 	rest   *discordtest.Rest
 	client *bot.Client
-	clk    *clock
+	clk    *clocktest.Clock
 	logs   *logBuf
 	would  shadowlogtest.Log
 	images *fakeReader // running
@@ -189,7 +181,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	repos := extindex.DefaultSettings()
 	repos.Content = extindex.ContentHideNSFW
 	repos.Repositories = []extindex.Repository{{URL: repoA, Link: extindex.LinkNone}, {URL: repoB, Link: extindex.LinkNone}}
-	e.index = extindex.New(core.Fixed(repos), nil, e.pool, discordtest.GuildID, nil, e.clk.now, slog.New(slog.DiscardHandler))
+	e.index = extindex.New(core.Fixed(repos), nil, e.pool, discordtest.GuildID, nil, e.clk.Now, slog.New(slog.DiscardHandler))
 	e.client = discordtest.Client(e.rest)
 	seedCaches(t, e.client)
 	doc := accesstest.NewDoc(accesstest.InScope([]snowflake.ID{staffRole}, ScopeExempt, exemptRole))
@@ -198,7 +190,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches,
 		Access:  accesstest.Live(t, doc, accesstest.Declaring(Name, Capabilities(), Scopes()), editor),
-		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Tags: e.tags, Would: &e.would, Now: e.clk.now,
+		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Tags: e.tags, Would: &e.would, Now: e.clk.Now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err := e.m.refresh(t.Context()); err != nil {

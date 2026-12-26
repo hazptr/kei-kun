@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/githubapi"
@@ -39,7 +40,7 @@ type syncHarness struct {
 	m    *Module
 	gh   *ghFake
 	c    *githubapi.Client
-	clk  *clock
+	clk  *clocktest.Clock
 	set  *liveSettings
 	cat  *fakeCatalog
 	pool *pgxpool.Pool
@@ -69,7 +70,7 @@ func newSyncHarness(t *testing.T) *syncHarness {
 func (h *syncHarness) newModule() *Module {
 	m := New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Token: "tok", Catalog: h.cat, Issues: extissues.New(),
-		Would: &shadowlogtest.Log{}, Now: h.clk.now, Log: slog.New(slog.DiscardHandler),
+		Would: &shadowlogtest.Log{}, Now: h.clk.Now, Log: slog.New(slog.DiscardHandler),
 	})
 	m.perPage, m.minPerPage = 2, 1
 	return m
@@ -81,7 +82,7 @@ func (h *syncHarness) restart() { h.m = h.newModule() }
 // run moves the clock by d, then runs the job once.
 func (h *syncHarness) run(d time.Duration) {
 	h.t.Helper()
-	h.clk.add(d)
+	h.clk.Advance(d)
 	if err := h.m.sync(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}
@@ -654,7 +655,7 @@ func TestSyncBackoffAcrossRestart(t *testing.T) {
 	if r.Failures != 1 || r.LastError != "HTTP 503" || r.NextAt == nil {
 		t.Fatalf("row = %+v", r)
 	}
-	if d := r.NextAt.Sub(h.clk.now()); d < 108*time.Second || d > 132*time.Second {
+	if d := r.NextAt.Sub(h.clk.Now()); d < 108*time.Second || d > 132*time.Second {
 		t.Errorf("first backoff %v, want 2 min ± 10 %%", d)
 	}
 	next := *r.NextAt
@@ -664,10 +665,10 @@ func TestSyncBackoffAcrossRestart(t *testing.T) {
 	if reqs := h.requestsSince(n); len(reqs) != 0 {
 		t.Errorf("requested during the backoff after a restart: %v", reqs)
 	}
-	h.run(next.Sub(h.clk.now()) + time.Second)
+	h.run(next.Sub(h.clk.Now()) + time.Second)
 	if r := h.row(appRepo); r.Failures != 2 {
 		t.Errorf("failures = %d", r.Failures)
-	} else if d := r.NextAt.Sub(h.clk.now()); d < 216*time.Second || d > 264*time.Second {
+	} else if d := r.NextAt.Sub(h.clk.Now()); d < 216*time.Second || d > 264*time.Second {
 		t.Errorf("second backoff %v, want 4 min ± 10 %%", d)
 	}
 	h.gh.setFail("/repos/example-org/app", 0)
@@ -721,7 +722,7 @@ func TestSyncHintPurge(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
 	h.run(0)
-	now := h.clk.now()
+	now := h.clk.Now()
 	for i, d := range []time.Duration{91 * 24 * time.Hour, 89 * 24 * time.Hour} {
 		if _, err := h.m.pool.Exec(h.ctx, `INSERT INTO github_hint_threads (guild_id, thread_id, pkg, hinted_at, message_id, repo)
 			VALUES ($1, $2, 'p', $3, 1, $4)`, testGuild, i+1, now.Add(-d), appRepo); err != nil {
@@ -744,7 +745,7 @@ func TestSyncHealth(t *testing.T) {
 	h.run(0)
 	h.run(syncEvery)
 	got := h.m.Health(h.ctx)
-	synced := h.clk.now().UTC().Format(time.RFC3339)
+	synced := h.clk.Now().UTC().Format(time.RFC3339)
 	if healthtest.Problems(&got) != "" || healthtest.Figure(&got, "Issues and PRs") != "7" || healthtest.Figure(&got, "Last sync") != synced {
 		t.Errorf("health = %s, want 7 items synced at %s", healthtest.Text(&got), synced)
 	}
@@ -1086,7 +1087,7 @@ func TestSyncRefusedCursor(t *testing.T) {
 			r.NextAt == nil || h.items(appRepo) != 0 {
 			t.Errorf("row = %+v, %d items", r, h.items(appRepo))
 		}
-		h.run(r.NextAt.Sub(h.clk.now()) + time.Second)
+		h.run(r.NextAt.Sub(h.clk.Now()) + time.Second)
 		if r := h.row(appRepo); r.Failures != 2 || r.Capped || r.Since != nil {
 			t.Errorf("after the backoff: %+v", r)
 		}
@@ -1210,7 +1211,7 @@ func TestSyncUnstorablePage(t *testing.T) {
 	r := h.row(appRepo)
 	before := r
 	r.Cursor = "changed"
-	ok, err := h.m.store(h.ctx, &r, &before, []storedItem{{Number: 0, Title: "x", State: "open", Labels: []string{}}}, true, h.clk.now())
+	ok, err := h.m.store(h.ctx, &r, &before, []storedItem{{Number: 0, Title: "x", State: "open", Labels: []string{}}}, true, h.clk.Now())
 	if ok || err != nil {
 		t.Fatalf("store = %v, %v", ok, err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -51,24 +52,6 @@ const (
 	reported = snowflake.ID(1215000000000000900)
 	page     = "https://bot.example.org"
 )
-
-// clock is a test clock: it moves only when told.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // liveSettings is a settings source the test changes.
 type liveSettings struct {
@@ -117,7 +100,7 @@ type env struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	host   *host.Host
-	clk    *clock
+	clk    *clocktest.Clock
 	set    *liveSettings
 	log    *logBuffer
 	m      *Module
@@ -180,7 +163,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	t.Helper()
 	r := &discordtest.Rest{}
 	e := &env{
-		t: t, rest: r, client: discordtest.Client(r), clk: &clock{t: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)},
+		t: t, rest: r, client: discordtest.Client(r), clk: clocktest.New(time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)),
 		set: &liveSettings{s: Settings{Channel: staffRoom}}, log: &logBuffer{},
 	}
 	cacheServer(t, e.client)
@@ -188,7 +171,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	loc := testLocales{i18ntest.Fixed{Printer: p}}
 	e.m = New(Deps{
 		GuildID: guild, Settings: e.set, REST: e.client.Rest, Caches: e.client.Caches, Self: e.client, Locales: loc,
-		Dashboard: page, Now: e.clk.now, Log: log,
+		Dashboard: page, Now: e.clk.Now, Log: log,
 	})
 	e.host = host.New(host.Config{
 		Locales: loc, GuildID: guild, Intents: gateway.IntentGuilds, Inline: true,

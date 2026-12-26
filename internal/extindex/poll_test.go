@@ -98,7 +98,7 @@ func TestPollChangeRow(t *testing.T) {
 		t.Errorf("update = %+v", c)
 	}
 	// The row is stamped by the database's clock, not the service's (ADR 0017 §5).
-	at := h.clock.t
+	at := h.clock.Now()
 	if n := h.count(`SELECT count(*) FROM extindex_changes WHERE created_at > now() - interval '1 minute' AND created_at <= now()`); n != 1 {
 		t.Errorf("change row not stamped by the database's clock")
 	}
@@ -165,7 +165,7 @@ func TestPollInvalidKeepsBackoff(t *testing.T) {
 		t.Fatalf("feed after 304 = %+v", f)
 	}
 	interval := h.set.Current().Interval
-	checkWait(t, h.clock.t, f.NextAt, backoff(2, interval))
+	checkWait(t, h.clock.Now(), f.NextAt, backoff(2, interval))
 	// The next different body replaces it.
 	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
 	h.due()
@@ -211,7 +211,7 @@ func TestPollRestartKeepsBackoff(t *testing.T) {
 		t.Fatalf("failures = %d", f.Failures)
 	}
 	interval := h.set.Current().Interval
-	checkWait(t, h.clock.t, f.NextAt, 4*interval)
+	checkWait(t, h.clock.Now(), f.NextAt, 4*interval)
 	h.restart()
 	calls := len(h.srv.calls)
 	h.poll(time.Minute)
@@ -230,7 +230,7 @@ func TestPollRetryAfter(t *testing.T) {
 	h.srv.err[testURL] = &StatusError{Code: 429, RetryAfter: 2 * time.Hour}
 	h.poll(0)
 	f := h.feed(testURL)
-	if !f.RetryAfter || f.NextAt == nil || !f.NextAt.Equal(h.clock.t.Add(2*time.Hour)) {
+	if !f.RetryAfter || f.NextAt == nil || !f.NextAt.Equal(h.clock.Now().Add(2*time.Hour)) {
 		t.Errorf("feed = %+v", f)
 	}
 }
@@ -242,7 +242,7 @@ func TestPollRetryAfterFloor(t *testing.T) {
 	h.srv.err[testURL] = &StatusError{Code: 503, RetryAfter: time.Second}
 	h.poll(0)
 	f := h.feed(testURL)
-	if !f.RetryAfter || f.NextAt == nil || !f.NextAt.Equal(h.clock.t.Add(h.set.Current().Interval)) {
+	if !f.RetryAfter || f.NextAt == nil || !f.NextAt.Equal(h.clock.Now().Add(h.set.Current().Interval)) {
 		t.Errorf("feed = %+v", f)
 	}
 }
@@ -270,7 +270,7 @@ func TestPollTombstonesAndReadds(t *testing.T) {
 		t.Errorf("beta = %+v", p)
 	}
 	if n := h.count(`SELECT count(*) FROM extindex_packages WHERE pkg = 'org.example.beta' AND version_at = $1`,
-		h.clock.t); n != 1 {
+		h.clock.Now()); n != 1 {
 		t.Errorf("re-added package without the poll time as version_at")
 	}
 
@@ -418,7 +418,7 @@ func TestPollBudgetNotCounted(t *testing.T) {
 	h.m.budget = func(ctx context.Context) (context.Context, context.CancelFunc) {
 		budget, cancel := context.WithCancel(ctx)
 		h.srv.onBlock = func() { // the fetch outlasts the budget
-			h.clock.t = h.clock.t.Add(fetchBudget)
+			h.clock.Advance(fetchBudget)
 			cancel()
 		}
 		return budget, cancel
@@ -452,7 +452,7 @@ func TestPollEqualHashWhileInvalid(t *testing.T) {
 	if f.State != stateInvalid || f.Failures != 1 || f.LastError != "Invalid index: unsupported format" {
 		t.Fatalf("feed = %+v", f)
 	}
-	checkWait(t, h.clock.t, f.NextAt, backoff(1, h.set.Current().Interval))
+	checkWait(t, h.clock.Now(), f.NextAt, backoff(1, h.set.Current().Interval))
 	if len(h.posts()) != 0 {
 		t.Errorf("posts = %v", h.posts())
 	}
@@ -583,7 +583,7 @@ func TestPollApplyIsOneTransaction(t *testing.T) {
 	exec(`CREATE FUNCTION refuse_post() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`)
 	exec(`CREATE TRIGGER refuse_post BEFORE INSERT ON extindex_changes FOR EACH ROW EXECUTE FUNCTION refuse_post()`)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}, pkgBeta3()))
-	h.clock.t = before.NextAt.Add(time.Second)
+	h.clock.Set(before.NextAt.Add(time.Second))
 	if err := h.m.poll(h.ctx); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("poll = %v, want the trigger's error", err)
 	}
@@ -626,7 +626,7 @@ func TestPollPurgeDaily(t *testing.T) {
 	plant := func() {
 		t.Helper()
 		if _, err := h.m.pool.Exec(h.ctx, `UPDATE extindex_packages SET removed_at = $1 WHERE pkg = 'org.example.beta'`,
-			h.clock.t.Add(-tombstoneTTL-time.Hour)); err != nil {
+			h.clock.Now().Add(-tombstoneTTL-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		for _, age := range []string{"7 days 1 hour", "6 days"} {

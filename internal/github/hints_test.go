@@ -124,7 +124,7 @@ func (h *hintsHarness) build() {
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches, Members: h}
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Token: "tok", Catalog: h.cat, Issues: extissues.New(),
-		Discord: dc, Would: &h.would, Now: h.clk.now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+		Discord: dc, Would: &h.would, Now: h.clk.Now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
 	})
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
@@ -188,7 +188,7 @@ func (h *hintsHarness) flush() {
 	if err := h.m.queue.Drain(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}
-	h.m.queue = actionq.New(replyConfig(nil), h.clk.now, h.m.log)
+	h.m.queue = actionq.New(replyConfig(nil), h.clk.Now, h.m.log)
 }
 
 // hints are the issues each hint sent in ch showed, as "owner/name#n" lines, one entry per
@@ -371,7 +371,7 @@ func TestSkipLabels(t *testing.T) {
 		}
 		id++
 		author++
-		h.clk.add(24 * time.Hour) // past every hint limit
+		h.clk.Advance(24 * time.Hour) // past every hint limit
 		before := len(h.hints(hintChan))
 		h.post(hintMsg(id, hintChan, author, "Example Scans is broken"))
 		if got := h.hints(hintChan)[before:]; len(got) != 1 || !slices.Equal(got[0], top) {
@@ -872,7 +872,7 @@ func TestHintsMemberAndChannelLimits(t *testing.T) {
 		t.Fatalf("hints in the channel = %v", got)
 	}
 	h.post(hintMsg(3, hintChan2, member, "Third Source is broken")) // the member's 10 s
-	h.clk.add(10 * time.Second)
+	h.clk.Advance(10 * time.Second)
 	h.post(hintMsg(4, hintChan2, member, "Example Scans again")) // the member's 6 h
 	if got := h.hints(hintChan2); len(got) != 0 {
 		t.Fatalf("hints in the second channel = %v", got)
@@ -1125,7 +1125,7 @@ func TestHintsUnknownReferencedMessage(t *testing.T) {
 	if !strings.Contains(h.logs.String(), `msg="action failed" module=github action=hints`) {
 		t.Errorf("logs = %s", h.logs.String())
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, openPkgs(scansPkg), false, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, openPkgs(scansPkg), false, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("a failed hint kept its limits")
 	}
 }
@@ -1141,7 +1141,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&got), "channel 9001: Missing permissions") {
 		t.Errorf("health = %+v", got)
 	}
-	h.clk.add(DefaultSettings().HintWaitChannelPkg)
+	h.clk.Advance(DefaultSettings().HintWaitChannelPkg)
 	h.step(hintMsg(2, hintChan, otherMember, "Other Reader is broken"))
 	if got := h.m.queue.Stats(); got.Bytes != 0 {
 		t.Errorf("queued in a paused channel: %+v", got)
@@ -1162,7 +1162,7 @@ func TestHintsOffBeforeRun(t *testing.T) {
 	for name, change := range map[string]func(h *hintsHarness){
 		"off":   func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsOff; h.set.set(s) },
 		"trial": func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsTrial; h.set.set(s) },
-		"stale": func(h *hintsHarness) { h.clk.add(replyMaxAge + time.Second) },
+		"stale": func(h *hintsHarness) { h.clk.Advance(replyMaxAge + time.Second) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1180,7 +1180,7 @@ func TestHintsOffBeforeRun(t *testing.T) {
 			if rows := h.threadRows(hintThread); len(rows) != 0 {
 				t.Errorf("rows = %v", rows)
 			}
-			if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
+			if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.Now()); len(got) != 1 {
 				t.Error("limits kept")
 			}
 		})
@@ -1314,7 +1314,7 @@ func TestHintsWorkerThreadTotal(t *testing.T) {
 		t.Errorf("rows = %v", rows)
 	}
 	// The one not sent gave its limits back.
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, openPkgs(fourthPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, openPkgs(fourthPkg), true, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("the refused hint kept its limits")
 	}
 }
@@ -1332,7 +1332,7 @@ func TestHintsWorkerPaused(t *testing.T) {
 	if got := h.rest.Calls(); len(got) != 1 {
 		t.Errorf("calls = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, openPkgs(readerPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, openPkgs(readerPkg), true, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("the paused hint kept its limits")
 	}
 }
@@ -1349,7 +1349,7 @@ func TestHintsDropped(t *testing.T) {
 	if got := h.m.queue.Stats(); got.Dropped != 1 {
 		t.Fatalf("queue = %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, member, openPkgs(scansPkg), false, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, openPkgs(scansPkg), false, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("a dropped hint kept its limits")
 	}
 	if got := h.rest.Calls(); len(got) != 0 {

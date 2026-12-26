@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/people"
 )
@@ -143,27 +144,11 @@ func (f *users) callsSoFar() []snowflake.ID {
 	return slices.Clone(f.calls)
 }
 
-// clock is a fake clock.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC))
 }
 
-func newClock() *clock { return &clock{t: time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)} }
-
-func (c *clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) Add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
-
-func newResolver(tb testing.TB, ms *members, us *users, c *clock) *people.Resolver {
+func newResolver(tb testing.TB, ms *members, us *users, c *clocktest.Clock) *people.Resolver {
 	tb.Helper()
 	r, err := people.New(people.Deps{Log: slog.New(slog.DiscardHandler), Now: c.Now, GuildID: guild, Members: ms, REST: us})
 	if err != nil {
@@ -266,11 +251,11 @@ func TestResolveCache(t *testing.T) {
 			if got := r.Resolve(t.Context(), ids, nil)[9]; got != tt.want {
 				t.Errorf("first: %+v, want %+v", got, tt.want)
 			}
-			c.Add(tt.ttl - time.Second)
+			c.Advance(tt.ttl - time.Second)
 			if got := r.Resolve(t.Context(), ids, nil)[9]; got != tt.want || len(us.callsSoFar()) != 1 {
 				t.Errorf("cached: %+v after %d lookups", got, len(us.callsSoFar()))
 			}
-			c.Add(time.Second)
+			c.Advance(time.Second)
 			r.Resolve(t.Context(), ids, nil)
 			if n := len(us.callsSoFar()); n != 2 {
 				t.Errorf("after expiry: %d lookups, want 2", n)
@@ -600,11 +585,11 @@ func TestResolveBucketFull(t *testing.T) {
 		t.Errorf("logs %v", l.all())
 	}
 	before := len(us.callsSoFar())
-	c.Add(5*time.Second - time.Nanosecond)
+	c.Advance(5*time.Second - time.Nanosecond)
 	if got := r.Resolve(t.Context(), []snowflake.ID{3}, nil)[3]; got.Name != "" || len(us.callsSoFar()) != before {
 		t.Errorf("during the backoff: %+v after %d lookups", got, len(us.callsSoFar()))
 	}
-	c.Add(time.Nanosecond)
+	c.Advance(time.Nanosecond)
 	if got := r.Resolve(t.Context(), []snowflake.ID{3}, nil)[3]; got.Name != "cy" {
 		t.Errorf("after the backoff: %+v", got)
 	}

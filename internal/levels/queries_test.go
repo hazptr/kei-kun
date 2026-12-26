@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/cardlook"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -167,15 +168,15 @@ func TestAddXP(t *testing.T) {
 }
 
 // pgModule is a module over pool for guild, on clk.
-func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) *harness {
+func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clocktest.Clock) *harness {
 	t.Helper()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.m = newModule(deps{
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
 			GuildID: guild, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts,
 			Locales: fixedLocales(i18ntest.Catalog(t).Printer()), Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: cardlook.New(pool, guild), Fixed: h.reports.count,
-			PostHere: postheretest.New(t, h.client, &h.files, clk.now), Now: clk.now, Log: slog.New(h.logs),
+			PostHere: postheretest.New(t, h.client, &h.files, clk.Now), Now: clk.Now, Log: slog.New(h.logs),
 		},
 		db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, imports: pgImport{pool: pool, guild: guild},
 		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
@@ -221,7 +222,7 @@ func TestRestart(t *testing.T) {
 			if !ok || r.xp < 15 || r.xp > 25 || r.messages != 1 {
 				t.Errorf("member 1 = %+v (stored %v), want one award", r, ok)
 			}
-			clk.add(time.Minute)
+			clk.Advance(time.Minute)
 			h.say(t, member2, chanA)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()

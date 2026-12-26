@@ -127,7 +127,7 @@ func (e lockEnv) settleDown(t *testing.T) {
 			}
 			return
 		}
-		e.clock.add(time.Minute)
+		e.clock.Advance(time.Minute)
 	}
 	t.Fatal("never settles")
 }
@@ -242,7 +242,7 @@ func lockdownOps() []lockOp {
 				t.Helper()
 				e.down(t, time.Hour)
 				e.settleDown(t)
-				e.clock.add(time.Hour)
+				e.clock.Advance(time.Hour)
 			},
 			op: func(t *testing.T, e lockEnv) { t.Helper(); e.work(t) },
 		},
@@ -416,7 +416,7 @@ func TestLockdownRefused(t *testing.T) {
 	}
 	for range 6 {
 		e.work(t)
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 	}
 	if n := e.lines(t, "Unlock failing: "); n != 1 || e.lines(t, "Unlock failing: 2 channels, missing permissions.") != 1 {
 		t.Errorf("%d lines about it", n)
@@ -452,7 +452,7 @@ func TestLockdownRateLimit(t *testing.T) {
 				e.down(t, 0)
 				for range 5 {
 					e.work(t)
-					e.clock.add(time.Minute)
+					e.clock.Advance(time.Minute)
 				}
 				if row := e.lastOf(t, ActionLockdown); row.details.Lockdown.Counted || e.state(t, news) != lockApplying {
 					t.Errorf("counted %+v, lock %q", row.details.Lockdown, e.state(t, news))
@@ -507,7 +507,7 @@ func TestLockdownHeld(t *testing.T) {
 				if got := e.lock(t, general, "5m"); got != "Lockdown running." {
 					t.Errorf("lock in a lockdown %q", got)
 				}
-				e.clock.add(tt.lasts)
+				e.clock.Advance(tt.lasts)
 				e.settleDown(t)
 				e.wantClosed(t, general)
 				if got := e.notices(general); len(got) != 1 || !strings.HasPrefix(got[0], "Locked") {
@@ -520,7 +520,7 @@ func TestLockdownHeld(t *testing.T) {
 					t.Errorf("lock %q after it, want %q", got, tt.after)
 				}
 				if tt.forText != "" {
-					e.clock.add(2 * time.Hour)
+					e.clock.Advance(2 * time.Hour)
 					e.settleDown(t)
 					e.wantOriginal(t, general)
 					return
@@ -818,7 +818,7 @@ func TestLockdownMany(t *testing.T) {
 		go func() { done <- m.queue.Job().Run(ctx) }()
 		for i := 1; !until(); i++ {
 			time.Sleep(5 * time.Millisecond)
-			e.clock.add(time.Second)
+			e.clock.Advance(time.Second)
 			if i%60 == 0 {
 				m.locking.signal() // the loop's minute, by the test's clock
 			}
@@ -872,16 +872,16 @@ func TestLockdownDue(t *testing.T) {
 	e := newLockdownEnv(t, false, general, news)
 	e.down(t, time.Hour)
 	e.settleDown(t)
-	e.clock.add(time.Hour - time.Second)
+	e.clock.Advance(time.Hour - time.Second)
 	e.work(t)
 	// The feeder saw another one due, which was ended and this one started since.
-	if _, ended, err := e.mod.endLockdown(t.Context(), newAction(staff(), 0, ActionLockdownEnd, actionDetails{}, e.clock.now()), anyLockdown, true); ended || err != nil {
+	if _, ended, err := e.mod.endLockdown(t.Context(), newAction(staff(), 0, ActionLockdownEnd, actionDetails{}, e.clock.Now()), anyLockdown, true); ended || err != nil {
 		t.Errorf("ended early: %t, %v", ended, err)
 	}
 	if e.state(t, general) != lockActive {
 		t.Error("ended early")
 	}
-	e.clock.add(24 * time.Hour)
+	e.clock.Advance(24 * time.Hour)
 	e = e.restarted(t)
 	e.settleDown(t)
 	e.wantOriginal(t, general)
@@ -1259,7 +1259,7 @@ func TestLockdownReopened(t *testing.T) {
 					if l := e.lockRow(t, general); l.action.id != own.id || !sameEnd(l.endsAt, own.endsAt) || l.lockdown == 0 {
 						t.Errorf("lock %+v, was made by %+v", l, own)
 					}
-					e.clock.add(time.Hour)
+					e.clock.Advance(time.Hour)
 					e.settleDown(t)
 					e.wantClosed(t, general)
 				}
@@ -1271,7 +1271,7 @@ func TestLockdownReopened(t *testing.T) {
 					e.wantClosed(t, general)
 				}
 				if tt.forText != "" {
-					e.clock.add(3 * time.Hour)
+					e.clock.Advance(3 * time.Hour)
 					e.settleDown(t)
 					e.wantOriginal(t, general)
 					return
@@ -1383,7 +1383,7 @@ func TestLockdownReopenedFailing(t *testing.T) {
 	e.down(t, 0)
 	for range 5 {
 		e.work(t)
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 	}
 	if n := e.lines(t, "Lock failing: "); n != 1 || e.lines(t, "Lock failing: 3 channels, rate limited.") != 1 {
 		t.Errorf("%d lines", n)
@@ -1468,7 +1468,7 @@ func TestLockdownHeldCount(t *testing.T) {
 		t.Errorf("preview %+v", p)
 	}
 	e.down(t, 0)
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	e.settleDown(t)
 	if n := e.count(t, `SELECT count(*) FROM mod_channel_locks WHERE state = 'active'`); n != 4 {
 		t.Errorf("%d locks", n)
@@ -1488,7 +1488,7 @@ func TestLockdownEndHurried(t *testing.T) {
 	e.up(t)
 	for range 8 {
 		e.work(t)
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 	}
 	e.work(t)
 	clear(fail)

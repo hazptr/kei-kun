@@ -33,7 +33,7 @@ func TestHealthOff(t *testing.T) {
 			t.Parallel()
 			m := New(Deps{
 				Settings: core.Fixed(tt.s), GuildID: testGuild, Token: tt.token, Issues: extissues.New(), Would: &shadowlogtest.Log{},
-				Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+				Now: newClock().Now, Log: slog.New(slog.DiscardHandler),
 			})
 			if got := m.Health(t.Context()); healthtest.Problems(&got) != tt.problem || healthtest.Figure(&got, "Repositories") != tt.repositories {
 				t.Errorf("Health = %s", healthtest.Text(&got))
@@ -67,7 +67,7 @@ func TestFixedWithFiling(t *testing.T) {
 		VALUES ($1, 7, 'issue-bot', 1, now(), now())`, int64(testGuild)); err != nil {
 		t.Fatal(err)
 	}
-	h.m.filing = filing.New(filing.Deps{Pool: h.pool, GuildID: testGuild, Now: h.clk.now, Log: slog.New(slog.DiscardHandler)})
+	h.m.filing = filing.New(filing.Deps{Pool: h.pool, GuildID: testGuild, Now: h.clk.Now, Log: slog.New(slog.DiscardHandler)})
 
 	names := make([]string, 0, 6)
 	for _, j := range h.m.Jobs() {

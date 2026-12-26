@@ -100,7 +100,7 @@ func TestSearchHotRecorded(t *testing.T) {
 func TestHotCache(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.withHot()
 	search := func(q, sort string, page int) error {
 		_, err := e.m.seven.search(t.Context(), q, sort, page, SearchPageSize)
@@ -117,15 +117,15 @@ func TestHotCache(t *testing.T) {
 	if n := f.count("Search"); n != 5 {
 		t.Fatalf("%d searches, want one per period and one typed", n)
 	}
-	c.advance(searchCacheTTL)
+	c.Advance(searchCacheTTL)
 	if err := search("cat", sortTopAllTime, 1); err != nil || f.count("Search") != 6 {
 		t.Errorf("typed at 10 minutes: %v, %d searches", err, f.count("Search"))
 	}
-	c.advance(hotCacheTTL - searchCacheTTL - time.Minute)
+	c.Advance(hotCacheTTL - searchCacheTTL - time.Minute)
 	if err := search("", sortTrendingWeekly, 1); err != nil || f.count("Search") != 6 {
 		t.Errorf("hot at 59 minutes: %v, %d searches", err, f.count("Search"))
 	}
-	c.advance(time.Minute)
+	c.Advance(time.Minute)
 	if err := search("", sortTrendingWeekly, 1); err != nil || f.count("Search") != 7 {
 		t.Errorf("hot at 60 minutes: %v, %d searches", err, f.count("Search"))
 	}
@@ -145,7 +145,7 @@ func TestHotCache(t *testing.T) {
 	if err := search("", sortTrendingWeekly, 3); !errors.Is(err, errSearchPaused) {
 		t.Errorf("uncached during the pause: %v", err)
 	}
-	c.advance(time.Minute)
+	c.Advance(time.Minute)
 
 	// A running backoff: the same.
 	f.set(func(f *fake7TV) {
@@ -172,7 +172,7 @@ func TestHotCache(t *testing.T) {
 func TestHotRoute(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	e := newEnv(t, envOpts{now: c.now})
+	e := newEnv(t, envOpts{now: c.Now})
 	f := e.withHot()
 	res := decode[SearchResults](t, e.get(PathSearch, CapAdd), http.StatusOK)
 	if len(res.Items) != len(hotWeekIDs) || res.Items[0].ID != hotFirstID || res.Page != 1 || res.Pages != 100 {
@@ -206,7 +206,7 @@ func TestHotRoute(t *testing.T) {
 	if rec := e.get(PathPreview+"/7tv/"+hotFirstID, CapAdd); rec.Code != http.StatusOK {
 		t.Errorf("hot preview: %d", rec.Code)
 	}
-	c.advance(shownTTL)
+	c.Advance(shownTTL)
 	if _, ok := e.m.seven.cached(sortTrendingWeekly + "/1/" + fmt.Sprint(SearchPageSize) + "/"); !ok {
 		t.Fatal("hot page gone from the cache at 10 minutes")
 	}

@@ -377,7 +377,7 @@ func TestLeaderboardStale(t *testing.T) {
 // error the host answers.
 func TestLeaderboardRefusals(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	for i := range 12 {
 		h.db.setXP(boardMember(i), int64(100+i))
 	}
@@ -512,7 +512,7 @@ func TestLeaderboardPublic(t *testing.T) {
 	})
 	shared := i18ntest.NewSharedLocale("en")
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.m.locales = i18n.NewLocales(cat, shared)
 	for i := range 12 {
 		h.db.setXP(boardMember(i), int64(100+i))
@@ -538,11 +538,11 @@ func TestLeaderboardPublic(t *testing.T) {
 	}
 
 	// The limit, shared with /rank.
-	clk.add(time.Minute)
+	clk.Advance(time.Minute)
 	if rk := e.run(rankCall{by: member1, perms: permSend, public: true, target: boardMember(0), member: true}); rk.ephemeral {
 		t.Fatalf("public /rank: %+v, want posted", rk)
 	}
-	clk.add(10 * time.Second)
+	clk.Advance(10 * time.Second)
 	mc = e.board(boardCall{by: member1, perms: permSend, public: true})
 	if !mc.ephemeral || mc.content != "" || mc.board == nil || postheretest.Button(mc.comps) == "" {
 		t.Errorf("within 15 s of /rank: %+v, want ephemeral with the button", mc)
@@ -564,7 +564,7 @@ func TestLeaderboardPublic(t *testing.T) {
 // that names who asked; the menu's card has a button for whoever picked.
 func TestLeaderboardPostHere(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	for i := range 22 {
 		h.db.setXP(boardMember(i), int64(100+i))
 	}
@@ -614,7 +614,7 @@ func TestLeaderboardGolden(t *testing.T) {
 		},
 		PrevID: "/levels/lb/p/1/2/3/1/1", NextID: "/levels/lb/n/1/2/3/4/4", HasNext: true,
 	}
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	var b strings.Builder
 	for _, loc := range []struct {
 		name string
@@ -634,7 +634,7 @@ func TestLeaderboardGolden(t *testing.T) {
 // the catalog in en-XA; only the names (IDs here) are not.
 func TestLeaderboardPseudo(t *testing.T) {
 	t.Parallel()
-	h := newHarnessIn(t, enabled(), newClock().now, maxHeld, i18ntest.Pseudo(t))
+	h := newHarnessIn(t, enabled(), newClock().Now, maxHeld, i18ntest.Pseudo(t))
 	e := newRankEnv(t, h)
 	texts := []string{e.board(boardCall{by: member1, perms: permSend}).content}
 	for i := range 12 {

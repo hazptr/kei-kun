@@ -21,6 +21,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -1015,57 +1016,59 @@ func TestPurgeRechecked(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name         string
-		change       func(e testEnv, c *clock, s *liveLogs, ids []snowflake.ID)
+		change       func(e testEnv, c *clocktest.Clock, s *liveLogs, ids []snowflake.ID)
 		state, cause string
 		kept         int // of ids, one of them kept though the purge ran
 		result       string
 	}{
-		{"nothing changed", func(testEnv, *clock, *liveLogs, []snowflake.ID) {}, StateDone, "", -1, "3 deleted"},
-		{"waited two minutes", func(_ testEnv, c *clock, _ *liveLogs, _ []snowflake.ID) { c.add(maxQueued) }, StateDone, "", -1, "3 deleted"},
+		{"nothing changed", func(testEnv, *clocktest.Clock, *liveLogs, []snowflake.ID) {}, StateDone, "", -1, "3 deleted"},
+		{"waited two minutes", func(_ testEnv, c *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) { c.Advance(maxQueued) }, StateDone, "", -1, "3 deleted"},
 		{
-			"waited longer", func(_ testEnv, c *clock, _ *liveLogs, _ []snowflake.ID) { c.add(maxQueued + 1) },
+			"waited longer", func(_ testEnv, c *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) { c.Advance(maxQueued + 1) },
 			StateFailed, "busy", 0, "Failed: busy",
 		},
 		{
-			"one pinned", func(e testEnv, _ *clock, _ *liveLogs, ids []snowflake.ID) { e.rest.Pin(ids[1], testNow()) },
+			"one pinned", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, ids []snowflake.ID) { e.rest.Pin(ids[1], testNow()) },
 			StateDone, "", 1, "2 of 3 deleted",
 		},
 		{
-			"pins without an answer", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"pins without an answer", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.rest.Fail(discordtest.MethodGetChannelPins, errors.New("connection reset"))
 			}, StateFailed, "pins", 0, "Failed: pins unreadable",
 		},
 		{
-			"pins refused", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"pins refused", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.rest.Fail(discordtest.MethodGetChannelPins, refusal(rest.JSONErrorCodeMissingAccess))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the moderator's role taken", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"the moderator's role taken", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.client.Caches.AddMember(discord.Member{User: discord.User{ID: staffID}, GuildID: discordtest.GuildID})
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the moderator gone", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"the moderator gone", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.client.Caches.RemoveMember(discordtest.GuildID, staffID)
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"denied in the channel", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"denied in the channel", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.cacheChannel(strings.ReplaceAll(channelJSON(noManage), noManage.String(), general.String()))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"the bot without the history", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) {
+			"the bot without the history", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
 				e.cacheChannel(strings.ReplaceAll(channelJSON(botBlind), botBlind.String(), general.String()))
 			}, StateFailed, "permissions", 0, "Failed: missing permissions",
 		},
 		{
-			"channel deleted", func(e testEnv, _ *clock, _ *liveLogs, _ []snowflake.ID) { e.client.Caches.RemoveChannel(general) },
+			"channel deleted", func(e testEnv, _ *clocktest.Clock, _ *liveLogs, _ []snowflake.ID) {
+				e.client.Caches.RemoveChannel(general)
+			},
 			StateFailed, "unknown_channel", 0, "Failed: channel deleted",
 		},
 		{
-			"a log channel now", func(_ testEnv, _ *clock, s *liveLogs, _ []snowflake.ID) {
+			"a log channel now", func(_ testEnv, _ *clocktest.Clock, s *liveLogs, _ []snowflake.ID) {
 				s.set(modLog, general)
 			}, StateFailed, "log_channel", 0, "Failed: log channel",
 		},
@@ -1074,7 +1077,7 @@ func TestPurgeRechecked(t *testing.T) {
 			t.Parallel()
 			gate, c, logs := newGate(), newClock(), &liveLogs{}
 			logs.set(modLog)
-			e := newChannelEnv(t, envOpts{rest: gate.wrap, wait: time.Nanosecond, now: c.now, logs: logs.current})
+			e := newChannelEnv(t, envOpts{rest: gate.wrap, wait: time.Nanosecond, now: c.Now, logs: logs.current})
 			e.fill(general, 2)
 			ids := make([]snowflake.ID, 3)
 			for i := range ids {

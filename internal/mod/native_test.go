@@ -51,7 +51,7 @@ func started(t *testing.T) nativeEnv {
 	t.Helper()
 	e := newNativeEnv(t, envOpts{})
 	e.read(t)
-	e.clock.add(nativeOverlap)
+	e.clock.Advance(nativeOverlap)
 	return e
 }
 
@@ -149,7 +149,7 @@ func TestNativeOnce(t *testing.T) {
 		t.Run(strings.Join(order, ", "), func(t *testing.T) {
 			t.Parallel()
 			e := started(t)
-			ban := entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, e.clock.now(), 0)
+			ban := entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, e.clock.Now(), 0)
 			e.rest.AddAuditEntries(ban)
 			for i, way := range order {
 				switch way {
@@ -161,7 +161,7 @@ func TestNativeOnce(t *testing.T) {
 					e = e.restarted()
 					e.read(t)
 				default:
-					e.clock.add(nativeEvery)
+					e.clock.Advance(nativeEvery)
 					e.read(t)
 				}
 				if n := e.countCases(t); n != 1 {
@@ -188,7 +188,7 @@ func TestNativeAtOnce(t *testing.T) {
 	t.Parallel()
 	e := started(t)
 	const n = 120
-	all := bans(e.clock.now(), n)
+	all := bans(e.clock.Now(), n)
 	e.rest.AddAuditEntries(all...)
 	for i := range n / 4 {
 		if _, err := e.pool.Exec(t.Context(), `INSERT INTO scheduled_actions (guild_id, action, target_id, run_at, wake_at)
@@ -212,7 +212,7 @@ func TestNativeAtOnce(t *testing.T) {
 		})
 	}
 	wg.Go(func() {
-		e.clock.add(nativeEvery)
+		e.clock.Advance(nativeEvery)
 		e.read(t)
 	})
 	for _, entry := range events {
@@ -224,7 +224,7 @@ func TestNativeAtOnce(t *testing.T) {
 		if !e.mod.native.missed.Load() && len(e.mod.native.readings) == 0 {
 			break
 		}
-		e.clock.add(time.Minute)
+		e.clock.Advance(time.Minute)
 		e.read(t)
 	}
 	e.wantEntries(t, all)
@@ -246,7 +246,7 @@ func TestNativeSameMoment(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, commits %v", way, commits), func(t *testing.T) {
 				t.Parallel()
 				e := started(t)
-				all := bans(e.clock.now(), 3)
+				all := bans(e.clock.Now(), 3)
 				tx, err := e.pool.Begin(t.Context())
 				if err != nil {
 					t.Fatal(err)
@@ -258,7 +258,7 @@ func TestNativeSameMoment(t *testing.T) {
 					t.Fatal(ok, err)
 				}
 				e.rest.AddAuditEntries(all...)
-				e.clock.add(nativeEvery)
+				e.clock.Advance(nativeEvery)
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
@@ -319,14 +319,14 @@ func TestNativeStops(t *testing.T) {
 	run := func(t *testing.T, stop int) (points int) {
 		t.Helper()
 		e := started(t)
-		all := bans(e.clock.now(), n)
+		all := bans(e.clock.Now(), n)
 		e.rest.AddAuditEntries(all...)
 		e = e.restarted()
 		points = len(e.crashing(stop, func() { e.read(t) }))
 		if stop >= 0 {
 			e.wantPrefix(t)
 			e = e.restarted()
-			e.clock.add(time.Second)
+			e.clock.Advance(time.Second)
 			e.read(t)
 		}
 		e.wantEntries(t, all)
@@ -354,9 +354,9 @@ func TestNativeDowntime(t *testing.T) {
 	t.Run("hours", func(t *testing.T) {
 		t.Parallel()
 		e := started(t)
-		all := bans(e.clock.now().Add(time.Hour), 3)
+		all := bans(e.clock.Now().Add(time.Hour), 3)
 		e.rest.AddAuditEntries(all...)
-		e.clock.add(5 * time.Hour)
+		e.clock.Advance(5 * time.Hour)
 		e = e.restarted()
 		e.read(t)
 		e.wantEntries(t, all)
@@ -367,9 +367,9 @@ func TestNativeDowntime(t *testing.T) {
 	t.Run("weeks", func(t *testing.T) {
 		t.Parallel()
 		e := started(t)
-		e.rest.AddAuditEntries(bans(e.clock.now().Add(time.Hour), 3)...)
-		e.clock.add(9 * 24 * time.Hour)
-		floor := e.clock.now().Add(-nativeMaxAge)
+		e.rest.AddAuditEntries(bans(e.clock.Now().Add(time.Hour), 3)...)
+		e.clock.Advance(9 * 24 * time.Hour)
+		floor := e.clock.Now().Add(-nativeMaxAge)
 		all := bans(floor.Add(time.Minute), 3)
 		e.rest.AddAuditEntries(all...)
 		want := []string{fmt.Sprintf("Actions in Discord before <t:%d:f>: no cases.", floor.Unix())}
@@ -380,7 +380,7 @@ func TestNativeDowntime(t *testing.T) {
 			if lines := e.logLines(t); !slices.Equal(lines, want) {
 				t.Errorf("mod log %q, want %q", lines, want)
 			}
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 		}
 	})
 	t.Run("new server", func(t *testing.T) {
@@ -393,23 +393,23 @@ func TestNativeDowntime(t *testing.T) {
 		}
 		all := bans(testNow().Add(time.Second), 1) // its event lost
 		e.rest.AddAuditEntries(all...)
-		e.clock.add(nativeEvery)
+		e.clock.Advance(nativeEvery)
 		e.read(t)
 		e.wantEntries(t, all)
 	})
 	t.Run("resumed", func(t *testing.T) { // the module was off meanwhile
 		t.Parallel()
 		e := started(t)
-		e.rest.AddAuditEntries(bans(e.clock.now().Add(time.Hour), 3)...)
-		e.clock.add(5 * time.Hour)
+		e.rest.AddAuditEntries(bans(e.clock.Now().Add(time.Hour), 3)...)
+		e.clock.Advance(5 * time.Hour)
 		e = e.restarted()
 		if err := e.mod.Resume(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		e.read(t)
-		all := bans(e.clock.now().Add(time.Second), 1)
+		all := bans(e.clock.Now().Add(time.Second), 1)
 		e.rest.AddAuditEntries(all...)
-		e.clock.add(nativeEvery)
+		e.clock.Advance(nativeEvery)
 		e.read(t)
 		e.wantEntries(t, all)
 	})
@@ -417,10 +417,10 @@ func TestNativeDowntime(t *testing.T) {
 		t.Parallel()
 		e := started(t)
 		for range 10 * 24 {
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.read(t)
 		}
-		e.clock.add(6 * 24 * time.Hour)
+		e.clock.Advance(6 * 24 * time.Hour)
 		e = e.restarted()
 		e.read(t)
 		if lines := e.logLines(t); len(lines) != 0 {
@@ -433,10 +433,10 @@ func TestNativeDowntime(t *testing.T) {
 func TestNativeBudget(t *testing.T) {
 	t.Parallel()
 	e := started(t)
-	all := bans(e.clock.now(), 2350)
-	all = append(all, entry(discord.AuditLogEventMemberBanRemove, memberID, staffID, e.clock.now(), 1))
+	all := bans(e.clock.Now(), 2350)
+	all = append(all, entry(discord.AuditLogEventMemberBanRemove, memberID, staffID, e.clock.Now(), 1))
 	e.rest.AddAuditEntries(all...)
-	e.clock.add(nativeEvery)
+	e.clock.Advance(nativeEvery)
 	before := auditReads(e)
 	e.read(t)
 	if n := auditReads(e) - before; n != nativePages {
@@ -450,7 +450,7 @@ func TestNativeBudget(t *testing.T) {
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM cases WHERE action = 'unban'`).Scan(&unbans); err != nil || unbans != 1 {
 		t.Errorf("%d unbans in the first minute (err %v), want it beside the bans", unbans, err)
 	}
-	e.clock.add(59 * time.Second)
+	e.clock.Advance(59 * time.Second)
 	e.read(t)
 	if n := e.countCases(t); n != first {
 		t.Errorf("%d cases more within the minute", n-first)
@@ -459,7 +459,7 @@ func TestNativeBudget(t *testing.T) {
 		if minutes > 4 {
 			t.Fatalf("%d of %d cases after 4 minutes", e.countCases(t), len(all))
 		}
-		e.clock.add(time.Minute)
+		e.clock.Advance(time.Minute)
 		e.read(t)
 	}
 	e.wantEntries(t, all)
@@ -473,8 +473,8 @@ func TestNativeOverlap(t *testing.T) {
 		t.Run(late.String(), func(t *testing.T) {
 			t.Parallel()
 			e := started(t)
-			at := e.clock.now().Add(10 * time.Minute)
-			e.clock.add(11 * time.Minute)
+			at := e.clock.Now().Add(10 * time.Minute)
+			e.clock.Advance(11 * time.Minute)
 			e.rest.AddAuditEntries(entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, at, 0))
 			e.mod.native.missed.Store(true)
 			e.read(t)
@@ -521,12 +521,12 @@ func TestNativeLost(t *testing.T) {
 			e.rest.AddAuditEntries(all...)
 			tt.lose(t, e, all[0])
 			if tt.wait > 0 {
-				e.clock.add(tt.wait - time.Second)
+				e.clock.Advance(tt.wait - time.Second)
 				e.read(t)
 				if n := e.countCases(t); n != 0 {
 					t.Errorf("%d cases early", n)
 				}
-				e.clock.add(time.Second)
+				e.clock.Advance(time.Second)
 			}
 			e.read(t)
 			e.wantEntries(t, all)
@@ -539,7 +539,7 @@ func TestNativeLost(t *testing.T) {
 func TestNativeFailures(t *testing.T) {
 	t.Parallel()
 	e := started(t)
-	all := bans(e.clock.now(), 3)
+	all := bans(e.clock.Now(), 3)
 	e.rest.AddAuditEntries(all...)
 	e.p.set(func(point string) error {
 		if point == before+discordtest.MethodGetAuditLog {
@@ -547,17 +547,17 @@ func TestNativeFailures(t *testing.T) {
 		}
 		return nil
 	})
-	e.clock.add(nativeEvery)
+	e.clock.Advance(nativeEvery)
 	var waits []time.Duration
-	last := e.clock.now()
+	last := e.clock.Now()
 	for range 20 * 60 {
 		failed := e.mod.native.failed.Load()
 		e.read(t)
 		if e.mod.native.failed.Load() != failed {
-			waits = append(waits, e.clock.now().Sub(last))
-			last = e.clock.now()
+			waits = append(waits, e.clock.Now().Sub(last))
+			last = e.clock.Now()
 		}
-		e.clock.add(time.Second)
+		e.clock.Advance(time.Second)
 	}
 	if want := []time.Duration{0, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute}; !slices.Equal(waits, want) {
 		t.Errorf("tried after %v, want %v", waits, want)
@@ -566,7 +566,7 @@ func TestNativeFailures(t *testing.T) {
 		t.Errorf("%d failures, want Health to say so", n)
 	}
 	e.p.set(nil)
-	e.clock.add(nativeEvery)
+	e.clock.Advance(nativeEvery)
 	e.read(t)
 	e.wantEntries(t, all)
 	if n := e.mod.native.failed.Load(); n != 0 {
@@ -591,7 +591,7 @@ func TestNativeWaits(t *testing.T) {
 	if err := m.onAudit(t.Context(), discordtest.AuditLogEntry(e.client, discordtest.GuildID, ban)); err != nil || e.countCases(t) != 0 {
 		t.Errorf("%d cases (err %v) before the bot knows its ID", e.countCases(t), err)
 	}
-	e.clock.add(time.Minute)
+	e.clock.Advance(time.Minute)
 	e.read(t)
 	if auditReads(e) == 0 {
 		t.Error("nothing read after the limit")
@@ -610,10 +610,10 @@ func TestNativeSwitch(t *testing.T) {
 			requests := auditReads(e)
 			for i := range 3 {
 				e.read(t)
-				ban := entry(discord.AuditLogEventMemberBanAdd, snowflake.ID(2000+i), staffID, e.clock.now(), 0)
+				ban := entry(discord.AuditLogEventMemberBanAdd, snowflake.ID(2000+i), staffID, e.clock.Now(), 0)
 				e.rest.AddAuditEntries(ban)
 				e.event(ban)
-				e.clock.add(nativeEvery)
+				e.clock.Advance(nativeEvery)
 			}
 			if restart {
 				e = e.restarted()
@@ -622,16 +622,16 @@ func TestNativeSwitch(t *testing.T) {
 			if n := auditReads(e); n != requests {
 				t.Errorf("%d requests while off", n-requests)
 			}
-			e.clock.add(time.Second)
+			e.clock.Advance(time.Second)
 			e.set.off.Store(false)
 			e.read(t)
 			if n := e.countCases(t); n != 0 {
 				t.Errorf("%d cases from while it was off", n)
 			}
-			all := bans(e.clock.now().Add(time.Second), 2)
+			all := bans(e.clock.Now().Add(time.Second), 2)
 			e.rest.AddAuditEntries(all...)
 			e.event(all[1])
-			e.clock.add(nativeEvery)
+			e.clock.Advance(nativeEvery)
 			e.read(t)
 			e.wantEntries(t, all)
 		})
@@ -680,7 +680,7 @@ func TestNativeKinds(t *testing.T) {
 			t.Run(tt.name+"/"+way, func(t *testing.T) {
 				t.Parallel()
 				e := started(t)
-				e.clock.add(2 * nativeEvery)
+				e.clock.Advance(2 * nativeEvery)
 				if way == "event" {
 					e.event(tt.in)
 				} else {
@@ -727,14 +727,14 @@ func TestNativeFlood(t *testing.T) {
 		t.Run(fmt.Sprintf("stop %v", stop), func(t *testing.T) {
 			t.Parallel()
 			e := started(t)
-			all := bans(e.clock.now(), 500)
+			all := bans(e.clock.Now(), 500)
 			e.rest.AddAuditEntries(all...)
 			for i := range all {
 				if i%2 == 0 {
 					e.event(all[i])
 				}
 			}
-			e.clock.add(30 * time.Second)
+			e.clock.Advance(30 * time.Second)
 			e.mod.native.missed.Store(true)
 			e.read(t)
 			e.wantEntries(t, all)
@@ -747,7 +747,7 @@ func TestNativeFlood(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				e.clock.add(30 * time.Second)
+				e.clock.Advance(30 * time.Second)
 				e.mod.postGroupLines(t.Context(), false)
 			}
 			if lines, want := e.logLines(t), []string{"Ban: 495 cases, 6 to 500."}; !slices.Equal(lines, want) {
@@ -756,7 +756,7 @@ func TestNativeFlood(t *testing.T) {
 			if n := e.casePosts(t); n != groupPosts {
 				t.Errorf("%d posts, want %d", n, groupPosts)
 			}
-			ban := entry(discord.AuditLogEventMemberBanAdd, memberID, otherBot, e.clock.now(), 0)
+			ban := entry(discord.AuditLogEventMemberBanAdd, memberID, otherBot, e.clock.Now(), 0)
 			e.event(ban)
 			if n := e.casePosts(t); n != groupPosts+1 {
 				t.Errorf("%d posts, want a new minute's first", n)
@@ -807,7 +807,7 @@ func TestNativeTempban(t *testing.T) {
 				t.Parallel()
 				e := started(t)
 				e.tempban(t, time.Hour)
-				at := e.clock.now()
+				at := e.clock.Now()
 				entries := []discord.AuditLogEntry{entry(discord.AuditLogEventMemberBanRemove, memberID, staffID, at.Add(time.Second), 0)}
 				want := "free cancelled tempban:lifted/0 unban(audit)"
 				e.rest.Unban(memberID)
@@ -825,7 +825,7 @@ func TestNativeTempban(t *testing.T) {
 					}
 				} else {
 					e.rest.AddAuditEntries(entries...)
-					e.clock.add(nativeEvery)
+					e.clock.Advance(nativeEvery)
 					e.read(t)
 				}
 				if len(e.mod.woken) != 1 {
@@ -882,31 +882,31 @@ func TestNativeSwitchUnseen(t *testing.T) {
 			limit := &movedLimit{}
 			e := newNativeEnv(t, envOpts{global: limit})
 			e.read(t)
-			e.clock.add(nativeEvery)
+			e.clock.Advance(nativeEvery)
 			if wait == "rate limit" {
-				limit.until = e.clock.now().Add(8 * time.Minute)
+				limit.until = e.clock.Now().Add(8 * time.Minute)
 			} else {
 				e.readFails()
 				for range 4 {
 					e.read(t)
-					e.clock.add(nativeEvery)
+					e.clock.Advance(nativeEvery)
 				}
 				e.read(t)
 				e.p.set(nil)
 			}
 			e.set.off.Store(true)
-			e.clock.add(time.Second)
+			e.clock.Advance(time.Second)
 			e.read(t)
-			e.rest.AddAuditEntries(entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, e.clock.now(), 0))
-			e.clock.add(5 * time.Minute)
+			e.rest.AddAuditEntries(entry(discord.AuditLogEventMemberBanAdd, memberID, staffID, e.clock.Now(), 0))
+			e.clock.Advance(5 * time.Minute)
 			e.set.off.Store(false)
 			e.read(t)
 			if wait == "backoff and restart" {
 				e = e.restarted()
 			}
-			all := bans(e.clock.now().Add(time.Second), 1)
+			all := bans(e.clock.Now().Add(time.Second), 1)
 			e.rest.AddAuditEntries(all...)
-			e.clock.add(2 * nativeEvery)
+			e.clock.Advance(2 * nativeEvery)
 			e.read(t)
 			e.wantEntries(t, all)
 			if n := e.casePosts(t); n != 1 {
@@ -928,14 +928,14 @@ func TestNativeSwitchFailed(t *testing.T) {
 	e := started(t)
 	e.set.off.Store(true)
 	e.read(t)
-	e.clock.add(time.Minute)
+	e.clock.Advance(time.Minute)
 	e.set.off.Store(false)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	e.mod.nativeStep(ctx)
-	all := bans(e.clock.now().Add(time.Second), 1) // its event lost
+	all := bans(e.clock.Now().Add(time.Second), 1) // its event lost
 	e.rest.AddAuditEntries(all...)
-	e.clock.add(time.Minute)
+	e.clock.Advance(time.Minute)
 	e.read(t)
 	e.read(t)
 	e.wantEntries(t, all)
@@ -946,19 +946,19 @@ func TestNativeSwitchFailed(t *testing.T) {
 func TestNativeLongFailure(t *testing.T) {
 	t.Parallel()
 	e := started(t)
-	e.clock.add(nativeEvery)
+	e.clock.Advance(nativeEvery)
 	e.readFails()
 	e.read(t)
-	start := e.clock.now()
+	start := e.clock.Now()
 	all := append(bans(start.Add(24*time.Hour), 1), bans(start.Add(9*24*time.Hour), 1)...)
 	e.rest.AddAuditEntries(all...)
 	for range 10 * 24 {
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 		e.read(t)
 	}
 	e.p.set(nil)
 	for range 3 {
-		e.clock.add(nativeEvery)
+		e.clock.Advance(nativeEvery)
 		e.read(t)
 	}
 	e.wantEntries(t, all)
@@ -976,15 +976,15 @@ func TestNativePermissionBack(t *testing.T) {
 	}
 	role(botPermissions &^ discord.PermissionViewAuditLog)
 	e.readFails()
-	all := bans(e.clock.now(), 1)
+	all := bans(e.clock.Now(), 1)
 	e.rest.AddAuditEntries(all...)
 	for range 5 {
-		e.clock.add(nativeEvery)
+		e.clock.Advance(nativeEvery)
 		e.read(t)
 	}
 	role(botPermissions)
 	e.p.set(nil)
-	e.clock.add(time.Second)
+	e.clock.Advance(time.Second)
 	e.read(t)
 	e.wantEntries(t, all)
 	if h := e.mod.Health(t.Context()); len(h.Problems) != 0 {
@@ -1033,11 +1033,11 @@ func TestNativeSkipsDashboard(t *testing.T) {
 			}
 			by := func(who snowflake.ID, n int) (out []discord.AuditLogEntry) {
 				for i, kind := range kinds[action] {
-					a := entry(kind, memberID, who, e.clock.now(), n+i)
+					a := entry(kind, memberID, who, e.clock.Now(), n+i)
 					if kind == discord.AuditLogEventMemberUpdate {
 						end := "null"
 						if action == ActionTimeout {
-							end = fmt.Sprintf("%q", e.clock.now().Add(time.Hour).Format(time.RFC3339))
+							end = fmt.Sprintf("%q", e.clock.Now().Add(time.Hour).Format(time.RFC3339))
 						}
 						a.Changes = []discord.AuditLogChange{{Key: discord.AuditLogChangeKeyCommunicationDisabledUntil, NewValue: []byte(end)}}
 					}
@@ -1054,7 +1054,7 @@ func TestNativeSkipsDashboard(t *testing.T) {
 				for _, a := range entries {
 					e.event(a)
 				}
-				e.clock.add(nativeEvery)
+				e.clock.Advance(nativeEvery)
 				e.read(t)
 				if n := e.countCases(t); n != tt.want {
 					t.Errorf("%d cases after entries by %d, want %d", n, tt.who, tt.want)

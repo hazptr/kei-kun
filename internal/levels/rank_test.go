@@ -180,7 +180,7 @@ func TestRankGolden(t *testing.T) {
 			Rank: 2, Role: "Regular", RoleColor: 0x2ecc71,
 		},
 	}
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	var b strings.Builder
 	for _, loc := range []struct {
 		name string
@@ -227,9 +227,9 @@ func TestProgress(t *testing.T) {
 func TestRankAnswers(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.db.setXP(member1, 300)
-	h.db.setWeek(member1, weekOf(clk.now()), 40)
+	h.db.setWeek(member1, weekOf(clk.Now()), 40)
 	h.db.setXP(member2, 500)
 	e := newRankEnv(t, h)
 
@@ -298,7 +298,7 @@ func TestRankAnswers(t *testing.T) {
 func TestRankPublic(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.db.setXP(member1, 300)
 	h.db.setXP(member2, 200)
 	e := newRankEnv(t, h)
@@ -315,13 +315,13 @@ func TestRankPublic(t *testing.T) {
 	denied.perms = discord.PermissionViewChannel
 	check("can't write", e.run(denied), false)
 	check("public", e.run(call), true)
-	clk.add(2 * time.Second)
+	clk.Advance(2 * time.Second)
 	other := call
 	other.by = member2
 	check("another member, same channel", e.run(other), false)
 	other.ch = chanB
 	check("another member and channel", e.run(other), true)
-	clk.add(13 * time.Second)
+	clk.Advance(13 * time.Second)
 	check("after 15 s", e.run(call), true)
 }
 
@@ -329,7 +329,7 @@ func TestRankPublic(t *testing.T) {
 // as the bot's message under who asked, and nobody else may press it.
 func TestRankPostHere(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, 300)
 	e := newRankEnv(t, h)
 	a := e.run(rankCall{by: member1, perms: permSend})
@@ -373,7 +373,7 @@ func (e *rankEnv) postHere(a *answered, by snowflake.ID) string {
 // next public answer there goes out.
 func TestRankPublicSendFails(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, 300)
 	e := newRankEnv(t, h)
 	call := rankCall{by: member1, perms: permSend, public: true}
@@ -393,7 +393,7 @@ func TestRankPublicSendFails(t *testing.T) {
 // TestRankMaxLevel: at the cap the answer shows a full bar and the top level, no next level.
 func TestRankMaxLevel(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, MaxXP)
 	e := newRankEnv(t, h)
 	mc := e.run(rankCall{by: member1, perms: permSend})
@@ -446,7 +446,7 @@ func TestFullYears(t *testing.T) {
 func TestRankYears(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.db.setXP(member1, 300)
 	h.db.setXP(member2, 200)
 	e := newRankEnv(t, h)
@@ -460,7 +460,7 @@ func TestRankYears(t *testing.T) {
 			t.Errorf("%s: badges %q, described %q; want %q", name, got, a.alt, want)
 		}
 	}
-	ago := func(years, days int) time.Time { return clk.now().AddDate(-years, 0, -days) }
+	ago := func(years, days int) time.Time { return clk.Now().AddDate(-years, 0, -days) }
 	quoted := func(at time.Time) string { return at.Format(`"` + time.RFC3339 + `"`) }
 
 	check("invoker", e.run(rankCall{by: member1, perms: permSend, joined: quoted(ago(3, 1))}), "3 years/3;")
@@ -508,7 +508,7 @@ func TestRankYears(t *testing.T) {
 func TestRankFixed(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.db.setXP(member1, 300)
 	h.db.setXP(member2, 200)
 	h.reports.fixed = map[snowflake.ID]int{member1: 1204}
@@ -526,7 +526,7 @@ func TestRankFixed(t *testing.T) {
 		}
 	}
 	bug, both := []card.Icon{card.IconBug}, []card.Icon{card.IconClock, card.IconBug}
-	joined := clk.now().AddDate(-2, 0, -1)
+	joined := clk.Now().AddDate(-2, 0, -1)
 	mine := rankCall{by: member1, perms: permSend}
 	check("own", e.run(mine), bug, "1,204 fixed/1,204;", ", 1,204 fixed")
 	mine.joined = joined.Format(`"` + time.RFC3339 + `"`)
@@ -558,7 +558,7 @@ func TestRankFixed(t *testing.T) {
 // TestRankViewKeepsMember: building the view leaves the interaction's member as it was.
 func TestRankViewKeepsMember(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	nick, avatar := "nick", "abc"
 	mem := &discord.Member{Nick: &nick, Avatar: &avatar}
 	who := h.m.memberOf(discord.User{ID: member1, Username: "u"}, mem)
@@ -582,7 +582,7 @@ func TestRankLocale(t *testing.T) {
 	})
 	shared := i18ntest.NewSharedLocale("en")
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.m.locales = i18n.NewLocales(cat, shared)
 	h.db.setXP(member1, 300)
 	e := newRankEnv(t, h)
@@ -594,7 +594,7 @@ func TestRankLocale(t *testing.T) {
 		t.Errorf("public, member in de, server en: %+v, want English", mc)
 	}
 	shared.Set("de")
-	clk.add(time.Minute)
+	clk.Advance(time.Minute)
 	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "en-US", public: true}); rankOf(t, mc).Level != "Stufe 2" || mc.ephemeral {
 		t.Errorf("public, member in en, server de: %+v, want German", mc)
 	}
@@ -612,7 +612,7 @@ func TestRankLocale(t *testing.T) {
 func TestRankPseudo(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarnessIn(t, enabled(), clk.now, maxHeld, i18ntest.Pseudo(t))
+	h := newHarnessIn(t, enabled(), clk.Now, maxHeld, i18ntest.Pseudo(t))
 	h.db.setXP(member1, 300)
 	h.db.setXP(member2, 0)
 	e := newRankEnv(t, h)

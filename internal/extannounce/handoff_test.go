@@ -109,9 +109,9 @@ func TestHandoffListed(t *testing.T) {
 func TestInsertPostOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	c := extindex.ChangeSet{ID: 41, URL: testURL, At: h.clock.t, Changes: []extindex.Change{update("Alpha")}}
+	c := extindex.ChangeSet{ID: 41, URL: testURL, At: h.clock.Now(), Changes: []extindex.Change{update("Alpha")}}
 	for range 2 {
-		if err := insertPost(h.ctx, h.pool, testGuild, &c, h.clock.t); err != nil {
+		if err := insertPost(h.ctx, h.pool, testGuild, &c, h.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestHandoffBacklog(t *testing.T) {
 	h := seeded(t)
 	for code := int64(6); code <= 12; code++ {
 		h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: code}))
-		h.clock.t = h.clock.t.Add(h.untilDue())
+		h.clock.Advance(h.untilDue())
 		if err := h.idx.Poll(h.ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -181,13 +181,13 @@ func TestHandoffExpired(t *testing.T) {
 	t.Parallel()
 	h := seeded(t)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}))
-	h.clock.t = h.clock.t.Add(h.untilDue())
+	h.clock.Advance(h.untilDue())
 	if err := h.idx.Poll(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	extindextest.AgeChanges(t, h.pool, testGuild, 8*24*time.Hour)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 7}))
-	h.clock.t = h.clock.t.Add(25 * time.Hour) // the index's daily purge is due
+	h.clock.Advance(25 * time.Hour) // the index's daily purge is due
 	if err := h.idx.Poll(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestHandoffExpired(t *testing.T) {
 	if n := len(h.logs.warnings()); n != 1 {
 		t.Errorf("warned %d times", n)
 	}
-	h.clock.t = h.clock.t.Add(droppedFor)
+	h.clock.Advance(droppedFor)
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 		t.Errorf("health an hour later = %+v", hl)
 	}
@@ -220,13 +220,13 @@ func TestHandoffExpiredEmpty(t *testing.T) {
 	t.Parallel()
 	h := seeded(t)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}))
-	h.clock.t = h.clock.t.Add(h.untilDue())
+	h.clock.Advance(h.untilDue())
 	if err := h.idx.Poll(h.ctx); err != nil {
 		t.Fatal(err)
 	}
 	gone := extindextest.Changes(t, h.pool, testGuild)[0].ID
 	extindextest.AgeChanges(t, h.pool, testGuild, 8*24*time.Hour)
-	h.clock.t = h.clock.t.Add(25 * time.Hour) // the index's daily purge is due; nothing new published
+	h.clock.Advance(25 * time.Hour) // the index's daily purge is due; nothing new published
 	if err := h.idx.Poll(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestRemovedHeldUntilPoll(t *testing.T) {
 	h.failChannel()
 	h.publish(6)
 	h.setRepos()
-	h.clock.t = h.clock.t.Add(time.Hour)
+	h.clock.Advance(time.Hour)
 	h.dc.fail = nil
 	if err := h.m.run(h.ctx); err != nil { // no poll yet
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func TestReaddedAfterPoll(t *testing.T) {
 	h.failChannel()
 	h.publish(6)
 	h.setRepos()
-	h.clock.t = h.clock.t.Add(time.Hour)
+	h.clock.Advance(time.Hour)
 	if err := h.idx.Poll(h.ctx); err != nil { // the poll sees the removal; the module doesn't run
 		t.Fatal(err)
 	}
@@ -394,12 +394,12 @@ func TestDatabaseOutage(t *testing.T) {
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}))
 	down := h.closedPool()
 	log := h.m.log
-	idx := extindex.New(h.ix, nil, down, testGuild, h.srv, h.clock.now, log)
+	idx := extindex.New(h.ix, nil, down, testGuild, h.srv, h.clock.Now, log)
 	m := New(Deps{
 		Settings: h.set, Pool: down, GuildID: testGuild, Index: idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
-		Would: &h.would, Now: h.clock.now, Log: log,
+		Would: &h.would, Now: h.clock.Now, Log: log,
 	})
-	h.clock.t = h.clock.t.Add(h.untilDue())
+	h.clock.Advance(h.untilDue())
 	if err := idx.Poll(h.ctx); err == nil {
 		t.Error("poll succeeded without a database")
 	}
@@ -438,7 +438,7 @@ func TestHandoffContextEnded(t *testing.T) {
 	t.Parallel()
 	h := seeded(t)
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: 6}))
-	h.clock.t = h.clock.t.Add(h.untilDue())
+	h.clock.Advance(h.untilDue())
 	if err := h.idx.Poll(h.ctx); err != nil {
 		t.Fatal(err)
 	}

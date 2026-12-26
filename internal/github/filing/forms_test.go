@@ -51,7 +51,7 @@ func TestForms(t *testing.T) {
 	}
 
 	// Nothing changed: one conditional request for a target with a directory.
-	e.clk.add(formsEvery)
+	e.clk.Advance(formsEvery)
 	e.step()
 	if got := asks(e.gh.requests()); !slices.Equal(got, []string{app, docs, owner}) {
 		t.Errorf("unchanged, asked %q", got)
@@ -65,7 +65,7 @@ func TestForms(t *testing.T) {
 			"odd.yml": "name: Odd\nbody:\n  - type: slider\n    attributes: {label: x}\n",
 		}
 	})
-	e.clk.add(formsEvery)
+	e.clk.Advance(formsEvery)
 	e.step()
 	reqs := asks(e.gh.requests())
 	if len(reqs) != 7 || slices.Contains(reqs, "/repositories/11/git/blobs/"+sha(simpleForm)) ||
@@ -98,7 +98,7 @@ func TestForms(t *testing.T) {
 		e.gh.repos[0].files["bug.yml"] = simpleForm + "# changed\n"
 		e.gh.status["/repositories/11/git/blobs/"+sha(simpleForm+"# changed\n")] = http.StatusBadGateway
 	})
-	e.clk.add(formsEvery)
+	e.clk.Advance(formsEvery)
 	e.step()
 	if got := asks(e.gh.requests()); !slices.Contains(got, docs) {
 		t.Errorf("the next target wasn't read: %q", got)
@@ -130,7 +130,7 @@ func TestFormsUnread(t *testing.T) {
 		t.Errorf("problems after one read %q", got)
 	}
 	for range failingAfter - 1 {
-		e.clk.add(formsEvery)
+		e.clk.Advance(formsEvery)
 		e.step()
 	}
 	if got := e.problems(); !slices.Equal(got, []string{"Example/App: Issue forms: Access refused"}) {
@@ -138,7 +138,7 @@ func TestFormsUnread(t *testing.T) {
 	}
 	// A file in the folder's place is answered as an object.
 	e.gh.edit(func() { e.gh.status[listing] = http.StatusOK })
-	e.clk.add(formsEvery)
+	e.clk.Advance(formsEvery)
 	e.step()
 	f, _ = call[Forms](e, "GET "+PathForms, nil)
 	if len(f.Failed) != 1 || f.Failed[0].Problem != "GitHub's answer can't be read. .github/ISSUE_TEMPLATE has to be a folder." {

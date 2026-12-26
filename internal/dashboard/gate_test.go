@@ -22,7 +22,7 @@ func TestCSRFNoSideEffects(t *testing.T) {
 	h := newHarness(t, "", things())
 	ck := h.signIn(60, false)
 	seen := h.seenAt(ck)
-	h.clock.advance(10 * time.Minute) // touch and recheck both due
+	h.clock.Advance(10 * time.Minute) // touch and recheck both due
 	for _, hdr := range []map[string]string{
 		{"Sec-Fetch-Site": "cross-site"},
 		{dashboard.CSRFHeader: ""},
@@ -48,7 +48,7 @@ func TestStaleAdmin(t *testing.T) {
 	h := newHarness(t, "", things())
 	ck := h.signIn(61, true)
 	expect(t, "admin patch", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: ck}), http.StatusOK, "")
-	h.clock.advance(31 * time.Second) // the fake answers non-admin
+	h.clock.Advance(31 * time.Second) // the fake answers non-admin
 	expect(t, "patch after losing admin", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: ck}),
 		http.StatusForbidden, "missing_capability")
 	if n := h.access.callCount(); n != 1 {
@@ -64,7 +64,7 @@ func TestRecheckPerUser(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", things())
 	refused, allowed := h.signIn(62, false), h.signIn(63, false)
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	release, started := make(chan struct{}), make(chan struct{}, 4)
 	h.access.set(func(f *fakeAccess) {
 		f.hold, f.started, f.refuse = release, started, map[snowflake.ID]bool{62: true}
@@ -103,7 +103,7 @@ func TestDiscordBackoff(t *testing.T) {
 	h := newHarness(t, "", things())
 	ck, other := h.signIn(64, false), h.signIn(65, false)
 	h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	post := func(name string, ck *http.Cookie, status, calls int) {
 		t.Helper()
 		code := ""
@@ -116,11 +116,11 @@ func TestDiscordBackoff(t *testing.T) {
 		}
 	}
 	post("first", ck, 503, 1)
-	h.clock.advance(9 * time.Second)
+	h.clock.Advance(9 * time.Second)
 	post("within 10 s", ck, 503, 1)
 	post("another user", other, 503, 2)
 	h.access.set(func(f *fakeAccess) { f.err = nil })
-	h.clock.advance(time.Second)
+	h.clock.Advance(time.Second)
 	post("after 10 s", ck, 200, 3)
 }
 
@@ -130,7 +130,7 @@ func TestRevokedOnRead(t *testing.T) {
 	h := newHarness(t, "", things())
 	ck := h.signIn(66, false)
 	h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{66: true} })
-	h.clock.advance(6 * time.Minute)
+	h.clock.Advance(6 * time.Minute)
 	expect(t, "read", h.do(req{method: "GET", path: "/api/m/things/things/1", ck: ck}), http.StatusUnauthorized, "revoked")
 	if got := h.audit(); len(got) != 2 || got[1] != "66 GET /api/m/things/things/{id} things 401 Access revoked" {
 		t.Errorf("audit %q", got)

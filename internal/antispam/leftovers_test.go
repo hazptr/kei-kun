@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -24,7 +25,7 @@ func sentNow(n int, channelID snowflake.ID, content string) discord.Message {
 // sweep ends the minute after the ban and runs the job's work.
 func (h *harness) sweep(tb testing.TB) {
 	tb.Helper()
-	h.clock.advance(recentFor)
+	h.clock.Advance(recentFor)
 	h.svc.m.deleteLeftovers(tb.Context())
 	h.svc.flush()
 }
@@ -67,13 +68,13 @@ func TestLeftovers(t *testing.T) {
 	h.gone(chanA, messageID(1), messageID(2))
 	h.gone(honeypotCh, messageID(6))
 
-	h.clock.advance(recentFor - time.Second)
+	h.clock.Advance(recentFor - time.Second)
 	h.svc.m.deleteLeftovers(t.Context())
 	h.svc.flush()
 	if got := deletedIDs(h); len(got) != 0 {
 		t.Fatalf("deleted %v within the minute, want none", got)
 	}
-	h.clock.advance(time.Second)
+	h.clock.Advance(time.Second)
 	h.svc.m.deleteLeftovers(t.Context())
 	h.svc.flush()
 	if b := h.rest.BulkDeletes(); len(b) != 0 {
@@ -234,7 +235,7 @@ func TestAfterBanEnds(t *testing.T) {
 	h := newHarness(t, defaultRules())
 	h.send(message(1, honeypotCh, spamText))
 	h.gone(honeypotCh, messageID(1))
-	h.clock.advance(recentFor)
+	h.clock.Advance(recentFor)
 	h.send(sentNow(60, chanA, "hi"))
 	h.sweep(t)
 	if got := deletedIDs(h); len(got) != 0 {
@@ -337,8 +338,8 @@ func TestLeftoverJob(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeREST{}
-		tc := &testClock{t: clock()}
-		m, _ := fakeModule(r, nil, tc.now)
+		tc := clocktest.New(clock())
+		m, _ := fakeModule(r, nil, tc.Now)
 		ctx, cancel := context.WithCancel(t.Context())
 		for _, j := range m.Jobs() {
 			go func() { _ = j.Run(ctx) }()
@@ -348,7 +349,7 @@ func TestLeftoverJob(t *testing.T) {
 		if got := r.deletedIDs(); len(got) != 0 {
 			t.Errorf("deleted %v at the ban, want none", got)
 		}
-		tc.advance(recentFor)
+		tc.Advance(recentFor)
 		time.Sleep(leftoverTick)
 		synctest.Wait()
 		if got := r.deletedIDs(); !slices.Equal(got, []snowflake.ID{messageID(1)}) {
@@ -368,8 +369,8 @@ func TestLeftoversConcurrent(t *testing.T) {
 	t.Parallel()
 	const members = 20
 	r := &fakeREST{}
-	tc := &testClock{t: clock()}
-	m, _, _ := fakeModuleClient(r, nil, tc.now)
+	tc := clocktest.New(clock())
+	m, _, _ := fakeModuleClient(r, nil, tc.Now)
 	ctx := t.Context()
 	go func() { _ = m.queue.Job().Run(ctx) }()
 	done := make(chan struct{})
@@ -402,7 +403,7 @@ func TestLeftoversConcurrent(t *testing.T) {
 		waitFor(t, done, "the messages")
 	}
 	waitFor(t, m.queue.Settled(), "the bans")
-	tc.advance(recentFor)
+	tc.Advance(recentFor)
 	m.deleteLeftovers(ctx)
 	waitFor(t, m.queue.Settled(), "the deletes")
 	got := r.deletedIDs()

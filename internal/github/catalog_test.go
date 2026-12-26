@@ -168,7 +168,7 @@ func formBody(value string) string {
 // catalog runs the catalog job once, the clock moved by d first.
 func (h *syncHarness) catalog(d time.Duration) {
 	h.t.Helper()
-	h.clk.add(d)
+	h.clk.Advance(d)
 	if err := h.m.catalogRun(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestOpenIssuesNotOK(t *testing.T) {
 
 	noToken := New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Catalog: h.cat, Issues: extissues.New(),
-		Would: &shadowlogtest.Log{}, Now: h.clk.now, Log: h.m.log,
+		Would: &shadowlogtest.Log{}, Now: h.clk.Now, Log: h.m.log,
 	})
 	if jobs := noToken.Jobs(); len(jobs) != 0 { // nothing builds or publishes
 		t.Errorf("jobs without a token = %v", jobs)
@@ -523,7 +523,7 @@ func TestCatalogErrorKeepsMap(t *testing.T) {
 	h.run(pollEvery)
 	boom := errors.New("boom")
 	h.cat.fail(boom)
-	h.clk.add(catalogEvery) // the catalog is read again
+	h.clk.Advance(catalogEvery) // the catalog is read again
 	if err := h.m.catalogRun(h.ctx); !errors.Is(err, boom) {
 		t.Fatalf("catalogRun = %v", err)
 	}
@@ -671,7 +671,7 @@ func TestCatalogFloor(t *testing.T) {
 	h.cat.set(catalogFixture()...)
 	h.run(0)
 	// The first build takes 20 s: the floor is a minute.
-	h.cat.setHook(func(context.Context) { h.clk.add(20 * time.Second) })
+	h.cat.setHook(func(context.Context) { h.clk.Advance(20 * time.Second) })
 	h.catalog(0)
 	h.cat.setHook(nil)
 	built := h.m.catalog.Load().built
@@ -714,7 +714,7 @@ func TestCatalogDeadline(t *testing.T) {
 	h.m.catalogBudget = 50 * time.Millisecond
 	h.cat.setHook(func(ctx context.Context) { <-ctx.Done() })
 	h.cat.fail(context.DeadlineExceeded) // what a read cut by its context returns
-	h.clk.add(catalogEvery)
+	h.clk.Advance(catalogEvery)
 	if err := h.m.catalogRun(h.ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("catalogRun = %v", err)
 	}

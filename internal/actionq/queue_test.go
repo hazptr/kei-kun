@@ -16,6 +16,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
@@ -40,24 +41,6 @@ func newActionQueue(now func() time.Time, maxBytes int64, log *slog.Logger) *Que
 
 // clock is the queue's clock in tests.
 func clock() time.Time { return time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC) }
-
-// testClock is the queue's clock: clock() until a test moves it on.
-type testClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *testClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *testClock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // logRecorder is a slog handler that keeps every record.
 type logRecorder struct {
@@ -232,8 +215,8 @@ func TestQueueBanCap(t *testing.T) {
 func TestQueueOverflow(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
+	tc := clocktest.New(clock())
+	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
 	noop := func(context.Context) error { return nil }
 	for i := range actionQueueSize {
 		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i % 7), Run: noop, Drop: func() int {
@@ -252,7 +235,7 @@ func TestQueueOverflow(t *testing.T) {
 	}
 	state, text, qh := healthtest.Queue(t, q)
 	want := core.QueueHealth{
-		Label: qh.Label, Waiting: actionQueueSize, Max: actionQueueSize, OldestAt: tc.now(), Dropped: 8, DroppedProtected: 8,
+		Label: qh.Label, Waiting: actionQueueSize, Max: actionQueueSize, OldestAt: tc.Now(), Dropped: 8, DroppedProtected: 8,
 	}
 	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
 		t.Errorf("health = %v %q %+v; want Degraded, full, %+v", state, text, qh, want)
@@ -261,7 +244,7 @@ func TestQueueOverflow(t *testing.T) {
 		t.Errorf("warnings = %d, want 1 for the drops", n)
 	}
 
-	tc.advance(3 * time.Minute)
+	tc.Advance(3 * time.Minute)
 	if state, detail, _ := healthtest.Queue(t, q); state != core.StateDegraded || detail != "Busy: 1,000 waiting" {
 		t.Errorf("health 3m on = %v %q, want Degraded by the backlog", state, detail)
 	}
@@ -270,14 +253,14 @@ func TestQueueOverflow(t *testing.T) {
 // TestQueueBacklogAge: one action queued for two minutes makes health Degraded.
 func TestQueueBacklogAge(t *testing.T) {
 	t.Parallel()
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, actionQueueBytes, slog.New(&logRecorder{}))
+	tc := clocktest.New(clock())
+	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(&logRecorder{}))
 	q.Enqueue(t.Context(), Item{Key: 1, Run: func(context.Context) error { return nil }})
 	if state, _, _ := healthtest.Queue(t, q); state != core.StateOK {
 		t.Errorf("state = %v, want ok", state)
 	}
-	queued := tc.now()
-	tc.advance(backlogAge)
+	queued := tc.Now()
+	tc.Advance(backlogAge)
 	state, text, qh := healthtest.Queue(t, q)
 	if state != core.StateDegraded || text != "Busy: 1 waiting" || !qh.OldestAt.Equal(queued) {
 		t.Errorf("health = %v %q %+v, want Degraded by age", state, text, qh)
@@ -538,8 +521,8 @@ func TestNewValidates(t *testing.T) {
 func TestDropOfNothing(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
+	tc := clocktest.New(clock())
+	q := newActionQueue(tc.Now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
 	noop := func(context.Context) error { return nil }
 	for i := range actionQueueSize / 2 {
 		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i + 1), Low: true, Run: noop})
@@ -551,7 +534,7 @@ func TestDropOfNothing(t *testing.T) {
 		t.Errorf("after a refusal of nothing: %q, reason %q; want no drop", detail, q.Stats().Reason)
 	}
 	q.Enqueue(t.Context(), Item{Key: 2, Low: true, Run: noop, Drop: func() int { return 1 }})
-	tc.advance(time.Second)
+	tc.Advance(time.Second)
 	q.Enqueue(t.Context(), nothing)
 	if st := q.Stats(); st.Dropped != 1 || st.Reason != "low-priority share full" {
 		t.Errorf("stats %+v, want the real drop and its reason", st)

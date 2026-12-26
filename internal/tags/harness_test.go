@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -43,17 +44,9 @@ const (
 	threadA   = snowflake.ID(1215000000000000052)
 )
 
-// clock is the tests' settable clock.
-type clock struct{ ns atomic.Int64 }
-
-func newClock() *clock {
-	c := &clock{}
-	c.ns.Store(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC).UnixNano())
-	return c
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 }
-
-func (c *clock) now() time.Time          { return time.Unix(0, c.ns.Load()).UTC() }
-func (c *clock) advance(d time.Duration) { c.ns.Add(int64(d)) }
 
 // settable is a settings source the test changes.
 type settable struct{ p atomic.Pointer[Settings] }
@@ -121,7 +114,7 @@ type env struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	set    *settable
-	clk    *clock
+	clk    *clocktest.Clock
 	logs   *logBuf
 	would  shadowlogtest.Log
 	people *fakePeople
@@ -169,8 +162,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	e.m = New(Deps{
 		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
-		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.now,
-		PostHere: postheretest.With(t, c, testLocales{i18ntest.Fixed{Printer: o.printer}}, nil, e.clk.now),
+		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.Now,
+		PostHere: postheretest.With(t, c, testLocales{i18ntest.Fixed{Printer: o.printer}}, nil, e.clk.Now),
 		Taken:    o.taken, TakenFix: core.FixSetting("other", "names"),
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

@@ -576,7 +576,7 @@ func TestHoneypotBurstActsOnce(t *testing.T) {
 	}
 
 	// Once the user is no longer recent, a new honeypot message acts again, numbered on.
-	h.clock.advance(recentFor + time.Second)
+	h.clock.Advance(recentFor + time.Second)
 	before := len(h.rest.Calls())
 	h.send(message(4, honeypotCh, spamText))
 	if got := h.rest.Methods()[before:]; !slices.Equal(got, []string{"AddBan", "CreateMessage"}) {

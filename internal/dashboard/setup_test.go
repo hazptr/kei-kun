@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -24,7 +25,7 @@ func (r report) Report() permissions.Report { return permissions.Report(r) }
 
 // setupDashboard is a dashboard with over's permissions report (nil: none),
 // no session store, on the clock c (nil: time.Now).
-func setupDashboard(t *testing.T, over dashboard.Deps, c *clock) *dashboard.Dashboard {
+func setupDashboard(t *testing.T, over dashboard.Deps, c *clocktest.Clock) *dashboard.Dashboard {
 	t.Helper()
 	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
 	if err != nil {
@@ -144,7 +145,7 @@ func TestSetupRouteRateLimit(t *testing.T) {
 			t.Fatalf("request %d: %d %s", i+1, rec.Code, rec.Body)
 		}
 	}
-	c.advance(20 * time.Second)
+	c.Advance(20 * time.Second)
 	rec := getSetup(t, d, "192.0.2.1:5678")
 	if rec.Code != http.StatusTooManyRequests || rec.Body.String() != limited || rec.Header().Get("Retry-After") != "40" {
 		t.Errorf("61st: %d %v %s", rec.Code, rec.Header(), rec.Body)
@@ -152,13 +153,13 @@ func TestSetupRouteRateLimit(t *testing.T) {
 	if rec := getSetup(t, d, "192.0.2.2:1234"); rec.Code != http.StatusOK {
 		t.Errorf("other address: %d %s", rec.Code, rec.Body)
 	}
-	c.advance(40 * time.Second)
+	c.Advance(40 * time.Second)
 	if rec := getSetup(t, d, "192.0.2.1:1234"); rec.Code != http.StatusOK {
 		t.Errorf("next window: %d %s", rec.Code, rec.Body)
 	}
 
 	// No overall cap: 2000 requests from 40 addresses in one window all pass.
-	c.advance(time.Minute)
+	c.Advance(time.Minute)
 	for i := range 2000 {
 		addr := fmt.Sprintf("198.51.100.%d:1", i/50)
 		if rec := getSetup(t, d, addr); rec.Code != http.StatusOK {

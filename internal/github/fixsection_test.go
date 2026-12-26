@@ -124,7 +124,7 @@ func TestFixesPageMany(t *testing.T) {
 	h.say(hintChan, fixA, "#1")
 	h.closeIssue(1, "completed", "pr")
 	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
-		SELECT $1, $2, 1, n, $3, $3 FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, h.clk.now(), maxFixChannels+4); err != nil {
+		SELECT $1, $2, 1, n, $3, $3 FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, h.clk.Now(), maxFixChannels+4); err != nil {
 		t.Fatal(err)
 	}
 	h.fixes(0)
@@ -190,7 +190,7 @@ func TestFixedReplyFits(t *testing.T) {
 		h.client.Caches.AddMember(discord.Member{GuildID: testGuild, User: discord.User{ID: fixA + snowflake.ID(i)}})
 		ms[i] = dueMention{
 			fix:      fix{refKey: refKey{appRepo, i + 1}, reason: FixStatusOut, title: long, packages: []fixPackage{{Name: long, Version: long}, {Name: long, Version: long}, {Name: long, Version: long}}},
-			repoName: strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), asker: fixA + snowflake.ID(i), askedAt: h.clk.now().Add(-time.Hour),
+			repoName: strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100), asker: fixA + snowflake.ID(i), askedAt: h.clk.Now().Add(-time.Hour),
 		}
 	}
 	mc, kept, pings := h.m.fixedMessage(&s, ms)

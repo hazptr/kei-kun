@@ -75,7 +75,7 @@ func TestAnswerReserve(t *testing.T) {
 	t.Parallel()
 	var remaining atomic.Int32
 	f := newFake(t, func(f *fake, w http.ResponseWriter, _ *http.Request, _ string) {
-		rateHeaders(w, int(remaining.Load()), f.clk.now().Add(20*time.Minute))
+		rateHeaders(w, int(remaining.Load()), f.clk.Now().Add(20*time.Minute))
 		_, _ = io.WriteString(w, `{"number": 1}`)
 	})
 	issue := func(kind Kind) error { _, err := f.c.Issue(t.Context(), kind, 42, 1); return err }
@@ -189,7 +189,7 @@ func TestUsedUpLimit(t *testing.T) {
 					}
 					return
 				}
-				rateHeaders(w, 0, f.clk.now().Add(tt.reset))
+				rateHeaders(w, 0, f.clk.Now().Add(tt.reset))
 				w.Header().Set("X-RateLimit-Resource", tt.resource)
 				if tt.retryAfter != "" {
 					w.Header().Set("Retry-After", tt.retryAfter)
@@ -204,7 +204,7 @@ func TestUsedUpLimit(t *testing.T) {
 				first, other = issue, query
 			}
 			var rl *RateLimitError
-			if err := first(); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.now().Add(tt.wait)) {
+			if err := first(); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.Now().Add(tt.wait)) {
 				t.Fatalf("err = %v (%+v), want a wait of %v", err, rl, tt.wait)
 			}
 			hits := f.hits.Load()
@@ -214,7 +214,7 @@ func TestUsedUpLimit(t *testing.T) {
 			if err := other(); errors.As(err, &rl) != tt.all || (err == nil) == tt.all {
 				t.Errorf("the other kind of request: %v, want all held %v", err, tt.all)
 			}
-			f.clk.add(tt.wait)
+			f.clk.Advance(tt.wait)
 			if err := first(); err != nil {
 				t.Errorf("after the wait: %v", err)
 			}
@@ -251,7 +251,7 @@ func TestLimitWithoutTime(t *testing.T) {
 			var refused atomic.Bool
 			f := newFake(t, func(f *fake, w http.ResponseWriter, r *http.Request, _ string) {
 				query := r.URL.Path == "/graphql"
-				rateHeaders(w, 4000, f.clk.now().Add(time.Hour))
+				rateHeaders(w, 4000, f.clk.Now().Add(time.Hour))
 				if query {
 					w.Header().Set("X-RateLimit-Resource", "graphql")
 				}
@@ -278,7 +278,7 @@ func TestLimitWithoutTime(t *testing.T) {
 				if !errors.As(err, &se) || se.Code != tt.status {
 					t.Errorf("err = %v, want HTTP %d", err, tt.status)
 				}
-			} else if !errors.As(err, &rl) || !rl.Until.Equal(f.clk.now().Add(time.Minute)) {
+			} else if !errors.As(err, &rl) || !rl.Until.Equal(f.clk.Now().Add(time.Minute)) {
 				t.Errorf("err = %v (%+v), want a wait of a minute", err, rl)
 			} else if want := cmp.Or(tt.text, "rate limited"); rl.Code != tt.status || err.Error() != want {
 				t.Errorf("err = %q with status %d, want %q with %d", err, rl.Code, want, tt.status)
@@ -294,7 +294,7 @@ func TestLimitWithoutTime(t *testing.T) {
 			if errors.As(again, &rl) && rl.Code != 0 {
 				t.Errorf("held before sending, with status %d", rl.Code)
 			}
-			f.clk.add(time.Minute)
+			f.clk.Advance(time.Minute)
 			if err := first(); err != nil {
 				t.Errorf("a minute later: %v", err)
 			}
@@ -331,14 +331,14 @@ func TestLimitWithoutTimeRepeats(t *testing.T) {
 			t.Helper()
 			for range 3 { // the first is sent, the others wait
 				var rl *RateLimitError
-				if err := first(); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.now().Add(want)) {
+				if err := first(); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.Now().Add(want)) {
 					t.Fatalf("query %v: err = %v (%+v), want a wait of %v", query, err, rl, want)
 				}
 			}
 			if err := other(); err != nil { // and says nothing of the refused queue
 				t.Errorf("query %v: the other queue: %v", query, err)
 			}
-			f.clk.add(want)
+			f.clk.Advance(want)
 		}
 		waits := []time.Duration{1, 2, 4, 8, 16, 32, 60, 60}
 		for _, minutes := range waits {
@@ -368,7 +368,7 @@ func TestQueryReserves(t *testing.T) {
 			if resource == spent {
 				remaining = 499
 			}
-			rateHeaders(w, remaining, f.clk.now().Add(time.Hour))
+			rateHeaders(w, remaining, f.clk.Now().Add(time.Hour))
 			w.Header().Set("X-RateLimit-Resource", resource)
 			_, _ = io.WriteString(w, body)
 		})

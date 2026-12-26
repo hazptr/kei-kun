@@ -147,7 +147,7 @@ func TestStepShadow(t *testing.T) {
 	if logs := e.logs.String(); strings.Count(logs, "level=INFO "+line) != 1 || strings.Count(logs, "level=DEBUG "+line) != 2 {
 		t.Errorf("want one Info line and two at Debug:\n%s", logs)
 	}
-	e.clk.advance(reply.LogEvery)
+	e.clk.Advance(reply.LogEvery)
 	e.step(chanA, "help")
 	if !strings.Contains(e.logs.String(), "unlogged=2") {
 		t.Errorf("no count of the unlogged ones:\n%s", e.logs)
@@ -177,9 +177,9 @@ func TestStepShadowAsOn(t *testing.T) {
 	step("first", chanA, "help", 1)
 	step("in its cooldown", chanA, "help", 0)
 	step("another channel", chanB, "help", 1)
-	e.clk.advance(10 * time.Second)
+	e.clk.Advance(10 * time.Second)
 	step("after it", chanA, "help", 1)
-	e.m.cool.Pause(chanB, e.clk.now())
+	e.m.cool.Pause(chanB, e.clk.Now())
 	step("paused", chanB, "say x", 0)
 	e.wantSent("Shadow", 0)
 }
@@ -256,7 +256,7 @@ func TestStepCooldown(t *testing.T) {
 	e.wantStep(core.Claim, chanB, "alpha")
 	e.wantStep(core.Claim, chanA, "beta")
 	e.wantSent("another channel and another rule", 3)
-	e.clk.advance(10 * time.Second)
+	e.clk.Advance(10 * time.Second)
 	e.wantStep(core.Claim, chanA, "alpha")
 	e.wantSent("after the cooldown", 4)
 	if r, _ := e.rule(id); r.Uses != 3 {
@@ -456,7 +456,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	e.wantSent("while paused", 1)
 	e.wantStep(core.Claim, chanB, "help")
 	e.wantSent("another channel", 2)
-	e.clk.advance(reply.PauseFor)
+	e.clk.Advance(reply.PauseFor)
 	e.wantStep(core.Claim, chanA, "help")
 	e.wantSent("after the pause", 3)
 }
@@ -486,7 +486,7 @@ func TestStepGivesCooldownBack(t *testing.T) {
 		e := newEnv(t)
 		e.add(in)
 		e.step(chanA, "help")
-		e.clk.advance(maxAge + time.Second)
+		e.clk.Advance(maxAge + time.Second)
 		e.start()
 		e.settle()
 		e.wantSent("expired", 0)

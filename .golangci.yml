@@ -438,7 +438,7 @@ linters:
         # database. A strict list, so a new import is a decision.
         githubapi-no-features:
           list-mode: strict
-          files: ["**/internal/githubapi/**"]
+          files: ["**/internal/githubapi/**", "!$test"]
           allow:
             - $gostd
             - github.com/hazptr/kei-kun/internal/githubapi
@@ -572,6 +572,8 @@ linters:
           files: ["$all", "!$test", "!**/internal/healthtest/*.go", "!**/internal/posthere/postheretest/*.go"]
           deny:
             - pkg: github.com/hazptr/kei-kun/internal/goldentest$
+              desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/clocktest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/healthtest$
               desc: test-only package; import it from _test.go files

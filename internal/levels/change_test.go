@@ -811,7 +811,7 @@ func TestChangePost(t *testing.T) {
 	t.Parallel()
 	e := edit(member1, XPSet, 5)
 	e.reason = "too *much* @everyone"
-	now := newClock().now()
+	now := newClock().Now()
 	post := xpPost(i18ntest.Catalog(t).Printer().Text, e, xpEdited{old: 1500, new: 5}, now)
 	if len(post.Embeds) != 1 || post.AllowedMentions == nil || len(post.AllowedMentions.Parse) != 0 {
 		t.Fatalf("post %+v", post)

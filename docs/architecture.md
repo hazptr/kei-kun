@@ -207,6 +207,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `discordtest` | A fake of Discord's REST API with a real client around it. |
 | `healthtest` | Compares a module's health reports with its golden file. |
 | `goldentest` | Compares a test's output with a file in its package's testdata. |
+| `clocktest` | A clock that moves only when a test moves it. |
 | `i18n/i18ntest`, `settings/settingstest` | The message catalog, and checks of a settings group, in tests. |
 | `access/accesstest`, `cases/casestest`, `extindex/extindextest`, `posthere/postheretest`, `shadowlog/shadowlogtest` | Test helpers of the package they are in. |
 

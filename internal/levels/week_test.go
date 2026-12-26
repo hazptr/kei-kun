@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/posthere/postheretest"
@@ -25,7 +26,7 @@ import (
 const untilMonday = 12 * time.Hour
 
 // sunday's and monday's weeks are the one newClock starts in and the next.
-func sundaysWeek() week { return weekOf(newClock().now()) }
+func sundaysWeek() week { return weekOf(newClock().Now()) }
 func mondaysWeek() week { return sundaysWeek() + 7 }
 
 // weekRow is a member's xp row with its week, 0 for none.
@@ -156,10 +157,10 @@ func TestFlushWeekTurn(t *testing.T) {
 	fails := func() error { return errDown }
 	for _, c := range []struct {
 		name string
-		run  func(t *testing.T, h *harness, clk *clock, f *flakyFlush)
+		run  func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush)
 		want weekRow
 	}{
-		{"saved on both sides", func(t *testing.T, h *harness, clk *clock, _ *flakyFlush) {
+		{"saved on both sides", func(t *testing.T, h *harness, clk *clocktest.Clock, _ *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
 			h.say(t, member1, chanA)
@@ -167,24 +168,24 @@ func TestFlushWeekTurn(t *testing.T) {
 			if got := storedWeek(t, h.pool(t), member1); got != (weekRow{40, sundaysWeek(), 40}) {
 				t.Errorf("on Sunday: %+v", got)
 			}
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.say(t, member1, chanA)
 			h.flushed(t)
 		}, weekRow{60, mondaysWeek(), 20}},
-		{"saved after the turn", func(t *testing.T, h *harness, clk *clock, _ *flakyFlush) {
+		{"saved after the turn", func(t *testing.T, h *harness, clk *clocktest.Clock, _ *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.flushed(t)
 		}, weekRow{20, sundaysWeek(), 20}},
-		{"one batch over the turn", func(t *testing.T, h *harness, clk *clock, _ *flakyFlush) {
+		{"one batch over the turn", func(t *testing.T, h *harness, clk *clocktest.Clock, _ *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.say(t, member1, chanA)
 			h.flushed(t)
 		}, weekRow{40, mondaysWeek(), 40}},
-		{"a kept batch of last week", func(t *testing.T, h *harness, clk *clock, f *flakyFlush) {
+		{"a kept batch of last week", func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
 			f.before = failOnce()
@@ -192,16 +193,16 @@ func TestFlushWeekTurn(t *testing.T) {
 			if h.m.kept == nil {
 				t.Fatal("no batch kept")
 			}
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.say(t, member1, chanA)
 			h.flushed(t)
 		}, weekRow{40, mondaysWeek(), 20}},
-		{"a kept batch after the new week began for them", func(t *testing.T, h *harness, clk *clock, f *flakyFlush) {
+		{"a kept batch after the new week began for them", func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
 			f.before = failOnce()
 			h.flushed(t)
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			other := pgFlush{pool: h.pool(t), guild: discordtest.GuildID} // another process
 			inTx(t, other, func(ctx context.Context, tx flushTx) error {
 				_, err := tx.addXP(ctx, []row{{user: member1, xp: 100, msgs: 1, week: mondaysWeek()}})
@@ -209,18 +210,18 @@ func TestFlushWeekTurn(t *testing.T) {
 			})
 			h.flushed(t)
 		}, weekRow{120, mondaysWeek(), 100}},
-		{"an outage over the turn", func(t *testing.T, h *harness, clk *clock, f *flakyFlush) {
+		{"an outage over the turn", func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush) {
 			t.Helper()
 			f.before = fails
 			for range 4 { // Sunday at 12:00 and 18:00, Monday at 0:00 and 6:00
 				h.say(t, member1, chanA)
 				h.flushed(t)
-				clk.add(untilMonday / 2)
+				clk.Advance(untilMonday / 2)
 			}
 			f.before = nil
 			h.flushed(t)
 		}, weekRow{80, mondaysWeek(), 60}}, // the first is the kept batch, the others wait in the buffer
-		{"an unclear commit", func(t *testing.T, h *harness, clk *clock, f *flakyFlush) {
+		{"an unclear commit", func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
 			f.after = failOnce()
@@ -229,19 +230,19 @@ func TestFlushWeekTurn(t *testing.T) {
 				t.Fatal("no batch kept")
 			}
 			h.flushed(t)
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.say(t, member1, chanA)
 			f.after = failOnce()
 			h.flushed(t)
 			h.say(t, member1, chanA)
 			h.flushed(t)
 		}, weekRow{60, mondaysWeek(), 40}},
-		{"the last save of both", func(t *testing.T, h *harness, clk *clock, f *flakyFlush) {
+		{"the last save of both", func(t *testing.T, h *harness, clk *clocktest.Clock, f *flakyFlush) {
 			t.Helper()
 			h.say(t, member1, chanA)
 			f.before = failOnce()
 			h.flushed(t)
-			clk.add(untilMonday)
+			clk.Advance(untilMonday)
 			h.say(t, member1, chanA)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -329,7 +330,7 @@ func TestWeekRace(t *testing.T) {
 			t.Errorf("first week: %+v, want %d", got, earned)
 		}
 	}
-	clk.add(untilMonday)
+	clk.Advance(untilMonday)
 	round()
 	for _, u := range users {
 		if got := storedWeek(t, pool, u); got != (weekRow{2 * (earned + given), mondaysWeek(), earned}) {
@@ -443,7 +444,7 @@ func TestRankWeek(t *testing.T) {
 	if a := e.run(rankCall{by: member1, perms: permSend, target: member2}); rankOf(t, a).Week != "" {
 		t.Errorf("nothing this week: %+v", a.rank)
 	}
-	clk.add(untilMonday)
+	clk.Advance(untilMonday)
 	shown("") // the award in memory was Sunday's
 	h.say(t, member1, chanA)
 	shown("40 XP this week") // one batch, for the week of its last award
@@ -453,7 +454,7 @@ func TestRankWeek(t *testing.T) {
 
 // weekEnv is a rankEnv over Postgres with 23 members this week, 5 of them tied across the first page's
 // end, each with much more XP in all; and rows the week doesn't show.
-func weekEnv(t *testing.T) (*rankEnv, *clock) {
+func weekEnv(t *testing.T) (*rankEnv, *clocktest.Clock) {
 	t.Helper()
 	pool, clk := testdb.Pool(t), newClock()
 	w := sundaysWeek()
@@ -529,7 +530,7 @@ func TestWeekBoard(t *testing.T) {
 		t.Errorf("past the end: %+v", last)
 	}
 
-	clk.add(untilMonday)
+	clk.Advance(untilMonday)
 	putWeek(t, e.h.pool(t), member2, weekRow{70, mondaysWeek(), 70})
 	for _, id := range []string{second.next.CustomID, second.prev.CustomID} {
 		if pg := at(id); fmt.Sprint(pg.users) != fmt.Sprint([]snowflake.ID{member2}) || pg.ranks[0] != 1 || !pg.prev.Disabled || !pg.next.Disabled {
@@ -542,7 +543,7 @@ func TestWeekBoard(t *testing.T) {
 // alone; on a posted page the line naming them stays through it, on a private one Post here returns.
 func TestWeekBoardEmpty(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member2, 500)
 	e := newRankEnv(t, h)
 	all := pageOf(t, e.board(boardCall{by: member1, perms: permSend}))
@@ -581,7 +582,7 @@ func TestWeekBoardEmpty(t *testing.T) {
 // TestWeekBoardPosted: Post here posts the week's page, whose buttons go on working for who asked.
 func TestWeekBoardPosted(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	for i := range 12 {
 		h.db.setXP(boardMember(i), int64(100+i))
 		h.db.setWeek(boardMember(i), sundaysWeek(), int64(50-i))

@@ -16,6 +16,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
@@ -84,8 +85,8 @@ func drops(q *Queue) dropState {
 func TestQueueBytesBound(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, 1000, slog.New(logs)) // not started: nothing leaves the queue
+	tc := clocktest.New(clock())
+	q := newActionQueue(tc.Now, 1000, slog.New(logs)) // not started: nothing leaves the queue
 	kept := func() int { t.Error("queued action dropped"); return 1 }
 	for i := range 4 {
 		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i), Low: true, Size: 100, Run: noop, Drop: kept})
@@ -121,7 +122,7 @@ func TestQueueBytesBound(t *testing.T) {
 	q.Enqueue(t.Context(), Item{Key: 21, Run: noop, Drop: kept}) // size 0: a slot only
 	state, text, qh := healthtest.Queue(t, q)
 	want := core.QueueHealth{
-		Label: qh.Label, Waiting: 9, Max: actionQueueSize, Bytes: 1000, OldestAt: tc.now(), Dropped: 4, DroppedProtected: 2,
+		Label: qh.Label, Waiting: 9, Max: actionQueueSize, Bytes: 1000, OldestAt: tc.Now(), Dropped: 4, DroppedProtected: 2,
 	}
 	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
 		t.Errorf("health = %v %q %+v, want Degraded, %+v", state, text, qh, want)
@@ -131,7 +132,7 @@ func TestQueueBytesBound(t *testing.T) {
 		w[0]["protected_reason"] != "" {
 		t.Errorf("warnings = %v, want the first drop's, low", w)
 	}
-	tc.advance(dropWarnEvery)
+	tc.Advance(dropWarnEvery)
 	healthtest.Queue(t, q)
 	if w = logs.warnings(); len(w) != 2 || w[1]["dropped"] != "3" || w[1]["protected"] != "2" ||
 		w[1]["reason"] != "queue bytes full" || w[1]["protected_reason"] != "queue bytes full" {
@@ -175,18 +176,18 @@ func TestQueueLowShareSlots(t *testing.T) {
 func TestQueueProtectedThenLow(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, 1000, slog.New(logs))
+	tc := clocktest.New(clock())
+	q := newActionQueue(tc.Now, 1000, slog.New(logs))
 	q.Enqueue(t.Context(), Item{Key: 1, Size: 900, Run: noop})
 	q.Enqueue(t.Context(), Item{Key: 2, Size: 1, Low: true, Run: noop}) // low, warned at once
-	tc.advance(10 * time.Second)
+	tc.Advance(10 * time.Second)
 	q.Enqueue(t.Context(), Item{Key: 3, Size: 200, Run: noop}) // protected: queue bytes full, held back
-	tc.advance(10 * time.Second)
+	tc.Advance(10 * time.Second)
 	q.Enqueue(t.Context(), Item{Key: 4, Size: 1, Low: true, Run: noop}) // low again, held back
 	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 		t.Errorf("detail after the later low drop = %q, want the protected drop's", detail)
 	}
-	tc.advance(40 * time.Second) // a minute after the first warning
+	tc.Advance(40 * time.Second) // a minute after the first warning
 	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 		t.Errorf("detail = %q, want the protected drop's", detail)
 	}
@@ -196,11 +197,11 @@ func TestQueueProtectedThenLow(t *testing.T) {
 		w[1]["protected_reason"] != "queue bytes full" {
 		t.Errorf("warnings = %v, want the low drop's, then the held-back pair with the protected drop's reason", w)
 	}
-	tc.advance(11 * time.Second) // the protected drop a minute ago, the last low drop not yet
+	tc.Advance(11 * time.Second) // the protected drop a minute ago, the last low drop not yet
 	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: items dropped" {
 		t.Errorf("detail = %q, want the low drop's", detail)
 	}
-	tc.advance(10 * time.Second)
+	tc.Advance(10 * time.Second)
 	if state, detail, _ := healthtest.Queue(t, q); state != core.StateDegraded || detail != "Busy: 1 waiting" {
 		t.Errorf("health after the drops = %v %q, want the backlog by age", state, detail)
 	}
@@ -384,7 +385,7 @@ type accounting struct {
 	last   atomic.Pointer[accountedItem]
 	manual bool // runs happen on the test's goroutine, so the model is exact inside them
 	seen   chan<- string
-	clk    *testClock // the queue's clock, moved on only with Config.MaxAge
+	clk    *clocktest.Clock // the queue's clock, moved on only with Config.MaxAge
 }
 
 func (a *accounting) expected() int64 {
@@ -509,7 +510,7 @@ func (a *accounting) charge() {
 // key's (a waiting worker's look).
 func (a *accounting) expire(ctx context.Context, all bool) {
 	a.q.mu.Lock()
-	stale := a.q.expireLocked(a.clk.now(), all)
+	stale := a.q.expireLocked(a.clk.Now(), all)
 	a.q.mu.Unlock()
 	a.q.expire(ctx, stale) // each Drop marks its item done
 	a.check("expire")
@@ -545,8 +546,8 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Du
 	if seed%3 == 0 {
 		maxBytes = 1 << 20 // the count binds
 	}
-	a := &accounting{t: t, r: rand.New(rand.NewPCG(seed, 9)), manual: true, seen: seen, clk: &testClock{t: clock()}}
-	a.q = newActionQueue(a.clk.now, maxBytes, slog.New(logs))
+	a := &accounting{t: t, r: rand.New(rand.NewPCG(seed, 9)), manual: true, seen: seen, clk: clocktest.New(clock())}
+	a.q = newActionQueue(a.clk.Now, maxBytes, slog.New(logs))
 	a.q.cfg.MaxAge = maxAge // before anything runs; New copies the config
 	// A route opens after 15 transient failures, about halfway, and stays open for the run, so
 	// held items are dropped at the bound, expire, and are taken by Drain (an open route's, or
@@ -557,7 +558,7 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Du
 		if maxAge > 0 {
 			switch a.r.IntN(20) {
 			case 0:
-				a.clk.advance(time.Duration(a.r.Int64N(int64(maxAge))))
+				a.clk.Advance(time.Duration(a.r.Int64N(int64(maxAge))))
 			case 1:
 				a.expire(t.Context(), true)
 			}

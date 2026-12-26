@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/host"
 )
@@ -493,7 +494,7 @@ func TestPendingDropsAreLogged(t *testing.T) {
 	t.Parallel()
 	type env struct {
 		h       *host.Host
-		clk     *clock
+		clk     *clocktest.Clock
 		release chan struct{}
 		handled chan snowflake.ID
 	}

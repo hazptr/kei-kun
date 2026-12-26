@@ -162,7 +162,7 @@ func TestCrash(t *testing.T) {
 			s := e.row(chanA)
 			e.advance(time.Hour)
 			p := s.posted
-			p.after, p.match = snowflake.New(e.clk.now()), s.body.match()
+			p.after, p.match = snowflake.New(e.clk.Now()), s.body.match()
 			landed := discord.Message{
 				ID: e.nextID(), ChannelID: chanA, Author: discord.User{ID: discordtest.SelfID, Bot: true}, Embeds: s.body.embeds(),
 				Flags: discord.MessageFlagSuppressNotifications,
@@ -188,7 +188,7 @@ func TestCrash(t *testing.T) {
 		e.tick()
 		e.say(chanA, memberID, false)
 		s := e.row(chanA)
-		s.posted.after, s.posted.match = snowflake.New(e.clk.now()), s.body.match()
+		s.posted.after, s.posted.match = snowflake.New(e.clk.Now()), s.body.match()
 		if ok, err := savePosted(t.Context(), e.pool, discordtest.GuildID, chanA, &s.posted); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
@@ -618,7 +618,7 @@ func TestStickyConcurrent(t *testing.T) {
 	msg := func(id snowflake.ID) discord.Message {
 		return discord.Message{ID: id, ChannelID: chanA, Author: discord.User{ID: memberID}}
 	}
-	base := snowflake.New(e.clk.now().Add(time.Second))
+	base := snowflake.New(e.clk.Now().Add(time.Second))
 	var wg sync.WaitGroup
 	for w := range 4 {
 		wg.Go(func() {

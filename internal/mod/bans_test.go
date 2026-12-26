@@ -17,31 +17,14 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
-// clock is a clock the test moves.
-type clock struct {
-	mu sync.Mutex
-	at time.Time
-}
-
-func newClock() *clock { return &clock{at: testNow()} }
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.at
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.at = c.at.Add(d)
-}
+func newClock() *clocktest.Clock { return clocktest.New(testNow()) }
 
 // points calls at before and after every step of an action that something can come between: the
 // calls of Discord and of the case store. An error from at after a call is what the call returns,
@@ -156,7 +139,7 @@ func (s pointStore) RefreshPost(ctx context.Context, c cases.Case) {
 // banEnv is testEnv with a clock and points.
 type banEnv struct {
 	testEnv
-	clock *clock
+	clock *clocktest.Clock
 	p     *points
 }
 
@@ -168,7 +151,7 @@ func newBanEnv(t *testing.T) banEnv {
 func newBanEnvWith(t *testing.T, o envOpts) banEnv {
 	t.Helper()
 	c, p := newClock(), &points{}
-	o.now = c.now
+	o.now = c.Now
 	o.wrap = func(s caseStore) caseStore { return pointStore{caseStore: s, p: p} }
 	o.rest = func(r discordREST) discordREST { return pointREST{discordREST: r, p: p} }
 	return banEnv{testEnv: newEnvWith(t, o), clock: c, p: p}
@@ -475,7 +458,7 @@ func TestTempban(t *testing.T) {
 	if _, err := e.pool.Exec(t.Context(), `UPDATE scheduled_actions SET attempts = 5, started_at = now(), last_error = 'x'`); err != nil {
 		t.Fatal(err)
 	}
-	e.clock.add(10 * time.Minute)
+	e.clock.Advance(10 * time.Minute)
 	e.must(t, e.mod.PrepareTempban, Options{Duration: "1d"}, "Case 2: temporary ban, end changed.")
 	end = testNow().Add(24*time.Hour + 10*time.Minute)
 	if r := e.pending(t); !r.runAt.Equal(end) || !r.wakeAt.Equal(end) || r.started || r.attempts != 0 {
@@ -488,14 +471,14 @@ func TestTempban(t *testing.T) {
 		t.Errorf("%d DMs, want the first only", n)
 	}
 	// The old end passes without a look.
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	calls := len(e.rest.Calls())
 	e.looks(t)
 	if n := len(e.rest.Calls()); n != calls {
 		t.Errorf("%d calls at the old end", n-calls)
 	}
 	e.wantState(t, "banned pending tempban:changed/2 tempban:open")
-	e.clock.add(24 * time.Hour)
+	e.clock.Advance(24 * time.Hour)
 	e.looks(t)
 	e.wantState(t, "free done tempban:changed/2 tempban:over/3 unban(expiry)")
 }
@@ -567,7 +550,7 @@ func TestTempbanUnanswered(t *testing.T) {
 			if wait := e.looks(t); wait != firstLook {
 				t.Errorf("first look in %v, want %v", wait, firstLook)
 			}
-			e.clock.add(firstLook)
+			e.clock.Advance(firstLook)
 			e.looks(t)
 			e.wantState(t, tt.want)
 			if !strings.HasPrefix(tt.want, "banned") {
@@ -627,7 +610,7 @@ func TestSecondBan(t *testing.T) {
 				return nil
 			})
 			e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, tt.answer)
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.looks(t)
 			e.wantState(t, tt.state)
 		})
@@ -669,7 +652,7 @@ func TestWaitsForBanLock(t *testing.T) {
 		}
 	}
 	// The row's first look comes due meanwhile: put off.
-	e.clock.add(firstLook)
+	e.clock.Advance(firstLook)
 	if wait := e.looks(t); wait != busyDelay {
 		t.Errorf("next look in %v, want %v", wait, busyDelay)
 	}

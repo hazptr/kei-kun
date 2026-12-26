@@ -27,11 +27,11 @@ func TestHealth(t *testing.T) {
 	ck := h.signIn(40, false)
 	well := health(h)
 	h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
-	h.clock.advance(time.Minute)
+	h.clock.Advance(time.Minute)
 	h.do(req{method: http.MethodPost, path: "/api/m/things/things", ck: ck})
 	discordDown := health(h)
 	h.access.set(func(f *fakeAccess) { f.err = nil })
-	h.clock.advance(5 * time.Minute)
+	h.clock.Advance(5 * time.Minute)
 	if _, err := h.pool.Exec(t.Context(), `DROP TABLE dashboard_audit`); err != nil {
 		t.Fatal(err)
 	}

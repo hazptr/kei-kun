@@ -73,7 +73,7 @@ func TestRefusals(t *testing.T) {
 		{name: "refuses, quoted before", prep: func(e *env) {
 			e.quoted(ben, original1)
 			e.button(author, "/quotes/refuse", 1)
-			e.clk.advance(time.Hour)
+			e.clk.Advance(time.Hour)
 		}, msg: msg(nil), want: "Can't quote this."},
 		{name: "forwarded", msg: msg(map[string]any{"message_snapshots": []any{map[string]any{"message": map[string]any{"content": "from elsewhere"}}}}), want: "No text to quote."},
 		{name: "no text", prep: func(e *env) { e.cards.drawable = card.ErrNoText }, msg: msg(nil), want: "No text to quote."},
@@ -118,7 +118,7 @@ func TestAlready(t *testing.T) {
 	e := newEnv(t)
 	quote := e.quoted(anna, original1)
 	again := func() discord.MessageCreate {
-		e.clk.advance(2 * time.Minute)
+		e.clk.Advance(2 * time.Minute)
 		return private1(t, e.quoteMsg(press{user: ben}, written(original1, author, "hello", nil)))
 	}
 	got := again()
@@ -142,11 +142,11 @@ func TestCooldowns(t *testing.T) {
 	if got := try(ben); !strings.HasPrefix(got, "Too soon. Try again <t:") {
 		t.Errorf("channel: %q", got)
 	}
-	e.clk.advance(everyMember - time.Second)
+	e.clk.Advance(everyMember - time.Second)
 	if got := try(anna); !strings.HasPrefix(got, "Too soon. Try again <t:") {
 		t.Errorf("member: %q", got)
 	}
-	e.clk.advance(time.Second)
+	e.clk.Advance(time.Second)
 	if got := try(anna); got != "" {
 		t.Errorf("a minute later: %q", got)
 	}
@@ -162,7 +162,7 @@ func TestAtOnce(t *testing.T) {
 		wg.Go(func() {
 			// Each from its own channel's cooldown: only the database stands between them.
 			o := original{message: original1, channel: general, author: author, by: user}
-			if _, ok, err := e.m.db.claim(context.WithoutCancel(t.Context()), o, e.clk.now().Add(claimFor)); err != nil {
+			if _, ok, err := e.m.db.claim(context.WithoutCancel(t.Context()), o, e.clk.Now().Add(claimFor)); err != nil {
 				t.Error(err)
 			} else if ok {
 				answers[i] = "quoted"
@@ -181,7 +181,7 @@ func TestAtOnce(t *testing.T) {
 		e.cards.mu.Lock()
 		e.cards.during = nil
 		e.cards.mu.Unlock()
-		e.clk.advance(30 * time.Second)
+		e.clk.Advance(30 * time.Second)
 		if got := private1(t, e.quoteMsg(press{user: ben}, written(original1, author, "hello", nil))); got.Content != "Already quoted." || len(got.Components) > 0 {
 			t.Errorf("second %+v", got)
 		}
@@ -264,7 +264,7 @@ func TestCheckNewest(t *testing.T) {
 	if e.up(quote) {
 		t.Error("Remove waited for a look at an original")
 	}
-	e.clk.advance(retrySoon)
+	e.clk.Advance(retrySoon)
 	e.settle()
 	asked := map[snowflake.ID]int{}
 	for _, c := range e.rest.Calls()[before:] {
@@ -290,7 +290,7 @@ func TestCheckUnread(t *testing.T) {
 	if wait, err := e.m.lookForOriginal(ctx); err != nil || wait != retrySoon {
 		t.Errorf("wait %s, %v", wait, err)
 	}
-	e.clk.advance(retrySoon)
+	e.clk.Advance(retrySoon)
 	e.settle()
 	e.wantUp()
 }
@@ -301,16 +301,16 @@ func TestCheckKeeps(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.quoted(anna, original1)
-	e.clk.advance(2 * time.Minute)
+	e.clk.Advance(2 * time.Minute)
 	e.quoted(anna, original2)
 	e.host.OnEvent(discordtest.GuildReady(e.client, guild))
-	before, from := len(e.rest.Calls()), e.clk.now()
+	before, from := len(e.rest.Calls()), e.clk.Now()
 	e.settle()
 	calls := e.rest.Calls()[before:]
 	if len(calls) != 2 || calls[0].MessageID != original2 || calls[1].MessageID != original1 {
 		t.Errorf("calls %+v", calls)
 	}
-	if d := e.clk.now().Sub(from); d < checkEvery {
+	if d := e.clk.Now().Sub(from); d < checkEvery {
 		t.Errorf("asked within %s", d)
 	}
 	e.settle()
@@ -337,7 +337,7 @@ func TestCrash(t *testing.T) {
 			for _, step := range []func() error{
 				func() (err error) {
 					o := original{message: original1, channel: general, author: author, by: anna}
-					id, _, err = e.m.db.claim(t.Context(), o, e.clk.now().Add(claimFor))
+					id, _, err = e.m.db.claim(t.Context(), o, e.clk.Now().Add(claimFor))
 					return err
 				},
 				func() error {
@@ -359,7 +359,7 @@ func TestCrash(t *testing.T) {
 			if tt.steps < 5 {
 				e.settle()
 				e.wantRows("900 making") // it may still be made
-				e.clk.advance(claimFor)
+				e.clk.Advance(claimFor)
 			}
 			e.settle()
 			e.wantRows("")
@@ -390,7 +390,7 @@ func TestFailures(t *testing.T) {
 		}, nil, ""},
 		{"database", func(e *env) { e.cards.during = func() { e.exec("ALTER TABLE quotes RENAME TO away") } }, func(e *env) {
 			e.exec("ALTER TABLE away RENAME TO quotes")
-			e.clk.advance(claimFor)
+			e.clk.Advance(claimFor)
 		}, "Failed. Try again."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -473,8 +473,8 @@ func TestRemove(t *testing.T) {
 				quote := e.quoted(anna, original1)
 				rows := map[bool]string{true: "900 gone", false: "900 up"}[tt.gone]
 				if old {
-					e.clk.advance(keepFor + time.Hour)
-					if err := e.m.db.expire(t.Context(), e.clk.now().Add(-keepFor)); err != nil {
+					e.clk.Advance(keepFor + time.Hour)
+					if err := e.m.db.expire(t.Context(), e.clk.Now().Add(-keepFor)); err != nil {
 						t.Fatal(err)
 					}
 					e.wantRows("")
@@ -523,7 +523,7 @@ func TestRemoveFails(t *testing.T) {
 	if len(e.rest.Calls()) != n {
 		t.Error("tried again at once")
 	}
-	e.clk.advance(stuckAfter)
+	e.clk.Advance(stuckAfter)
 	if h := e.m.Health(t.Context()); healthtest.Problems(&h) != "Quotes not removed" || h.Queues[0].Waiting != 1 {
 		t.Errorf("health %+v", h)
 	}
@@ -541,12 +541,12 @@ func TestRemoveUnconfirmedFails(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	quote := e.quoted(anna, original1)
-	e.exec("UPDATE quotes SET state = 'making', look_at = $1", e.clk.now())
+	e.exec("UPDATE quotes SET state = 'making', look_at = $1", e.clk.Now())
 	e.rest.FailWhere(discordtest.MethodDeleteMessage, errTest, once())
 	e.settle()
 	e.wantRows("900 erasing")
 	e.wantUp(quote)
-	e.clk.advance(retrySoon)
+	e.clk.Advance(retrySoon)
 	e.settle()
 	e.wantUp()
 	e.wantRows("")
@@ -560,7 +560,7 @@ func TestRefuse(t *testing.T) {
 		t.Errorf("/quotes %q with %q", got.Content, labels(got.Components))
 	}
 	e.quoted(anna, original1)
-	e.clk.advance(2 * time.Minute)
+	e.clk.Advance(2 * time.Minute)
 	own := e.quoted(author, original2)
 	change := func(path, text, button string) {
 		t.Helper()
@@ -580,7 +580,7 @@ func TestRefuse(t *testing.T) {
 	change("/quotes/refuse", "Others can't quote you.", "Allow quotes")
 	change("/quotes/allow", "Others can quote you.", "Don't quote me")
 	e.wantUp(own)
-	e.clk.advance(2 * time.Minute)
+	e.clk.Advance(2 * time.Minute)
 	e.rest.SetMessage(discord.Message{ID: original2 + 1, ChannelID: general})
 	e.quoted(anna, original2+1)
 }
@@ -632,7 +632,7 @@ func TestRefuseRaces(t *testing.T) {
 	wg.Go(func() { e.quoteMsg(press{user: ben}, written(original2, author, "hello", nil)) })
 	wg.Wait()
 	e.settle()
-	e.clk.advance(claimFor)
+	e.clk.Advance(claimFor)
 	e.settle()
 	e.wantUp()
 }
@@ -643,7 +643,7 @@ func TestDeleteMember(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.quoted(anna, original1)
-	e.clk.advance(2 * time.Minute)
+	e.clk.Advance(2 * time.Minute)
 	e.quoted(author, original2)
 	e.button(author, "/quotes/refuse", 1)
 	e.settle()
@@ -651,7 +651,7 @@ func TestDeleteMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantRows("901 erasing")
-	e.exec("UPDATE quotes SET look_at = $1", e.clk.now()) // the statement has the database's clock
+	e.exec("UPDATE quotes SET look_at = $1", e.clk.Now()) // the statement has the database's clock
 	e.settle()
 	e.wantUp()
 	e.wantRows("")
@@ -660,7 +660,7 @@ func TestDeleteMember(t *testing.T) {
 	}
 	e.rest.SetMessage(discord.Message{ID: original2, ChannelID: general})
 	e.button(author, "/quotes/allow", 1)
-	e.clk.advance(2 * time.Minute)
+	e.clk.Advance(2 * time.Minute)
 	quote := e.quoted(anna, original2)
 	if err := DeleteMember(t.Context(), e.pool, anna); err != nil {
 		t.Fatal(err)

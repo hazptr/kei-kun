@@ -35,7 +35,7 @@ func TestHealth(t *testing.T) {
 	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
 	h.set.set(s)
 	well := h.m.Health(h.ctx)
-	h.m.limits.pause(hintChan, h.clk.now())
+	h.m.limits.pause(hintChan, h.clk.Now())
 	accepted := h.m.client
 	h.m.client = refused(t)
 	rejected := h.m.Health(h.ctx)
@@ -73,7 +73,7 @@ func TestHealth(t *testing.T) {
 		{Name: "hints without extension issues", Health: noMatch},
 		{Name: "no hints, no extension issues", Health: noHints},
 		{Name: "no repositories", Health: none},
-		{Name: "repositories", Health: repositoriesHealth(h.clk.now())},
+		{Name: "repositories", Health: repositoriesHealth(h.clk.Now())},
 		{Name: "extension settings not valid", Health: hintsHealth(nil, 0, false)},
 		{Name: "no extension repositories", Health: hintsHealth(nil, 0, true)},
 		{Name: "no extensions", Health: hintsHealth(&catalogBuild{exts: extissues.NewCatalog(nil, nil)}, 1, true)},

@@ -140,7 +140,7 @@ func TestStyleOver(t *testing.T) {
 // asks for them; the leaderboard keeps the server's look.
 func TestStylePicker(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, Cum(5))
 	h.db.setXP(member2, 40)
 	e := newRankEnv(t, h)
@@ -224,7 +224,7 @@ func TestStylePicker(t *testing.T) {
 // is back with the level.
 func TestStyleRefused(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, Cum(10))
 	e := newRankEnv(t, h)
 	pick := func(id, name string) answered {
@@ -271,7 +271,7 @@ func TestStyleRefused(t *testing.T) {
 func TestStyleQuickPicks(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		h := newHarness(t, enabled(), newClock().now, maxHeld)
+		h := newHarness(t, enabled(), newClock().Now, maxHeld)
 		h.db.setXP(member1, Cum(5))
 		e := newRankEnv(t, h)
 		h.draw.hold = make(chan struct{})
@@ -311,7 +311,7 @@ func TestStyleQuickPicks(t *testing.T) {
 // TestStylePseudo: the picker's own texts come from the catalog in en-XA.
 func TestStylePseudo(t *testing.T) {
 	t.Parallel()
-	h := newHarnessIn(t, enabled(), newClock().now, maxHeld, i18ntest.Pseudo(t))
+	h := newHarnessIn(t, enabled(), newClock().Now, maxHeld, i18ntest.Pseudo(t))
 	p := i18ntest.Pseudo(t)
 	h.db.setXP(member1, Cum(2))
 	a, _ := newRankEnv(t, h).press(boardPress{by: member1, id: styleID})

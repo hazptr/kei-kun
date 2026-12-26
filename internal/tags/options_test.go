@@ -129,13 +129,13 @@ func TestStepAllowedRoles(t *testing.T) {
 		{"allowed role, alias", threadA, managerID, []snowflake.ID{mgrRole}, "!m"},
 		{"manager by hand", chanA, modID, []snowflake.ID{modRole}, "!mods"},
 	} {
-		e.clk.advance(maxCooldown)
+		e.clk.Advance(maxCooldown)
 		if v := e.step(c.ch, c.text, msgOpts{author: c.author, roles: c.roles}); v != core.Claim {
 			t.Errorf("%s: verdict %v, want claim", c.name, v)
 		}
 		e.settle()
 	}
-	e.clk.advance(maxCooldown)
+	e.clk.Advance(maxCooldown)
 	if v := e.step(chanB, "!mods", msgOpts{author: ownerID}); v != core.Claim {
 		t.Errorf("owner: verdict %v", v)
 	}
@@ -145,7 +145,7 @@ func TestStepAllowedRoles(t *testing.T) {
 	}
 	// With the hand grant off, Manage Messages no longer opens it; staff still does.
 	e.doc.Set(managers())
-	e.clk.advance(maxCooldown)
+	e.clk.Advance(maxCooldown)
 	if v := e.step(chanA, "!mods", msgOpts{author: modID, roles: []snowflake.ID{modRole}}); v != core.Pass {
 		t.Errorf("Manage Messages without the hand grant: verdict %v", v)
 	}
@@ -154,7 +154,7 @@ func TestStepAllowedRoles(t *testing.T) {
 	}
 	e.settle()
 	// A role the cache lacks: no manager check can be made, so the call passes, counted.
-	e.clk.advance(maxCooldown)
+	e.clk.Advance(maxCooldown)
 	if v := e.step(chanB, "!mods", msgOpts{author: uncached, roles: []snowflake.ID{1215000000000000099}}); v != core.Pass {
 		t.Errorf("unresolvable member: verdict %v", v)
 	}
@@ -363,7 +363,7 @@ func TestStepDeleteCallPaused(t *testing.T) {
 	if n := strings.Count(e.logs.String(), "level=WARN msg=\"tag call not deleted"); n != 1 {
 		t.Errorf("%d warnings, want 1 a minute:\n%s", n, e.logs)
 	}
-	e.clk.advance(replyConfig(nil).Pause.First)
+	e.clk.Advance(replyConfig(nil).Pause.First)
 	e.step(chanA, "!cf", msgOpts{id: 100})
 	e.settle()
 	if got := e.m.queue.Stats().Routes[routeDelete].State; got != "closed" {

@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
@@ -24,12 +25,12 @@ import (
 
 // clockGlobal is restlimit.Limiter's pending reset on the harness's clock.
 type clockGlobal struct {
-	clk   *clock
+	clk   *clocktest.Clock
 	until time.Time
 }
 
 func (g *clockGlobal) Until() time.Time {
-	if !g.until.After(g.clk.now()) {
+	if !g.until.After(g.clk.Now()) {
 		return time.Time{}
 	}
 	return g.until
@@ -42,8 +43,8 @@ func (g *clockGlobal) Until() time.Time {
 func TestReferencesGlobalPause(t *testing.T) {
 	t.Parallel()
 	h := newRefsHarness(t)
-	g := &clockGlobal{clk: h.clk, until: h.clk.now().Add(2 * time.Minute)}
-	h.m.queue = actionq.New(replyConfig(g), h.clk.now, slog.New(slog.DiscardHandler))
+	g := &clockGlobal{clk: h.clk, until: h.clk.Now().Add(2 * time.Minute)}
+	h.m.queue = actionq.New(replyConfig(g), h.clk.Now, slog.New(slog.DiscardHandler))
 	h.start()
 	h.step(1, refsA, member, "#1")
 	state, text, q := healthtest.Queue(t, h.m.queue)
@@ -51,7 +52,7 @@ func TestReferencesGlobalPause(t *testing.T) {
 		t.Fatalf("health = %v %q %+v, want paused with the reply queued", state, text, q)
 	}
 	// The workers' timer runs on the real clock: the next reply's enqueue wakes them instead.
-	h.clk.add(2*time.Minute + time.Second)
+	h.clk.Advance(2*time.Minute + time.Second)
 	h.step(2, refsB, member, "#2")
 	h.settle()
 	if got := h.replies(refsA); len(got) != 0 {
@@ -172,7 +173,7 @@ func TestReferencesSendPause(t *testing.T) {
 	if state != core.StateDegraded || !strings.HasPrefix(text, "Paused: Discord isn't answering, 1 waiting, retry ") || q.Waiting != 1 {
 		t.Errorf("health = %v %q %+v, want the reply held by send", state, text, q)
 	}
-	h.clk.add(replyMaxAge)
+	h.clk.Advance(replyMaxAge)
 	failing.Store(false)
 	h.step(11, refsC, member, "#2") // wakes the workers: the held reply expires, this one probes
 	h.settle()
@@ -204,7 +205,7 @@ func TestReferencesLookupFailuresDontPause(t *testing.T) {
 		n := 20 + i // past the index: the live lookup, failing
 		h.gh.setFail("/repositories/5/issues/"+strconv.Itoa(n), http.StatusInternalServerError)
 		h.post(snowflake.ID(i+1), refsA, member, "#"+strconv.Itoa(n))
-		h.clk.add(showEvery)
+		h.clk.Advance(showEvery)
 	}
 	if got := h.rest.Created(); len(got) != 0 || len(h.gh.requests())-before < 2*actionq.DefaultPause().After {
 		t.Fatalf("sent %d replies after %d lookups, want a failed lookup each and nothing sent", len(got),
@@ -281,7 +282,7 @@ func TestHintsHeldWhileSendPaused(t *testing.T) {
 	if got := h.rest.Created(); len(got) != 0 {
 		t.Errorf("sent %d messages, want none", len(got))
 	}
-	if got := h.m.hintLimits.mayAdmit(hintChan, member, openPkgs(scansPkg), false, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, openPkgs(scansPkg), false, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("the dropped hint kept its limits")
 	}
 }

@@ -91,7 +91,7 @@ func TestImageWanted(t *testing.T) {
 	if h.m.TakeImage(msg) != nil {
 		t.Error("claimed: wanted")
 	}
-	h.m.limits.pause(hintChan, h.clk.now())
+	h.m.limits.pause(hintChan, h.clk.Now())
 	if h.image(plain) != nil {
 		t.Error("in a paused channel: wanted")
 	}
@@ -172,7 +172,7 @@ func TestImageHintLate(t *testing.T) {
 		"hints off":                  func(h *hintsHarness) { h.change(func(s *Settings) { s.Hints = HintsOff }) },
 		"channel taken out":          func(h *hintsHarness) { h.change(func(s *Settings) { s.HintChannels = []snowflake.ID{hintForum} }) },
 		"thread gone from the cache": func(h *hintsHarness) { h.client.Caches.RemoveChannel(hintThread) },
-		"channel paused":             func(h *hintsHarness) { h.m.limits.pause(hintThread, h.clk.now()) },
+		"channel paused":             func(h *hintsHarness) { h.m.limits.pause(hintThread, h.clk.Now()) },
 		"extension not listed any more": func(h *hintsHarness) {
 			h.cat.set(ext(readerPkg, "Other Reader"))
 			h.catalog(catalogEvery)
@@ -208,14 +208,14 @@ func TestImageHintLimitQueued(t *testing.T) {
 	if !h.screen(77, hintThread, member, "")("Example Scans") {
 		t.Fatal("not answered")
 	}
-	if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, 1, h.clk.now(), openPkgs(scansPkg), []string{appRepo}); err != nil {
+	if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, 1, h.clk.Now(), openPkgs(scansPkg), []string{appRepo}); err != nil {
 		t.Fatal(err)
 	}
 	h.flush()
 	if got := h.rest.Calls(); len(got) != 0 {
 		t.Errorf("calls %+v", got)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("limits kept")
 	}
 }
@@ -252,7 +252,7 @@ func TestImageHintGone(t *testing.T) {
 	if rows := h.threadRows(hintThread); len(rows) != 0 {
 		t.Errorf("rows %v", rows)
 	}
-	if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.now()); len(got) != 1 {
+	if got := h.m.hintLimits.mayAdmit(hintThread, member, openPkgs(scansPkg), true, h.waits(), h.clk.Now()); len(got) != 1 {
 		t.Error("limits kept")
 	}
 	if logs := h.logs.String(); strings.Contains(logs, "level=WARN") || strings.Contains(logs, "level=ERROR") {
@@ -290,7 +290,7 @@ func TestImageHintShadow(t *testing.T) {
 			if logs := h.logs.String(); !strings.Contains(logs, `msg="would hint"`) || !strings.Contains(logs, "source=image") {
 				t.Errorf("logs %s", logs)
 			}
-			h.clk.add(24 * time.Hour)
+			h.clk.Advance(24 * time.Hour)
 			h.post(hintMsg(5, hintChan, otherMember, "Example Scans"))
 			if got := h.would.Take(); len(got) != 1 || got[0].Detail.Image {
 				t.Errorf("typed: shadow log %+v", got)

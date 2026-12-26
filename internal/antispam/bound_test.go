@@ -8,6 +8,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -350,11 +351,11 @@ func TestLateCopyAfterSettingsChange(t *testing.T) {
 func TestBoundHealth(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
+	tc := clocktest.New(clock())
 	d := NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour})
 	d.order = newRing[postSlot](2)
 	m := &Module{
-		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(logs)), now: tc.now,
+		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.Now, actionQueueBytes, nil, nil, slog.New(logs)), now: tc.Now,
 		log: slog.New(logs), recent: newRecent(), dup: d, notice: newNoticeState(),
 	}
 	for i := range 5 {
@@ -372,7 +373,7 @@ func TestBoundHealth(t *testing.T) {
 		t.Errorf("warnings = %d, want 1", n)
 	}
 
-	tc.advance(time.Minute)
+	tc.Advance(time.Minute)
 	m.noteForgotten(t.Context(), 4)
 	h = m.Health(t.Context())
 	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Too many spammers at once: some may be counted twice" ||
@@ -382,7 +383,7 @@ func TestBoundHealth(t *testing.T) {
 	if n := logs.count(slog.LevelWarn); n != 3 { // the evictions held back, then the claims
 		t.Errorf("warnings = %d, want 3", n)
 	}
-	tc.advance(time.Minute)
+	tc.Advance(time.Minute)
 	if h = m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health %s %q a minute later, want OK", h.Worst(), healthtest.Problems(&h))
 	}

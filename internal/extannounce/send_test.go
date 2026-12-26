@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
@@ -46,7 +47,7 @@ func (m *sentMessage) message() *discord.Message {
 // fakeDiscord is a fake of CreateMessage that, like Discord, answers a repeated nonce sent with
 // enforce_nonce inside its window with the message already created, creating nothing.
 type fakeDiscord struct {
-	clock *clock
+	clock *clocktest.Clock
 
 	mu     sync.Mutex
 	calls  []sentMessage // every call, failed ones included
@@ -94,7 +95,7 @@ func (d *fakeDiscord) CreateMessage(channel snowflake.ID, mc discord.MessageCrea
 			return nil, err
 		}
 	}
-	if prev, ok := d.nonces[mc.Nonce]; ok && mc.EnforceNonce && d.clock.now().Sub(d.at[mc.Nonce]) < nonceWindow {
+	if prev, ok := d.nonces[mc.Nonce]; ok && mc.EnforceNonce && d.clock.Now().Sub(d.at[mc.Nonce]) < nonceWindow {
 		return prev.message(), nil
 	}
 	call.id = snowflake.ID(len(d.posted) + 1)
@@ -103,7 +104,7 @@ func (d *fakeDiscord) CreateMessage(channel snowflake.ID, mc discord.MessageCrea
 		if d.nonces == nil {
 			d.nonces, d.at = map[string]sentMessage{}, map[string]time.Time{}
 		}
-		d.nonces[mc.Nonce], d.at[mc.Nonce] = call, d.clock.now()
+		d.nonces[mc.Nonce], d.at[mc.Nonce] = call, d.clock.Now()
 	}
 	if d.lose != nil && d.lose() {
 		return nil, errors.New("read: connection reset by peer")
@@ -175,7 +176,7 @@ func (h *harness) queueRaw(url string, raw []byte) int64 {
 	h.change++
 	var id int64
 	if err := h.pool.QueryRow(h.ctx, `INSERT INTO extannounce_posts (guild_id, change_id, url, created_at, diff, next_at)
-		VALUES ($1, $2, $3, now(), $4, $5) RETURNING id`, testGuild, queuedChanges+h.change, url, raw, h.clock.t).Scan(&id); err != nil {
+		VALUES ($1, $2, $3, now(), $4, $5) RETURNING id`, testGuild, queuedChanges+h.change, url, raw, h.clock.Now()).Scan(&id); err != nil {
 		h.t.Fatal(err)
 	}
 	return id
@@ -251,7 +252,7 @@ func TestSendMessage(t *testing.T) {
 		t.Errorf("message = %+v", mc)
 	}
 	r, ok := h.row(id)
-	if !ok || r.sentAt == nil || !r.sentAt.Equal(h.clock.t) {
+	if !ok || r.sentAt == nil || !r.sentAt.Equal(h.clock.Now()) {
 		t.Errorf("row = %+v", r)
 	}
 	// Sent rows aren't sent again.
@@ -329,7 +330,7 @@ func TestSendAmbiguous(t *testing.T) {
 		h.poll(runEvery)
 		r, _ := h.row(id)
 		// The call and its immediate retry are one attempt.
-		if h.dc.callCount() != 2 || r.attempts != 1 || r.lastError != "HTTP 502" || !r.nextAt.Equal(h.clock.t.Add(resendAfter)) {
+		if h.dc.callCount() != 2 || r.attempts != 1 || r.lastError != "HTTP 502" || !r.nextAt.Equal(h.clock.Now().Add(resendAfter)) {
 			t.Fatalf("after the first run: %d calls, row %+v", h.dc.callCount(), r)
 		}
 		if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || waitingText(&hl, 7) != "1, attempt 1" {
@@ -337,7 +338,7 @@ func TestSendAmbiguous(t *testing.T) {
 		}
 		h.poll(resendAfter)
 		r, _ = h.row(id)
-		if h.dc.callCount() != 3 || r.attempts != 2 || !r.nextAt.Equal(h.clock.t.Add(2*time.Minute)) {
+		if h.dc.callCount() != 3 || r.attempts != 2 || !r.nextAt.Equal(h.clock.Now().Add(2*time.Minute)) {
 			t.Fatalf("after the second run: %d calls, row %+v", h.dc.callCount(), r)
 		}
 		h.poll(2 * time.Minute)
@@ -406,7 +407,7 @@ func TestSendTypedNil(t *testing.T) {
 	logs := &logRecorder{}
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
-		Would: &h.would, Now: h.clock.now, Log: slog.New(logs),
+		Would: &h.would, Now: h.clock.Now, Log: slog.New(logs),
 	})
 	id := h.queue(testURL, update("Alpha"))
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
@@ -414,7 +415,7 @@ func TestSendTypedNil(t *testing.T) {
 	}
 	h.poll(runEvery)
 	r, _ := h.row(id)
-	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "HTTP 0" || !r.nextAt.Equal(h.clock.t.Add(chanWait(1))) {
+	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "HTTP 0" || !r.nextAt.Equal(h.clock.Now().Add(chanWait(1))) {
 		t.Errorf("%d calls, row %+v, want one call and a wait of %v", h.dc.callCount(), r, chanWait(1))
 	}
 	if w := logs.warnings(); !slices.Equal(w, []string{"post waiting"}) {
@@ -434,7 +435,7 @@ func TestSendMissingPermissions(t *testing.T) {
 	for i, w := range want {
 		h.poll(runEvery + time.Duration(i)*time.Hour)
 		r, _ := h.row(id)
-		if r.attempts != i+1 || r.lastError != reasonMissingPermissions || !r.nextAt.Equal(h.clock.t.Add(w)) {
+		if r.attempts != i+1 || r.lastError != reasonMissingPermissions || !r.nextAt.Equal(h.clock.Now().Add(w)) {
 			t.Errorf("attempt %d: row %+v, want a wait of %v", i+1, r, w)
 		}
 	}
@@ -492,7 +493,7 @@ func TestSendInvalid(t *testing.T) {
 		h.poll(runEvery)
 		r, ok := h.row(id)
 		if !ok || h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "Discord error 50006" ||
-			!r.nextAt.Equal(h.clock.t.Add(time.Minute)) {
+			!r.nextAt.Equal(h.clock.Now().Add(time.Minute)) {
 			t.Errorf("%d calls, row %+v (kept %v)", h.dc.callCount(), r, ok)
 		}
 	})
@@ -611,7 +612,7 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 	if hl := h.m.Health(h.ctx); healthtest.Problems(&hl) != "1 unsent post dropped: too old" {
 		t.Errorf("health = %+v", hl)
 	}
-	h.clock.t = h.clock.t.Add(droppedFor)
+	h.clock.Advance(droppedFor)
 	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 		t.Errorf("health an hour later = %+v", hl)
 	}
@@ -627,7 +628,7 @@ func TestSendNonceLength(t *testing.T) {
 	}
 	for i, id := range []int64{9_999_999_999_999, 10_000_000_000_000} {
 		h.exec(`INSERT INTO extannounce_posts (id, guild_id, change_id, url, created_at, diff, next_at)
-			OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, now(), $5, $6)`, id, testGuild, i+1, testURL, raw, h.clock.t)
+			OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, now(), $5, $6)`, id, testGuild, i+1, testURL, raw, h.clock.Now())
 	}
 	h.poll(runEvery)
 	sent := h.dc.sent()
@@ -845,7 +846,7 @@ func TestSendBudget(t *testing.T) {
 		}
 		h.dc.block = func() { cut() }
 		h.poll(resendAfter)
-		if r, _ := h.row(id); r.attempts != 2 || r.lastError != reasonTimeout || !r.nextAt.Equal(h.clock.t.Add(2*time.Minute)) {
+		if r, _ := h.row(id); r.attempts != 2 || r.lastError != reasonTimeout || !r.nextAt.Equal(h.clock.Now().Add(2*time.Minute)) {
 			t.Errorf("row %+v", r)
 		}
 	})
@@ -862,7 +863,7 @@ func TestSendCallTimeout(t *testing.T) {
 	}
 	h.poll(runEvery)
 	r, _ := h.row(id)
-	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != reasonTimeout || !r.nextAt.Equal(h.clock.t.Add(resendAfter)) {
+	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != reasonTimeout || !r.nextAt.Equal(h.clock.Now().Add(resendAfter)) {
 		t.Errorf("%d calls, row %+v", h.dc.callCount(), r)
 	}
 }

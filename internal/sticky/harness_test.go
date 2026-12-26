@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -40,11 +40,6 @@ const (
 	forbidden = snowflake.ID(1215000000000000054) // the bot may not send there
 	unknown   = snowflake.ID(1215000000000000059) // not in the cache
 )
-
-// clock is the tests' settable clock.
-type clock struct{ ns atomic.Int64 }
-
-func (c *clock) now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
 // fakePeople names every ID "user <id>".
 type fakePeople struct{}
@@ -163,7 +158,7 @@ type env struct {
 	pool   *pgxpool.Pool
 	rest   *lossyREST
 	client *bot.Client
-	clk    *clock
+	clk    *clocktest.Clock
 	logs   *logBuf
 	would  shadowlogtest.Log
 	seq    snowflake.ID // the next message's place within its millisecond
@@ -171,8 +166,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t, pool: testdb.Pool(t), rest: &lossyREST{Rest: &discordtest.Rest{}}, clk: &clock{}, logs: &logBuf{}}
-	e.clk.ns.Store(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC).UnixNano())
+	e := &env{t: t, pool: testdb.Pool(t), rest: &lossyREST{Rest: &discordtest.Rest{}}, clk: clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)), logs: &logBuf{}}
 	e.client = discordtest.Client(e.rest.Rest)
 	seedCaches(t, e.client)
 	e.start(false)
@@ -184,7 +178,7 @@ func (e *env) build() {
 	e.t.Helper()
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Self: e.client,
-		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Would: &e.would, Now: e.clk.now,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: fakePeople{}, Would: &e.would, Now: e.clk.Now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 }
@@ -248,11 +242,11 @@ func addChannel[C discord.GuildChannel](tb testing.TB, c *bot.Client, id snowfla
 // nextID is a message ID of now, after every one before it.
 func (e *env) nextID() snowflake.ID {
 	e.seq++
-	return snowflake.New(e.clk.now()) + e.seq
+	return snowflake.New(e.clk.Now()) + e.seq
 }
 
 // advance moves the clock by d.
-func (e *env) advance(d time.Duration) { e.clk.ns.Add(int64(d)) }
+func (e *env) advance(d time.Duration) { e.clk.Advance(d) }
 
 // say is a message in ch by author, held by Discord; heard: the bot is online.
 func (e *env) say(ch, author snowflake.ID, heard bool) snowflake.ID {

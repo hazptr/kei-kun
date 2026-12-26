@@ -119,7 +119,7 @@ func TestCrash(t *testing.T) {
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			e.clk.add(20 * time.Minute)
+			e.clk.Advance(20 * time.Minute)
 			e.restart()
 			e.workFor(time.Hour)
 			e.wantMade("Broken")
@@ -188,7 +188,7 @@ func TestAttempts(t *testing.T) {
 	e := newEnv(t)
 	e.ready()
 	e.file(alice, "Broken")
-	ctx, now := t.Context(), e.clk.now()
+	ctx, now := t.Context(), e.clk.Now()
 	f, ok, err := nextQueued(ctx, e.pool, testGuild, now)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
@@ -276,7 +276,7 @@ func TestSearchPages(t *testing.T) {
 	e.gh.edit(func() {
 		for range 3 * searchPage {
 			i := e.gh.made[0]
-			i.number, i.created, i.in.Body = 200+len(e.gh.made), e.clk.now().Add(time.Second), "other"
+			i.number, i.created, i.in.Body = 200+len(e.gh.made), e.clk.Now().Add(time.Second), "other"
 			e.gh.made = append(e.gh.made, i)
 		}
 	})
@@ -346,7 +346,7 @@ func TestCopiedMark(t *testing.T) {
 	e.wantState("First", "filed")
 	e.gh.edit(func() { e.gh.plan = []string{"cut"} })
 	e.file(alice, "Second")
-	e.clk.add(writeEvery)
+	e.clk.Advance(writeEvery)
 	e.work()
 	e.wantState("Second", "unclear")
 	// Someone who can edit issues put the second's mark into the first.
@@ -529,10 +529,10 @@ func TestGuessedPause(t *testing.T) {
 	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
 		e.work()
 		limit, ok := errors.AsType[*limitError](e.s.Client.allowed())
-		if !ok || limit.until.Sub(e.clk.now()) != want*time.Minute {
+		if !ok || limit.until.Sub(e.clk.Now()) != want*time.Minute {
 			t.Errorf("wait %d is %v, want %d min", i, limit, want)
 		}
-		e.clk.add(want * time.Minute)
+		e.clk.Advance(want * time.Minute)
 	}
 	e.gh.edit(func() { clear(e.gh.status) })
 	e.workFor(time.Minute)
@@ -546,7 +546,7 @@ func TestExpiry(t *testing.T) {
 	e.file(alice, "Broken")
 	e.set.Mode = ModeOff
 	e.work()
-	e.clk.add(waitFor)
+	e.clk.Advance(waitFor)
 	e.dms.state = cases.DMSkipped
 	e.work()
 	e.wantState("Broken", "expired off")
@@ -554,14 +554,14 @@ func TestExpiry(t *testing.T) {
 		t.Errorf("DMs %q", dms)
 	}
 	e.dms.state, e.dms.refused = cases.DMFailed, true
-	e.clk.add(tellAgain)
+	e.clk.Advance(tellAgain)
 	e.work()
-	e.clk.add(tellAgain)
+	e.clk.Advance(tellAgain)
 	e.work()
 	if dms := e.dms.texts(); len(dms) != 1 {
 		t.Errorf("DMs %q, want one more and then none", dms)
 	}
-	e.clk.add(bodyFor)
+	e.clk.Advance(bodyFor)
 	e.step()
 	var body *string
 	if err := e.pool.QueryRow(t.Context(), `SELECT body FROM github_filings`).Scan(&body); err != nil || body != nil {
@@ -699,7 +699,7 @@ func TestSubmittedWhileHeld(t *testing.T) {
 		{"rate limit", func(e *env) {
 			e.s.Client.mu.Lock()
 			defer e.s.Client.mu.Unlock()
-			e.s.Client.blocked = e.clk.now().Add(time.Hour)
+			e.s.Client.blocked = e.clk.Now().Add(time.Hour)
 		}, "Waiting: GitHub isn't answering."},
 		{"connections break", func(e *env) {
 			e.gh.edit(func() {
@@ -791,7 +791,7 @@ func TestKept(t *testing.T) {
 		after time.Duration
 		want  int
 	}{{draftFor - time.Hour, 11}, {time.Hour, 10}, {bodyFor - draftFor, 0}} {
-		e.clk.add(tt.after)
+		e.clk.Advance(tt.after)
 		e.step()
 		if n := left(); n != tt.want {
 			t.Errorf("%v later: %d kept, want %d", tt.after, n, tt.want)
@@ -812,7 +812,7 @@ func TestCardLost(t *testing.T) {
 	}
 	e.file(alice, "Later")
 	e.set.Mode = ModeOff
-	e.clk.add(cardFor)
+	e.clk.Advance(cardFor)
 	e.set.Mode = ModeOn
 	edits := len(e.rest.Edits())
 	e.work()
@@ -850,7 +850,7 @@ func TestDroppedLabels(t *testing.T) {
 				t.Errorf("problems %q", got)
 			}
 			e.gh.edit(func() { e.gh.repos[0].role = "triage" })
-			e.clk.add(checkEvery)
+			e.clk.Advance(checkEvery)
 			e.step()
 			if got := e.problems(); len(got) != 0 {
 				t.Errorf("problems with Triage %q", got)

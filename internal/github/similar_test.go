@@ -129,7 +129,7 @@ func TestSimilarExtension(t *testing.T) {
 			{Pkg: "example.reader", Names: []string{"Other Reader"}},
 			{Pkg: "example.third", Names: []string{"Third Site"}},
 		}},
-		Issues: issues, Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+		Issues: issues, Would: &shadowlogtest.Log{}, Now: newClock().Now, Log: slog.New(slog.DiscardHandler),
 	})
 	s := NewSimilar(set, issues, testGuild, "tok")
 	const title = "chapters don't load"

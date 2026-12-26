@@ -401,7 +401,7 @@ func TestDuplicateRepeatsAndReset(t *testing.T) {
 	}
 
 	// Once the user is no longer recent, copies start a new run.
-	h.clock.advance(recentFor + time.Second)
+	h.clock.Advance(recentFor + time.Second)
 	before = len(h.rest.Calls())
 	h.send(message(7, chanA, dupText))
 	h.send(message(8, chanB, dupText))
@@ -482,7 +482,7 @@ func TestDuplicatesLongerTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, baseConfig())
-			until := h.clock.now().Add(tt.left)
+			until := h.clock.Now().Add(tt.left)
 			for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
 				m := message(i+1, ch, dupText)
 				m.Member.CommunicationDisabledUntil = &until
@@ -517,7 +517,7 @@ func TestDuplicateFollowUpMinute(t *testing.T) {
 	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
 		h.send(message(i+1, ch, dupText))
 	}
-	h.clock.advance(time.Minute + time.Second)
+	h.clock.Advance(time.Minute + time.Second)
 	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
 		h.send(message(i+63, ch, dupText))
 	}

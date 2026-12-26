@@ -99,7 +99,7 @@ func newRefsHarness(t *testing.T) *refsHarness {
 	dc := Discord{Access: testAccess(t), REST: h.rest, Caches: h.client.Caches}
 	h.m = New(Deps{
 		Settings: sh.set, Pool: sh.pool, GuildID: testGuild, Client: sh.c, Token: "tok", Issues: extissues.New(), Discord: dc,
-		Would: &h.would, Now: sh.clk.now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+		Would: &h.would, Now: sh.clk.Now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
 	})
 	return h
 }
@@ -109,7 +109,7 @@ func (h *refsHarness) replyHeld(ch snowflake.ID) bool {
 	h.m.limits.mu.Lock()
 	defer h.m.limits.mu.Unlock()
 	at, ok := h.m.limits.replied[ch]
-	return ok && h.clk.now().Sub(at) < showEvery
+	return ok && h.clk.Now().Sub(at) < showEvery
 }
 
 // start runs the reply queue's workers until the test ends.
@@ -293,12 +293,12 @@ func TestReferencesChannelLimit(t *testing.T) {
 	h := newRefsHarness(t)
 	h.start()
 	h.post(1, refsA, member, "#1")
-	h.clk.add(5 * time.Second)
+	h.clk.Advance(5 * time.Second)
 	h.post(2, refsA, member, "#2")      // within 10 s: no reply
 	h.post(3, refsThread, member, "#2") // the thread is its own channel
-	h.clk.add(5 * time.Second)
+	h.clk.Advance(5 * time.Second)
 	h.post(4, refsA, member, "#2") // 10 s on: replied
-	h.clk.add(10 * time.Second)
+	h.clk.Advance(10 * time.Second)
 	h.post(5, refsA, member, "#100000") // nothing resolves: no reply, no slot taken
 	h.post(6, refsA, member, "#3")      // so this one goes out at once
 	if got := h.replies(refsA); !slices.EqualFunc(got, [][]string{{"#1"}, {"#2"}, {"#3"}}, slices.Equal) {
@@ -316,12 +316,12 @@ func TestReferencesPerReferenceLimit(t *testing.T) {
 	h := newRefsHarness(t)
 	h.start()
 	h.post(1, refsA, member, "#1")
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.post(2, refsA, otherMember, "app#1") // same reference, another member: no reply
 	h.post(3, refsB, member, "#1")         // another channel
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.post(4, refsA, member, "#1 #2") // only #2
-	h.clk.add(8 * time.Minute)
+	h.clk.Advance(8 * time.Minute)
 	h.post(5, refsA, member, "#1") // 10 minutes after the first
 	if got := h.replies(refsA); !slices.EqualFunc(got, [][]string{{"#1"}, {"#2"}, {"#1"}}, slices.Equal) {
 		t.Errorf("replies in A = %v", got)
@@ -342,13 +342,13 @@ func TestReferencesMemberLimit(t *testing.T) {
 		h.post(snowflake.ID(i+1), ch, member, "#1 #2 #3") // 9 references
 	}
 	h.post(4, refsD, member, "#4 #5") // room for one: #4 alone
-	h.clk.add(10 * time.Second)
+	h.clk.Advance(10 * time.Second)
 	h.post(5, refsD, member, "#6")      // at the cap: nothing, the channel slot untouched
 	h.post(6, refsD, otherMember, "#6") // so another member is answered at once
 	if got := h.replies(refsD); !slices.EqualFunc(got, [][]string{{"#4"}, {"#6"}}, slices.Equal) {
 		t.Errorf("replies in D = %v", got)
 	}
-	h.clk.add(10 * time.Minute)
+	h.clk.Advance(10 * time.Minute)
 	h.post(7, refsA, member, "#4") // the window has passed
 	if got := h.replies(refsA); len(got) != 2 {
 		t.Errorf("replies in A = %v", got)
@@ -463,13 +463,13 @@ func TestReferencesMissingPermissions(t *testing.T) {
 			if health.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&health), "channel 8001: Missing permissions") {
 				t.Errorf("health = %+v", health)
 			}
-			h.clk.add(time.Minute)
+			h.clk.Advance(time.Minute)
 			h.post(2, refsA, member, "#2") // paused: nothing sent
 			h.post(3, refsB, member, "#2") // another channel
 			if got := h.rest.Created(); len(got) != 2 || got[1].ChannelID != refsB {
 				t.Fatalf("calls = %+v", got)
 			}
-			h.clk.add(pauseFor)
+			h.clk.Advance(pauseFor)
 			h.post(4, refsA, member, "#3") // the hour is over: tried again
 			if got := len(h.rest.Created()); got != 3 {
 				t.Errorf("%d calls after the pause", got)
@@ -539,7 +539,7 @@ func TestReferencesUnknownReferencedMessage(t *testing.T) {
 	if n := strings.Count(h.logs.String(), `msg="action failed" module=github action=references`); n != len(others) {
 		t.Errorf("%d failures logged, want %d: %s", n, len(others), h.logs.String())
 	}
-	if h.m.limits.isPaused(refsB, h.clk.now()) || h.m.limits.isPaused(refsC, h.clk.now()) {
+	if h.m.limits.isPaused(refsB, h.clk.Now()) || h.m.limits.isPaused(refsC, h.clk.Now()) {
 		t.Error("a channel paused for a failure that isn't a permission")
 	}
 }
@@ -556,7 +556,7 @@ func TestReferencesTypedNil(t *testing.T) {
 	if got := len(h.rest.Created()); got != 1 {
 		t.Errorf("%d calls, want 1", got)
 	}
-	if h.m.limits.isPaused(refsA, h.clk.now()) || strings.Contains(h.logs.String(), "replies paused") {
+	if h.m.limits.isPaused(refsA, h.clk.Now()) || strings.Contains(h.logs.String(), "replies paused") {
 		t.Errorf("paused for a typed nil: %s", h.logs.String())
 	}
 	if n := strings.Count(h.logs.String(), `level=ERROR msg="action failed" module=github action=references`); n != 1 ||
@@ -584,7 +584,7 @@ func TestReferencesOff(t *testing.T) {
 	}
 	noToken := New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Issues: extissues.New(),
-		Discord: Discord{Caches: h.client.Caches}, Would: &shadowlogtest.Log{}, Now: h.clk.now,
+		Discord: Discord{Caches: h.client.Caches}, Would: &shadowlogtest.Log{}, Now: h.clk.Now,
 		Log: slog.New(slog.DiscardHandler),
 	})
 	msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
@@ -696,12 +696,12 @@ func TestReferencesDropRefund(t *testing.T) {
 	h := newRefsHarness(t)
 	full := replyConfig(nil)
 	full.MaxItems = 0 // every item refused
-	h.m.queue = actionq.New(full, h.clk.now, slog.New(slog.DiscardHandler))
+	h.m.queue = actionq.New(full, h.clk.Now, slog.New(slog.DiscardHandler))
 	h.post(1, refsA, member, "#1")
 	if got := h.m.queue.Stats(); got.Dropped != 1 || got.Reason != "queue full" {
 		t.Fatalf("stats = %+v", got)
 	}
-	h.m.queue = actionq.New(replyConfig(nil), h.clk.now, slog.New(slog.DiscardHandler))
+	h.m.queue = actionq.New(replyConfig(nil), h.clk.Now, slog.New(slog.DiscardHandler))
 	h.start()
 	h.post(2, refsA, member, "#1")
 	if got := h.replies(refsA); len(got) != 1 {
@@ -721,8 +721,8 @@ func TestReferencesChangedBeforeRun(t *testing.T) {
 			s.References = false
 			h.set.set(s)
 		},
-		"paused": func(h *refsHarness) { h.m.limits.pause(refsA, h.clk.now()) },
-		"stale":  func(h *refsHarness) { h.clk.add(replyMaxAge + time.Second) },
+		"paused": func(h *refsHarness) { h.m.limits.pause(refsA, h.clk.Now()) },
+		"stale":  func(h *refsHarness) { h.clk.Advance(replyMaxAge + time.Second) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

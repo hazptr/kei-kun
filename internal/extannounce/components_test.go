@@ -392,10 +392,10 @@ func TestPurgeListedCap(t *testing.T) {
 		SELECT $1, $2::bigint + i, 'https://repo.example.org', now(), $3::jsonb, now(), $4::timestamptz + make_interval(secs => i)
 		FROM generate_series(1, $5::int) i`
 	const full, empty = `{"changes":[{"kind":"removed","old":{"pkg":"a","name":"","code":1,"version":"","content":"safe"}}]}`, `{}`
-	h.exec(insert, testGuild, 0, full, h.clock.t.Add(-time.Hour), maxListed+3)
-	h.exec(insert, testGuild, 10_000, empty, h.clock.t, 20)
+	h.exec(insert, testGuild, 0, full, h.clock.Now().Add(-time.Hour), maxListed+3)
+	h.exec(insert, testGuild, 10_000, empty, h.clock.Now(), 20)
 	h.exec(insert, testGuild, 20_000, full, nil, 5)
-	h.exec(insert, testGuild+1, 0, full, h.clock.t.Add(-2*time.Hour), 1)
+	h.exec(insert, testGuild+1, 0, full, h.clock.Now().Add(-2*time.Hour), 1)
 	if err := h.m.purge(h.ctx); err != nil {
 		t.Fatal(err)
 	}

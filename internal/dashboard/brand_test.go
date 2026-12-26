@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/rest"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/gwext"
 )
@@ -99,7 +100,7 @@ func event(c *bot.Client, t gateway.EventType, e gateway.EventData) {
 
 // brandDashboard is a dashboard reading the bot's user from c's caches and r, on clock k (nil:
 // time.Now).
-func brandDashboard(t *testing.T, c cache.SelfUserCache, r *fakeSelfREST, k *clock) *dashboard.Dashboard {
+func brandDashboard(t *testing.T, c cache.SelfUserCache, r *fakeSelfREST, k *clocktest.Clock) *dashboard.Dashboard {
 	t.Helper()
 	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
 	if err != nil {
@@ -367,12 +368,12 @@ func TestBrandRouteRateLimit(t *testing.T) {
 	if rec := getAs(t, d, dashboard.PathSetup, "192.0.2.1:1"); rec.Code != http.StatusOK {
 		t.Errorf("setup: %d %s", rec.Code, rec.Body)
 	}
-	k.advance(15 * time.Second)
+	k.Advance(15 * time.Second)
 	rec := getAs(t, d, dashboard.PathBrand, "192.0.2.1:1")
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "45" {
 		t.Errorf("61st: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
-	k.advance(45 * time.Second)
+	k.Advance(45 * time.Second)
 	if rec := getAs(t, d, dashboard.PathBrand, "192.0.2.1:1"); rec.Code != http.StatusOK {
 		t.Errorf("next window: %d %s", rec.Code, rec.Body)
 	}

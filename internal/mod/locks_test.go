@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -87,7 +88,7 @@ func isWrite(method string) bool {
 // write. Without live the locks' work waits for work.
 type lockEnv struct {
 	testEnv
-	clock    *clock
+	clock    *clocktest.Clock
 	hook     *lockHook
 	original map[snowflake.ID][]discord.PermissionOverwrite
 }
@@ -106,7 +107,7 @@ func lockedText() string {
 func newLockEnv(t *testing.T, live bool) lockEnv {
 	t.Helper()
 	c, h := newClock(), &lockHook{}
-	o := envOpts{now: c.now, rest: func(r discordREST) discordREST { return lockREST{discordREST: r, h: h} }, lockless: !live}
+	o := envOpts{now: c.Now, rest: func(r discordREST) discordREST { return lockREST{discordREST: r, h: h} }, lockless: !live}
 	if !live {
 		o.wait = time.Nanosecond
 	}
@@ -136,7 +137,7 @@ func (e lockEnv) restarted(t *testing.T) lockEnv {
 	t.Helper()
 	e.testEnv = e.testEnv.restarted()
 	e.mod.purgeWait = time.Nanosecond
-	if err := doubtLocks(t.Context(), e.pool, discordtest.GuildID, e.clock.now().Add(unsureFor)); err != nil {
+	if err := doubtLocks(t.Context(), e.pool, discordtest.GuildID, e.clock.Now().Add(unsureFor)); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -178,7 +179,7 @@ func (e lockEnv) work(t *testing.T) (n int) {
 		t.Fatal(err)
 	}
 	for ; ; n++ {
-		due, err := dueLocks(ctx, e.pool, discordtest.GuildID, nil, 1, e.clock.now())
+		due, err := dueLocks(ctx, e.pool, discordtest.GuildID, nil, 1, e.clock.Now())
 		if err != nil || n == 600 {
 			t.Fatalf("work %d: %v", n, err)
 		}
@@ -202,7 +203,7 @@ func (e lockEnv) settle(t *testing.T) {
 			}
 			return
 		}
-		e.clock.add(time.Minute)
+		e.clock.Advance(time.Minute)
 	}
 	t.Fatal("never settles")
 }
@@ -310,7 +311,7 @@ func lockOps() []lockOp {
 				t.Helper()
 				e.lock(t, general, "1h")
 				e.settle(t)
-				e.clock.add(time.Hour)
+				e.clock.Advance(time.Hour)
 			},
 			op: func(t *testing.T, e lockEnv) { t.Helper(); e.work(t) }, ch: general,
 		},
@@ -528,7 +529,7 @@ func TestLockLate(t *testing.T) {
 							}
 						}
 						e.work(t)
-						e.clock.add(unsureFor / 2)
+						e.clock.Advance(unsureFor / 2)
 						e.work(t)
 						_ = late()
 						e.settle(t)
@@ -706,8 +707,8 @@ func TestLockRefused(t *testing.T) {
 		if err := e.pool.QueryRow(context.Background(), `SELECT next_try_at FROM mod_channel_locks`).Scan(&next); err != nil {
 			t.Fatal(err)
 		}
-		waits = append(waits, next.Sub(e.clock.now()))
-		e.clock.add(next.Sub(e.clock.now()))
+		waits = append(waits, next.Sub(e.clock.Now()))
+		e.clock.Advance(next.Sub(e.clock.Now()))
 		if n := e.work(t); n != 1 {
 			t.Fatalf("%d tries", n)
 		}
@@ -928,11 +929,11 @@ func TestLockEndsUnmade(t *testing.T) {
 		if next.After(end) {
 			t.Errorf("tried again at %v, after the end %v", next, end)
 		}
-		e.clock.add(time.Minute)
+		e.clock.Advance(time.Minute)
 	}
 	e.hook.set(nil)
 	e.work(t)
-	e.clock.add(unsureFor)
+	e.clock.Advance(unsureFor)
 	e.work(t)
 	e.wantOriginal(t, general)
 	rows := e.actionRows(t)
@@ -969,7 +970,7 @@ func TestLockTellsFailing(t *testing.T) {
 				if got, want := e.lines(t, line), min(1, (i+1)/failingAfter); got != want {
 					t.Errorf("after %d failures: %d lines, want %d", i+1, got, want)
 				}
-				e.clock.add(time.Hour)
+				e.clock.Advance(time.Hour)
 			}
 			if h := e.mod.Health(t.Context()); healthtest.Problems(&h) != "1 channel couldn't be unlocked: missing permissions. The bot keeps trying" {
 				t.Errorf("health %q", healthtest.Problems(&h))
@@ -1032,7 +1033,7 @@ func TestLockUnlockWhileFailing(t *testing.T) {
 			return do()
 		}
 		asked = true
-		e.clock.add(time.Second)
+		e.clock.Advance(time.Second)
 		if got := e.unlock(t, general); got != "Unlocking." {
 			t.Errorf("unlock %q", got)
 		}

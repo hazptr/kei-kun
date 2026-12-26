@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -51,7 +52,7 @@ func del(id, ch snowflake.ID) *events.GuildMessageDelete {
 type blockedOwner struct {
 	h        *host.Host
 	logs     *logs
-	clk      *clock
+	clk      *clocktest.Clock
 	started  chan struct{}
 	release  chan struct{}
 	handled  atomic.Int64

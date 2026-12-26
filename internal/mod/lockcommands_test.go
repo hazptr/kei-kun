@@ -286,7 +286,7 @@ func TestLockLoop(t *testing.T) {
 		defer func() { _ = recover() }()
 		e.work(t)
 	}()
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	e.testEnv = e.testEnv.restarted()
 	ctx, cancel := context.WithCancel(t.Context())
 	done, told := make(chan error, 2), make(chan struct{}, 8)
@@ -309,7 +309,7 @@ func TestLockLoop(t *testing.T) {
 	if s := e.state(t, news); s != lockApplying || e.may(t, news) != 0 {
 		t.Errorf("lock %q within the minute", s)
 	}
-	e.clock.add(unsureFor)
+	e.clock.Advance(unsureFor)
 	e.mod.locking.signal()
 	<-told
 	if s := e.state(t, news); s != lockActive {
@@ -338,12 +338,12 @@ func TestLockFeeder(t *testing.T) {
 		if err := e.rest.SetChannel(fmt.Sprintf(`{"id":"%d","type":0,"guild_id":"%d","name":"c","permission_overwrites":[]}`, id, discordtest.GuildID)); err != nil {
 			t.Fatal(err)
 		}
-		row := newAction(staff(), id, ActionLock, actionDetails{}, e.clock.now())
+		row := newAction(staff(), id, ActionLock, actionDetails{}, e.clock.Now())
 		var err error
 		if row.id, err = insertAction(t.Context(), e.pool, discordtest.GuildID, row); err != nil {
 			t.Fatal(err)
 		}
-		if err = insertLock(t.Context(), e.pool, discordtest.GuildID, row, e.clock.now()); err != nil {
+		if err = insertLock(t.Context(), e.pool, discordtest.GuildID, row, e.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if i < lockItems {

@@ -218,7 +218,7 @@ func TestActiveBanCause(t *testing.T) {
 			if got := e.send(t, memberRoutes()[ActionTempban]); got.status != http.StatusOK {
 				t.Fatalf("%+v", got)
 			}
-			e.clock.add(2 * time.Hour)
+			e.clock.Advance(2 * time.Hour)
 			e.rest.Fail(discordtest.MethodDeleteBan, tt.err)
 			e.looks(t)
 			if got := read[ActiveBans](t, e.testEnv, PathActiveBans, "", nil); len(got.Items) != 1 || got.Items[0].Cause != tt.want {

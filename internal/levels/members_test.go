@@ -433,7 +433,7 @@ func TestPendingLeave(t *testing.T) {
 		t.Errorf("pending leaves after the flush = %v, want none", left)
 	}
 
-	clk.add(time.Minute)
+	clk.Advance(time.Minute)
 	h.say(t, member3, chanA)
 	leave(t, h, member3)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

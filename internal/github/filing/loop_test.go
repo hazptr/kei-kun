@@ -19,7 +19,7 @@ func (e *env) runUntil(j core.Job, n int) {
 		if n == 0 {
 			cancel()
 		}
-		return e.clk.now()
+		return e.clk.Now()
 	}
 	if err := j.Run(ctx); err != nil {
 		e.t.Errorf("%s stopped: %v", j.Name, err)
@@ -48,7 +48,7 @@ func TestJobRestarts(t *testing.T) {
 	job, send := e.s.Job(), e.s.SendJob()
 	for range 2 {
 		e.sql(`INSERT INTO github_filing_blocks (guild_id, user_id, until, reason, blocked_by, blocked_at) VALUES ($1, 5, $2, 'spam', 6, $2)`,
-			int64(testGuild), e.clk.now().Add(-time.Hour))
+			int64(testGuild), e.clk.Now().Add(-time.Hour))
 		e.s.mu.Lock()
 		e.s.forms = nil
 		e.s.mu.Unlock()
@@ -60,7 +60,7 @@ func TestJobRestarts(t *testing.T) {
 		if blocks != 0 || len(e.s.parsedForms()) == 0 {
 			t.Errorf("%d old blocks, %d forms", blocks, len(e.s.parsedForms()))
 		}
-		e.sql(`UPDATE github_filings SET status = 'sending', attempt_at = $1, search_from = $1`, e.clk.now())
+		e.sql(`UPDATE github_filings SET status = 'sending', attempt_at = $1, search_from = $1`, e.clk.Now())
 		e.runUntil(send, 1)
 		e.wantState("Broken", "unclear")
 	}
@@ -79,7 +79,7 @@ func TestJobWaits(t *testing.T) {
 		if last = time.Now(); waited || looks == 100 {
 			cancel()
 		}
-		return e.clk.now().Add(time.Duration(looks) * 2 * checkEvery)
+		return e.clk.Now().Add(time.Duration(looks) * 2 * checkEvery)
 	}
 	if err := e.s.Job().Run(ctx); err != nil || !waited {
 		t.Errorf("waited %t in %d looks: %v", waited, looks, err)
@@ -98,7 +98,7 @@ func TestJobKicked(t *testing.T) {
 	} {
 		e := newEnv(t)
 		var reads atomic.Int64
-		e.s.Now = func() time.Time { reads.Add(1); return e.clk.now() }
+		e.s.Now = func() time.Time { reads.Add(1); return e.clk.Now() }
 		ctx, stop := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- tt.job(e.s).Run(ctx) }()

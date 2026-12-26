@@ -49,7 +49,7 @@ func TestRewardHeld(t *testing.T) {
 // size, a member without one drawn without; the invoker's row is marked, the podium has medals.
 func TestLeaderboardNames(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	for i, m := range []snowflake.ID{member1, member2, member3, member4} {
 		h.db.setXP(m, int64(400-100*i))
 	}
@@ -133,7 +133,7 @@ func TestCardFails(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, enabled(), newClock().now, maxHeld)
+			h := newHarness(t, enabled(), newClock().Now, maxHeld)
 			h.db.setXP(member1, 300)
 			h.db.setXP(member2, 300)
 			e := newRankEnv(t, h)
@@ -153,7 +153,7 @@ func TestCardFails(t *testing.T) {
 // TestCardLook: a card is drawn in the stored look, a custom background read for it.
 func TestCardLook(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.db.setXP(member1, 300)
 	e := newRankEnv(t, h)
 	draw := func() card.Theme {
@@ -187,7 +187,7 @@ func TestCardLook(t *testing.T) {
 // look stored then; one that stays without its image fails.
 func TestCardLookRemoved(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	_ = h.cards.SaveImage(t.Context(), plainPNG(300))
 	_ = h.cards.Save(t.Context(), 0, 1, card.BackgroundCustom)
 	h.avatars.onGet = func() { _, _ = h.cards.RemoveImage(t.Context()) } // between the look and the drawing
@@ -208,7 +208,7 @@ func TestCardLookRemoved(t *testing.T) {
 // the cards' size.
 func TestCardsReal(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.m.cards.draw = card.NewRenderer()
 	p := i18ntest.Catalog(t).Printer()
 	rv := RankView{Member: member1, Name: "Marlowe", Avatar: "avatars/1/aa", Level: 5, Need: 100, Into: 40, Rank: 3}

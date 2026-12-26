@@ -153,7 +153,7 @@ func TestTargets(t *testing.T) {
 	e := newEnv(t)
 	before := e.connect(tokenA, "example/app")
 	e.step()
-	e.clk.add(time.Hour)
+	e.clk.Advance(time.Hour)
 	a, summary := call[Account](e, "POST "+PathTargets, map[string]any{"targets": []string{"example/docs", "example/app"}, "accountId": botAccount})
 	if len(a.Targets) != 2 || a.Targets[0].ID != docsRepo || !a.ConnectedAt.Equal(*before.ConnectedAt) || a.Revocation != nil {
 		t.Errorf("account %+v", a)
@@ -182,7 +182,7 @@ func TestRecheck(t *testing.T) {
 	e.connect(tokenA, "example/app", "example/docs")
 	e.step()
 	e.gh.requests()
-	e.clk.add(checkEvery)
+	e.clk.Advance(checkEvery)
 	e.gh.edit(func() { e.gh.repos[1].id = 99; e.gh.repos[0].role = "push" })
 	e.step()
 	for _, r := range e.gh.requests() {
@@ -205,7 +205,7 @@ func TestRecheck(t *testing.T) {
 		t.Errorf("test %+v, %q", c, summary)
 	}
 	e.gh.edit(func() { e.gh.tokens[tokenA].refuses = false })
-	e.clk.add(checkEvery)
+	e.clk.Advance(checkEvery)
 	e.step()
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.Targets[0].Problem == "" {
 		t.Error("the hourly check cleared what it can't see")
@@ -216,7 +216,7 @@ func TestRecheck(t *testing.T) {
 	// GitHub not answering changes nothing until health says so.
 	e.gh.edit(func() { e.gh.status["/user"] = http.StatusBadGateway })
 	for range failingAfter {
-		e.clk.add(checkEvery)
+		e.clk.Advance(checkEvery)
 		e.step()
 	}
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.State != StateOK || a.Targets[0].Problem != "" {
@@ -226,7 +226,7 @@ func TestRecheck(t *testing.T) {
 		t.Errorf("problems %q", got)
 	}
 	e.gh.edit(func() { delete(e.gh.status, "/user"); delete(e.gh.tokens, tokenA) })
-	e.clk.add(checkEvery)
+	e.clk.Advance(checkEvery)
 	e.step()
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.State != StateRejected {
 		t.Errorf("state %s after a 401", a.State)
@@ -264,7 +264,7 @@ func TestReplace(t *testing.T) {
 		t.Errorf("disconnect with revoke meanwhile: %d %s", status, code)
 	}
 	e.gh.edit(func() { e.gh.keep = true })
-	if next := e.step(); next.After(e.clk.now().Add(revokeFirst)) || !slices.Equal(e.gh.revoked, []string{tokenA}) {
+	if next := e.step(); next.After(e.clk.Now().Add(revokeFirst)) || !slices.Equal(e.gh.revoked, []string{tokenA}) {
 		t.Errorf("next %s, revoked %q", next, e.gh.revoked)
 	}
 	e.due, e.s = schedule{}, e.service("discord secret") // a restart
@@ -274,7 +274,7 @@ func TestReplace(t *testing.T) {
 	if a.Revocation == nil || a.Revocation.State != RevocationStateDone || e.stored(secretOld) != "" || e.stored(secretToken) != tokenB {
 		t.Errorf("after: %+v", a.Revocation)
 	}
-	e.clk.add(revokedShown)
+	e.clk.Advance(revokedShown)
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.Revocation != nil {
 		t.Errorf("a day later: %+v", a.Revocation)
 	}
@@ -347,7 +347,7 @@ func TestDisconnect(t *testing.T) {
 	}
 	for range 40 {
 		e.step()
-		e.clk.add(30 * time.Second)
+		e.clk.Advance(30 * time.Second)
 	}
 	a, _ = call[Account](e, "GET "+PathAccount, nil)
 	if a.Revocation == nil || a.Revocation.State != RevocationStateFailed || e.stored(secretOld) != "" || len(e.gh.revoked) != 1 {
@@ -376,7 +376,7 @@ func TestRevokeKeepsTrying(t *testing.T) {
 	limited := func(e *env) { // for half an hour
 		e.s.Client.mu.Lock()
 		defer e.s.Client.mu.Unlock()
-		e.s.Client.blocked = e.clk.now().Add(30 * time.Minute)
+		e.s.Client.blocked = e.clk.Now().Add(30 * time.Minute)
 	}
 	down := func(paths ...string) func(*env) {
 		return func(e *env) {
@@ -398,7 +398,7 @@ func TestRevokeKeepsTrying(t *testing.T) {
 			breaks(e)
 			for range 5 {
 				e.step()
-				e.clk.add(retryEvery)
+				e.clk.Advance(retryEvery)
 			}
 			e.due = schedule{} // as after a restart
 			e.s.reads.clear()
@@ -413,7 +413,7 @@ func TestRevokeKeepsTrying(t *testing.T) {
 				t.Errorf("dismiss while it runs: %d %s", status, code)
 			}
 			e.gh.edit(func() { clear(e.gh.status) })
-			e.clk.add(retryEvery)
+			e.clk.Advance(retryEvery)
 			e.step()
 			if a, _ = call[Account](e, "GET "+PathAccount, nil); a.Revocation.State != RevocationStateRunning || !slices.Equal(e.gh.revoked, []string{tokenA}) {
 				t.Errorf("taken: %+v, revoked %q", a.Revocation, e.gh.revoked)
@@ -421,13 +421,13 @@ func TestRevokeKeepsTrying(t *testing.T) {
 			// The ten minutes run from there, through a restart; no answer at their end isn't a no.
 			e.due, e.s = schedule{}, e.service("discord secret")
 			e.gh.edit(func() { e.gh.status["/user"] = http.StatusBadGateway })
-			e.clk.add(revokeFor)
+			e.clk.Advance(revokeFor)
 			e.step()
 			if e.stored(secretOld) != tokenA {
 				t.Error("deleted without an answer")
 			}
 			e.gh.edit(func() { clear(e.gh.status) })
-			e.clk.add(retryEvery)
+			e.clk.Advance(retryEvery)
 			e.step()
 			a, _ = call[Account](e, "GET "+PathAccount, nil)
 			if a.Revocation.State != RevocationStateFailed || e.stored(secretOld) != "" || len(e.gh.revoked) != 1 {
@@ -511,11 +511,11 @@ func TestConnectClears(t *testing.T) {
 	e.gh.edit(func() { e.gh.status["/repositories/11/contents/.github/ISSUE_TEMPLATE"] = http.StatusBadGateway })
 	for range failingAfter {
 		e.step()
-		e.clk.add(formsEvery)
+		e.clk.Advance(formsEvery)
 	}
 	e.gh.edit(func() { e.gh.status["/user"] = http.StatusBadGateway })
 	for range failingAfter {
-		e.clk.add(checkEvery)
+		e.clk.Advance(checkEvery)
 		e.step()
 	}
 	if got := e.problems(); len(got) != 2 {
@@ -612,7 +612,7 @@ func TestUnreadable(t *testing.T) {
 func TestExpiryNotices(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	end := e.clk.now().Add(30 * 24 * time.Hour)
+	end := e.clk.Now().Add(30 * 24 * time.Hour)
 	e.gh.tokens[tokenA].expires = end.Format("2006-01-02 15:04:05 UTC")
 	e.connect(tokenA, "example/app")
 	var days []int
@@ -627,7 +627,7 @@ func TestExpiryNotices(t *testing.T) {
 				t.Errorf("day %d: problems %q", d, got)
 			}
 		}
-		e.clk.add(24 * time.Hour)
+		e.clk.Advance(24 * time.Hour)
 	}
 	if !slices.Equal(days, []int{21, 7, 1}) {
 		t.Errorf("notices %v days before the end", days)
@@ -639,7 +639,7 @@ func TestRateLimit(t *testing.T) {
 	e := newEnv(t)
 	a := e.connect(tokenA, "example/app")
 	e.s.Client.mu.Lock()
-	e.s.Client.blocked = e.clk.now().Add(20 * time.Minute)
+	e.s.Client.blocked = e.clk.Now().Add(20 * time.Minute)
 	e.s.Client.mu.Unlock()
 	status, code, texts := e.refused("POST "+PathTest, map[string]any{})
 	if status != http.StatusServiceUnavailable || code != CodeGitHubUnavailable || texts[""] != "GitHub asked to wait. Try again in 20 minutes." {

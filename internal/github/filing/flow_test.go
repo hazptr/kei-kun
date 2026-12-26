@@ -238,7 +238,7 @@ func TestConcurrentLimit(t *testing.T) {
 	           issue_type, mark, repeat_hash, submitted_at, next_at)
 	       SELECT $1, 100000+n, n::text, n, 11, 'Example/App', 'bug.yml', 'Bug', 9001, 'T'||n, 'b', '{}', '{}', '', decode(md5(n::text), 'hex'),
 	              ''::bytea, $2, $2
-	       FROM generate_series(1, $3::int) n`, int64(testGuild), e.clk.now(), before)
+	       FROM generate_series(1, $3::int) n`, int64(testGuild), e.clk.Now(), before)
 	ids := make([]string, 8)
 	for i := range ids {
 		ids[i] = e.write(alice+snowflake.ID(i), fmt.Sprintf("Broken %d", i), "x").buttons["Submit"]
@@ -339,15 +339,15 @@ func TestMemberLimitEnds(t *testing.T) {
 	e.ready()
 	e.set.MemberDaily = 2
 	e.file(alice, "A")
-	e.clk.add(time.Hour)
+	e.clk.Advance(time.Hour)
 	e.file(alice, "B")
-	if got := e.command(alice, "new", ""); !strings.Contains(got.text, fmt.Sprintf("<t:%d:R>", e.clk.now().Add(23*time.Hour).Unix())) {
+	if got := e.command(alice, "new", ""); !strings.Contains(got.text, fmt.Sprintf("<t:%d:R>", e.clk.Now().Add(23*time.Hour).Unix())) {
 		t.Errorf("refusal %q", got.text)
 	}
 	if got := e.command(bob, "new", ""); got.modal == nil {
 		t.Errorf("another member: %+v", got)
 	}
-	e.clk.add(23 * time.Hour)
+	e.clk.Advance(23 * time.Hour)
 	e.file(alice, "C")
 }
 
@@ -443,7 +443,7 @@ func TestClosedDuplicates(t *testing.T) {
 	e.set.Forms[0].ClosedWithin = 30 * duration.Day
 	e.index.found = append(e.index.found, Duplicate{Number: 6, Title: "b", Closed: true, Reason: "not_planned"}, Duplicate{Number: 7, Title: "c", Closed: true, Reason: "duplicate"})
 	shows("with closed ones", "5", "100 (closed as completed)", "6 (closed as not planned)", "7 (closed)")
-	if got, want := e.index.asked.ClosedAfter, e.clk.now().Add(-30*duration.Day); got == nil || got.Sub(want).Abs() > time.Second {
+	if got, want := e.index.asked.ClosedAfter, e.clk.Now().Add(-30*duration.Day); got == nil || got.Sub(want).Abs() > time.Second {
 		t.Errorf("closed after %v, want %v", got, want)
 	}
 
@@ -513,7 +513,7 @@ func TestDraftExpires(t *testing.T) {
 	e := newEnv(t)
 	e.ready()
 	preview := e.write(alice, "Old", "x")
-	e.clk.add(draftFor)
+	e.clk.Advance(draftFor)
 	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Draft expired." {
 		t.Errorf("submit: %q", got.text)
 	}
@@ -620,7 +620,7 @@ func TestMineFits(t *testing.T) {
 	           issue_type, mark, repeat_hash, submitted_at, next_at, status, issue, finished_at)
 	       SELECT $1, n, n::text, $2, 11, $3, 'bug.yml', 'Bug', 9001, n || repeat('*', 200), 'b', '{}', '{}', '', decode(md5(n::text), 'hex'),
 	              ''::bytea, $4, $4, 'filed', n, $4
-	       FROM generate_series(101, 110) n`, int64(testGuild), int64(alice), repo, e.clk.now())
+	       FROM generate_series(101, 110) n`, int64(testGuild), int64(alice), repo, e.clk.Now())
 	got := e.command(alice, "mine", "").text // look checks its length
 	if !strings.Contains(got, "\n110\\*") || strings.Contains(got, "\n101\\*") || strings.HasSuffix(got, "\n") {
 		t.Errorf("mine %q", got)

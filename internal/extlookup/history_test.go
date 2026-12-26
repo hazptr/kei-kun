@@ -14,6 +14,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
@@ -84,9 +85,9 @@ func (g *fakeGitHub) queries() []string {
 	return out
 }
 
-func testHistory(g *fakeGitHub) (*history, *clock) {
-	clk := &clock{t: changesNow()}
-	return newHistory(g, clk.now, slog.New(slog.DiscardHandler)), clk
+func testHistory(g *fakeGitHub) (*history, *clocktest.Clock) {
+	clk := clocktest.New(changesNow())
+	return newHistory(g, clk.Now, slog.New(slog.DiscardHandler)), clk
 }
 
 func pkg(name, id string) *extindex.Package { return &extindex.Package{Name: name, Pkg: id} }
@@ -121,10 +122,10 @@ func TestHistoryThemed(t *testing.T) {
 	g.set("lib-multisrc/exampletheme", nil)
 	ask("Paging", "Own", "Add source")
 	queries(theme)
-	clk.t = clk.t.Add(folderKept - time.Second)
+	clk.Advance(folderKept - time.Second)
 	ask("Paging", "Own", "Add source")
 	queries()
-	clk.t = clk.t.Add(time.Second)
+	clk.Advance(time.Second)
 	ask("Paging", "Own", "Add source")
 	queries(own, theme)
 }
@@ -244,7 +245,7 @@ func TestHistoryLimit(t *testing.T) {
 		if err := ask(i); err != nil {
 			t.Fatalf("query %d: %v", i, err)
 		}
-		clk.t = clk.t.Add(time.Second)
+		clk.Advance(time.Second)
 	}
 	if err := ask(30); !errors.Is(err, errBusy) {
 		t.Errorf("the 31st: %v", err)
@@ -255,7 +256,7 @@ func TestHistoryLimit(t *testing.T) {
 	if n := len(g.queries()); n != maxQueries {
 		t.Errorf("%d queries", n)
 	}
-	clk.t = changesNow().Add(queryWindow)
+	clk.Set(changesNow().Add(queryWindow))
 	if err := ask(30); err != nil {
 		t.Errorf("a minute after the first: %v", err)
 	}
@@ -307,7 +308,7 @@ func TestHistoryWarns(t *testing.T) {
 		if n := strings.Count(out.String(), "\n"); n != want {
 			t.Errorf("%d lines, want %d", n, want)
 		}
-		clk.t = clk.t.Add(warnEvery)
+		clk.Advance(warnEvery)
 	}
 }
 
@@ -439,7 +440,7 @@ func TestRecentChanges(t *testing.T) {
 
 	e.gh.set("src/en/nightreader", githubapi.ErrTimeout)
 	says("an error", later)
-	e.gh.set("src/en/nightreader", &githubapi.RateLimitError{Until: e.clk.t.Add(time.Hour)})
+	e.gh.set("src/en/nightreader", &githubapi.RateLimitError{Until: e.clk.Now().Add(time.Hour)})
 	says("a long wait", "Not available right now.\n"+folderURL)
 	e.gh.set("src/en/nightreader", githubapi.ErrNoRepo)
 	says("no repository", "Not available right now.\n")
@@ -451,12 +452,12 @@ func TestRecentChanges(t *testing.T) {
 	if h := e.m.Health(t.Context()); len(h.Problems) != 0 {
 		t.Errorf("health after a good read %+v", h)
 	}
-	e.clk.t = e.clk.t.Add(folderKept)
+	e.clk.Advance(folderKept)
 	numberless := commit(1, 1, "Clean up", 0)
 	numberless.Build.Version = ""
 	e.gh.put("src/en/nightreader", "", numberless)
 	says("nothing to show", "No changes found.\n"+folderURL)
-	e.clk.t = e.clk.t.Add(folderKept)
+	e.clk.Advance(folderKept)
 
 	e.gh.put("src/en/nightreader", "", commits(1, 1, 40, "Change %d (#%d)")...)
 	e.gh.queries()
@@ -477,7 +478,7 @@ func TestRecentChanges(t *testing.T) {
 		t.Errorf("queries %q, want one for both", q)
 	}
 	// More that fails leaves the list.
-	e.clk.t = e.clk.t.Add(folderKept)
+	e.clk.Advance(folderKept)
 	e.gh.set("src/en/nightreader", githubapi.ErrTimeout)
 	if _, edits, followUps := e.press(&mc, more.CustomID); len(edits) != 0 || !slices.Equal(followUps, []string{"Try again in a minute."}) {
 		t.Errorf("failed More: %+v, %q", edits, followUps)

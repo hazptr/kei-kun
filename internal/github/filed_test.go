@@ -30,7 +30,7 @@ func (h *syncHarness) filed(repo int64, member snowflake.ID, issues ...int) {
 			labels, assignees, issue_type, mark, repeat_hash, submitted_at, next_at, status, issue, finished_at)
 		SELECT $1, $2::bigint * 100000 + n, $2::text || '-' || n, $3, $2, 'a/b', 'f.yml', 'Form', 1, 'Title', '{}', '{}', '',
 			decode(md5($2::text || '-' || n), 'hex'), '', $4, $4, 'filed', n, $4
-		FROM unnest($5::int[]) AS n`, testGuild, repo, member, h.clk.now().Add(-400*24*time.Hour), issues); err != nil {
+		FROM unnest($5::int[]) AS n`, testGuild, repo, member, h.clk.Now().Add(-400*24*time.Hour), issues); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -38,7 +38,7 @@ func (h *syncHarness) filed(repo int64, member snowflake.ID, issues ...int) {
 // setIssue makes issue n of the app repository closed as reason by closer, or open without a reason, now.
 func (h *syncHarness) setIssue(n int, reason, closer string) {
 	h.t.Helper()
-	it := ghItem{number: n, title: "Report", reason: reason, closer: closer, updated: h.clk.now()}
+	it := ghItem{number: n, title: "Report", reason: reason, closer: closer, updated: h.clk.Now()}
 	if reason != "" {
 		it.state = "closed"
 	}
@@ -103,7 +103,7 @@ func TestFiledFixed(t *testing.T) {
 			n := i + 1
 			h.setIssue(n, tt.reason, tt.closer)
 			h.filed(appID, filerA, n)
-			h.clk.add(300 * 24 * time.Hour) // long past what fixed replies look at
+			h.clk.Advance(300 * 24 * time.Hour) // long past what fixed replies look at
 			for range 3 {
 				h.look()
 			}
@@ -184,7 +184,7 @@ func TestFiledRepositoryGone(t *testing.T) {
 			h.look()
 			h.wantFixed("indexed", filerA, 1)
 			gone(h)
-			h.clk.add(checkEvery)
+			h.clk.Advance(checkEvery)
 			for range 3 {
 				h.look()
 			}
@@ -248,7 +248,7 @@ func TestFiledUnreachable(t *testing.T) {
 	}
 	before = h.queryRequests()
 	for range 3 {
-		h.clk.add(filedEvery)
+		h.clk.Advance(filedEvery)
 		h.job()
 	}
 	if n := h.queryRequests() - before; n != 0 {
@@ -302,13 +302,13 @@ func TestFiledBehind(t *testing.T) {
 				h := newSyncHarness(t)
 				h.filed(appID, filerA, 1)
 				h.setIssue(1, "completed", tt.closer)
-				h.gh.edit(appID, func(r *ghRepo) { r.items[1].shown = tt.shown(h.clk.now()) })
+				h.gh.edit(appID, func(r *ghRepo) { r.items[1].shown = tt.shown(h.clk.Now()) })
 				h.look()
 				h.look()
 				h.wantFixed("behind", filerA, 0)
 				h.wantQueries("behind", 2)
 				if late {
-					h.clk.add(filedRecent)
+					h.clk.Advance(filedRecent)
 					h.look()
 					h.wantFixed("behind for an hour", filerA, tt.late)
 					h.look()
@@ -341,7 +341,7 @@ func TestFiledReasonOnly(t *testing.T) {
 		if _, err := h.pool.Exec(h.ctx, `UPDATE github_items SET state_reason = $1`, s); err != nil {
 			t.Fatal(err)
 		}
-		h.clk.add(filedEvery)
+		h.clk.Advance(filedEvery)
 		h.job()
 	}
 	reason("not_planned")
@@ -365,10 +365,10 @@ func TestFiledRepoState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_items (guild_id, repo, number, is_pr, title, state, state_reason, created_at, updated_at, closed_at)
-		VALUES ($1, $2, 2, false, 'Report', 'closed', 'completed', $3, $3, $3)`, testGuild, appRepo, h.clk.now()); err != nil {
+		VALUES ($1, $2, 2, false, 'Report', 'closed', 'completed', $3, $3, $3)`, testGuild, appRepo, h.clk.Now()); err != nil {
 		t.Fatal(err)
 	}
-	h.clk.add(filedEvery)
+	h.clk.Advance(filedEvery)
 	h.job()
 	h.wantFixed("not in use", filerA, 1)
 	h.wantQueries("not in use", 1)
@@ -393,18 +393,18 @@ func TestFiledBadIssue(t *testing.T) {
 			for i := range issues {
 				issues[i] = i + 1
 				h.setIssue(i+1, "completed", "pr")
-				h.clk.add(time.Second)
+				h.clk.Advance(time.Second)
 			}
 			h.gh.edit(appID, func(r *ghRepo) { r.items[bad].broken = true })
 			h.filed(appID, filerA, issues...)
 			h.filed(other, filerB, 1)
 			h.run(0)
-			h.gh.put(other, ghItem{number: 1, title: "Report", state: "closed", reason: "completed", closer: "pr", updated: h.clk.now()})
+			h.gh.put(other, ghItem{number: 1, title: "Report", state: "closed", reason: "completed", closer: "pr", updated: h.clk.Now()})
 			h.run(pollEvery)
 			day := func(looks int) int {
 				before := h.queryRequests()
 				for range looks {
-					h.clk.add(filedEvery)
+					h.clk.Advance(filedEvery)
 					h.job()
 				}
 				return h.queryRequests() - before
@@ -456,10 +456,10 @@ func TestFiledFailingRepository(t *testing.T) {
 		// The other repository has something to ask about at every look.
 		if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_items (guild_id, repo, number, is_pr, title, state, state_reason, created_at, updated_at, closed_at)
 			VALUES ($1, 'example-org/other', 1, false, 'Report', 'closed', 'completed', $2, $2, $2)
-			ON CONFLICT (guild_id, repo, number) DO UPDATE SET closed_at = EXCLUDED.closed_at`, testGuild, h.clk.now().Add(-2*time.Hour)); err != nil {
+			ON CONFLICT (guild_id, repo, number) DO UPDATE SET closed_at = EXCLUDED.closed_at`, testGuild, h.clk.Now().Add(-2*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		h.clk.add(filedEvery)
+		h.clk.Advance(filedEvery)
 		before := h.gh.queries
 		h.job()
 		if h.gh.queries > before && h.m.filed.last == appID {
@@ -488,7 +488,7 @@ func TestFiledAlwaysRefused(t *testing.T) {
 			h.edit(func(s *Settings) {
 				s.Repositories = append(slices.Clone(s.Repositories), Repository{Repo: other, Match: MatchOn, FormFields: "Extension name"})
 			})
-			h.gh.put(otherID, ghItem{number: 901, title: "Example Scans: broken", updated: h.clk.now()})
+			h.gh.put(otherID, ghItem{number: 901, title: "Example Scans: broken", updated: h.clk.Now()})
 			h.run(pollEvery)
 			h.filed(appID, filerA, 1)
 			h.filed(otherID, filerB, 901)
@@ -510,7 +510,7 @@ func TestFiledAlwaysRefused(t *testing.T) {
 			h.closeIssue(1, "completed", "pr")
 			run := func(d time.Duration) {
 				for range int(d / fixesTick) {
-					h.clk.add(fixesTick)
+					h.clk.Advance(fixesTick)
 					h.job()
 				}
 			}
@@ -519,7 +519,7 @@ func TestFiledAlwaysRefused(t *testing.T) {
 			h.say(hintChan, fixA, "https://github.com/"+other+"/issues/901")
 			h.gh.edit(otherID, func(r *ghRepo) {
 				it := r.items[901]
-				it.state, it.reason, it.closer, it.updated = "closed", "completed", "pr", h.clk.now()
+				it.state, it.reason, it.closer, it.updated = "closed", "completed", "pr", h.clk.Now()
 			})
 			h.run(pollEvery)
 			run(3 * time.Hour) // the client waits up to an hour after a refusal
@@ -547,9 +547,9 @@ func TestFiledSpread(t *testing.T) {
 	for n := 1; n <= 2*githubapi.MaxClosings+1; n++ {
 		issues = append(issues, n)
 		h.setIssue(n, "completed", "pr")
-		h.clk.add(time.Second)
+		h.clk.Advance(time.Second)
 	}
-	h.gh.put(other, ghItem{number: 1, title: "Report", state: "closed", reason: "completed", closer: "pr", updated: h.clk.now()})
+	h.gh.put(other, ghItem{number: 1, title: "Report", state: "closed", reason: "completed", closer: "pr", updated: h.clk.Now()})
 	h.filed(appID, filerA, issues...)
 	h.filed(other, filerB, 1)
 	h.run(0)
@@ -557,11 +557,11 @@ func TestFiledSpread(t *testing.T) {
 	h.job()
 	h.wantFixed("first look", filerA, githubapi.MaxClosings)
 	for range 3 { // the job's other runs until the next look
-		h.clk.add(filedEvery / 4)
+		h.clk.Advance(filedEvery / 4)
 		h.job()
 	}
 	h.wantQueries("within two minutes", 1)
-	h.clk.add(filedEvery / 4)
+	h.clk.Advance(filedEvery / 4)
 	h.job()
 	h.wantFixed("second look, the other repository's turn", filerB, 1)
 	h.wantFixed("second look", filerA, githubapi.MaxClosings)
@@ -573,11 +573,11 @@ func TestFiledSpread(t *testing.T) {
 		t.Errorf("asked about %v first, want the newest closings", got)
 	}
 	h.gh.mu.Unlock()
-	h.clk.add(filedEvery)
+	h.clk.Advance(filedEvery)
 	h.job()
 	h.wantFixed("last look", filerA, len(issues))
 	for range 5 {
-		h.clk.add(filedEvery)
+		h.clk.Advance(filedEvery)
 		h.job()
 	}
 	h.wantQueries("in all", 4)
@@ -652,7 +652,7 @@ func TestScaleFiled(t *testing.T) {
 	}
 	exec(`INSERT INTO github_items (guild_id, repo, number, is_pr, title, state, state_reason, merged, author, labels, comments, created_at, updated_at, closed_at)
 		SELECT $1, $2, n, false, 'Report ' || n, 'closed', 'completed', false, 'someone', '{}', 0, $3, $3, $3 FROM generate_series(1, 50000) AS n`,
-		testGuild, appRepo, h.clk.now())
+		testGuild, appRepo, h.clk.Now())
 	issues := make([]int, 20_000)
 	for i := range issues {
 		issues[i] = 2*i + 1
@@ -681,6 +681,6 @@ func TestScaleFiled(t *testing.T) {
 			_, err := filing.CountFixed(h.ctx, h.pool, testGuild, filerA)
 			return err
 		})
-		exec(`UPDATE github_filings SET fixed_at = $1, closing_asked = $1`, h.clk.now())
+		exec(`UPDATE github_filings SET fixed_at = $1, closing_asked = $1`, h.clk.Now())
 	}
 }

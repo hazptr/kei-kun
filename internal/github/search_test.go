@@ -22,6 +22,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
@@ -63,7 +64,7 @@ type searchEnv struct {
 	client *bot.Client
 	pool   *pgxpool.Pool
 	set    *liveSettings
-	clk    *clock
+	clk    *clocktest.Clock
 }
 
 // searchSettings are two repositories, example-org/app (the default) and example-org/extensions
@@ -82,7 +83,7 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	e.client = discordtest.Client(e.rest)
 	e.m = New(Deps{
 		Settings: e.set, Pool: e.pool, GuildID: testGuild, Token: token, Issues: extissues.New(),
-		Discord: Discord{PostHere: postheretest.New(t, e.client, nil, e.clk.now)}, Would: &shadowlogtest.Log{}, Now: e.clk.now,
+		Discord: Discord{PostHere: postheretest.New(t, e.client, nil, e.clk.Now)}, Would: &shadowlogtest.Log{}, Now: e.clk.Now,
 		Log: slog.New(slog.DiscardHandler),
 	})
 	e.host = host.New(host.Config{
@@ -308,7 +309,7 @@ func TestSearchCommand(t *testing.T) {
 	t.Parallel()
 	m := New(Deps{
 		Settings: core.Fixed(searchSettings()), GuildID: testGuild, Token: "tok", Issues: extissues.New(),
-		Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+		Would: &shadowlogtest.Log{}, Now: newClock().Now, Log: slog.New(slog.DiscardHandler),
 	})
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "issue" || !slices.Equal(cmds[0].Create.Contexts,
@@ -548,7 +549,7 @@ func TestSearchPublic(t *testing.T) {
 	}
 	check("a channel without references", e.search(opts{query: "crash", channel: other}), true)
 	check("again at once", e.search(opts{query: "crash", channel: other}), false)
-	e.clk.add(15 * time.Second)
+	e.clk.Advance(15 * time.Second)
 	check("after 15 s, in a thread", e.search(opts{query: "crash", channel: thread}), true)
 }
 

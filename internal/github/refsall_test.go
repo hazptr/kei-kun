@@ -133,7 +133,7 @@ func TestReferencesAllRefused(t *testing.T) {
 	h.rest.Fail(discordtest.MethodCreateMessage, restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""))
 	for i := range snowflake.ID(5) {
 		h.post(i+1, unlisted, member+i, fmt.Sprintf("#%d", i+1))
-		h.clk.add(time.Minute)
+		h.clk.Advance(time.Minute)
 	}
 	if got := len(h.rest.Created()); got != 1 {
 		t.Errorf("%d requests, want 1", got)

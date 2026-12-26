@@ -318,23 +318,23 @@ func TestBoundRefusesAndNotes(t *testing.T) {
 func TestEviction(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.say(t, member1, chanA)
-	clk.add(flushEvery)
+	clk.Advance(flushEvery)
 	if err := h.m.flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if e, ok := h.entry(member1); !ok || e.unsaved() {
 		t.Fatalf("after the flush: %+v (held %v), want held with nothing unsaved", e, ok)
 	}
-	clk.add(time.Minute - flushEvery - time.Millisecond)
+	clk.Advance(time.Minute - flushEvery - time.Millisecond)
 	if err := h.m.flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := h.entry(member1); !ok {
 		t.Fatal("evicted inside the cooldown")
 	}
-	clk.add(time.Millisecond)
+	clk.Advance(time.Millisecond)
 	if err := h.m.flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestDrainKeptLandedFinalFails(t *testing.T) {
 func TestFlushStorm(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	const (
 		senders = 8
 		perSend = 300
@@ -632,7 +632,7 @@ func TestFlushStorm(t *testing.T) {
 				return
 			default:
 			}
-			clk.add(time.Second)
+			clk.Advance(time.Second)
 			if err := h.m.flush(t.Context()); err != nil {
 				t.Error(err)
 			}

@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
@@ -16,11 +17,11 @@ import (
 // host's to report, in Shadow too.
 func TestHealth(t *testing.T) {
 	t.Parallel()
-	tc := &testClock{t: clock()}
+	tc := clocktest.New(clock())
 	report := func(change func(m *Module)) core.Health {
 		m := &Module{
-			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
-			now: tc.now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour}),
+			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.Now, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
+			now: tc.Now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Copies: 5, Window: time.Hour}),
 			notice: newNoticeState(),
 		}
 		change(m)
@@ -38,7 +39,7 @@ func TestHealth(t *testing.T) {
 		{Name: "notice posted", Health: notice(noticeOutcome{status: noticePosted, link: noticeLink(honeypotCh, 1)})},
 		{Name: "notice refused", Health: notice(noticeOutcome{status: noticeFailed, reason: msgHealthRefused(refusal(missingPerms()))})},
 		{Name: "notice retrying", Health: notice(noticeOutcome{
-			status: noticeRetrying, retryAt: tc.now().Add(time.Minute),
+			status: noticeRetrying, retryAt: tc.Now().Add(time.Minute),
 			reason: msgHealthNoAnswer(),
 		})},
 		{Name: "honeypot gone", Health: notice(noticeOutcome{status: noticeChannelNotFound})},

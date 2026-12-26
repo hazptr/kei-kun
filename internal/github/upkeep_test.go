@@ -106,7 +106,7 @@ func TestResyncFirstAfterBackfill(t *testing.T) {
 		t.Errorf("confirmations = %v", got)
 	}
 	r := h.row(appRepo)
-	if r.ResyncedAt == nil || !r.ResyncedAt.Equal(h.clk.now()) || r.FormFields != "Extension name" {
+	if r.ResyncedAt == nil || !r.ResyncedAt.Equal(h.clk.Now()) || r.FormFields != "Extension name" {
 		t.Errorf("row = %+v", r)
 	}
 	// The next one is a day away, ± an hour.
@@ -134,7 +134,7 @@ func TestResyncConfirmations(t *testing.T) {
 		if r.URL.Query().Get("state") != "open" {
 			return false
 		}
-		if _, err := h.m.pool.Exec(h.ctx, `UPDATE github_items SET updated_at = $1 WHERE number = 7`, h.clk.now()); err != nil {
+		if _, err := h.m.pool.Exec(h.ctx, `UPDATE github_items SET updated_at = $1 WHERE number = 7`, h.clk.Now()); err != nil {
 			t.Error(err)
 		}
 		h.gh.mu.Lock()
@@ -185,7 +185,7 @@ func TestResyncConfirmationsPerRun(t *testing.T) {
 	if got := singles(h.requestsSince(n)); len(got) != 2 {
 		t.Fatalf("confirmations in the first run = %v", got)
 	}
-	if r := h.row(appRepo); !r.ResyncedAt.Before(h.clk.now()) {
+	if r := h.row(appRepo); !r.ResyncedAt.Before(h.clk.Now()) {
 		t.Errorf("resync recorded with confirmations left: %+v", r)
 	}
 	n = len(h.gh.requests())
@@ -193,7 +193,7 @@ func TestResyncConfirmationsPerRun(t *testing.T) {
 	if got := singles(h.requestsSince(n)); len(got) != 1 || resyncs(h.requestsSince(n)) != nil {
 		t.Errorf("second run = %v, want the last confirmation alone", h.requestsSince(n))
 	}
-	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.now()) || h.count(`SELECT count(*) FROM github_items WHERE state = 'closed'`) != 3 {
+	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.Now()) || h.count(`SELECT count(*) FROM github_items WHERE state = 'closed'`) != 3 {
 		t.Errorf("after the confirmations: %+v, %d items", r, h.items(appRepo))
 	}
 }
@@ -255,7 +255,7 @@ func TestResyncInterrupted(t *testing.T) {
 			t.Errorf("health = %+v", got)
 		}
 		n := len(h.gh.requests())
-		h.run(next.Sub(h.clk.now()) + time.Second)
+		h.run(next.Sub(h.clk.Now()) + time.Second)
 		got := resyncs(h.requestsSince(n))
 		if len(got) != 4 || paged(got[0]) {
 			t.Errorf("resync after the failure = %v, want it again from page 1", got)
@@ -430,7 +430,7 @@ func TestLookupRefused(t *testing.T) {
 	}
 	noToken := New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Issues: extissues.New(), Would: &shadowlogtest.Log{},
-		Now: h.clk.now, Log: h.m.log,
+		Now: h.clk.Now, Log: h.m.log,
 	})
 	if _, ok, err := noToken.Lookup(h.ctx, appRepo, 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("no token: %v, %v, requests %v", ok, err, h.requestsSince(n))
@@ -451,7 +451,7 @@ func TestLookupGivesUpOn429(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		return true
 	})
-	start := h.clk.now()
+	start := h.clk.Now()
 	if _, ok, err := h.m.Lookup(h.ctx, appRepo, 9); ok || err != nil {
 		t.Errorf("lookup = %v, %v", ok, err)
 	}
@@ -459,7 +459,7 @@ func TestLookupGivesUpOn429(t *testing.T) {
 	if _, ok, err := h.m.Lookup(h.ctx, appRepo, 10); ok || err != nil || limited.Load() != 1 {
 		t.Errorf("lookup in the window = %v, %v, %d requests", ok, err, limited.Load())
 	}
-	if !h.clk.now().Equal(start) {
+	if !h.clk.Now().Equal(start) {
 		t.Errorf("clock moved")
 	}
 	got := h.m.Health(h.ctx)
@@ -488,7 +488,7 @@ func TestLookupPerMinute(t *testing.T) {
 	if got := h.m.live.givenUpCount(); got != 1 {
 		t.Errorf("given up %d", got)
 	}
-	h.clk.add(liveWindow)
+	h.clk.Advance(liveWindow)
 	n = len(h.gh.requests())
 	if _, _, err := h.m.Lookup(h.ctx, appRepo, 200); err != nil || len(h.requestsSince(n)) != 1 {
 		t.Errorf("a minute later: %v, requests %v", err, h.requestsSince(n))
@@ -511,7 +511,7 @@ func TestLookupNegativeCache(t *testing.T) {
 		t.Fatalf("requests = %v", got)
 	}
 	n = len(h.gh.requests())
-	h.clk.add(negDuration - time.Second)
+	h.clk.Advance(negDuration - time.Second)
 	for _, number := range []int{9, 10, 11} {
 		_, _, _ = h.m.Lookup(h.ctx, appRepo, number)
 	}
@@ -521,7 +521,7 @@ func TestLookupNegativeCache(t *testing.T) {
 	if got := h.m.live.givenUpCount(); got != 0 {
 		t.Errorf("absent numbers counted as given up: %d", got)
 	}
-	h.clk.add(time.Second)
+	h.clk.Advance(time.Second)
 	if _, _, err := h.m.Lookup(h.ctx, appRepo, 9); err != nil || len(h.requestsSince(n)) != 1 {
 		t.Errorf("after 10 minutes: %v, requests %v", err, h.requestsSince(n))
 	}
@@ -676,7 +676,7 @@ func TestRenameInPlace(t *testing.T) {
 	}
 	r := h.row("example-org/app-two")
 	if r.State != stateOK || r.RepoID != appID || r.FullName != "Example-Org/App-Two" || !r.Since.Equal(*before.Since) ||
-		r.ResyncedAt == nil || !r.CheckedAt.Equal(h.clk.now()) {
+		r.ResyncedAt == nil || !r.CheckedAt.Equal(h.clk.Now()) {
 		t.Errorf("row = %+v", r)
 	}
 	if got := h.items("example-org/app-two"); got != 7 {
@@ -736,7 +736,7 @@ func TestLookupBudget(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return true
 	})
-	h.clk.add(pollEvery)
+	h.clk.Advance(pollEvery)
 	done := make(chan error, 1)
 	go func() { done <- h.m.sync(h.ctx) }()
 	<-inFlight
@@ -807,7 +807,7 @@ func TestResyncConfirmationSkipped(t *testing.T) {
 	if got := h.numbers(appRepo); !slices.Equal(got, []int{1, 2, 3, 5, 6, 7}) {
 		t.Errorf("items = %v, want 3 kept and 4 deleted", got)
 	}
-	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.now()) {
+	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.Now()) {
 		t.Errorf("resync not completed: %+v", r)
 	}
 	n = len(h.gh.requests())
@@ -855,7 +855,7 @@ func TestResyncCapConfirmsNothing(t *testing.T) {
 	if got := singles(reqs); len(got) != 0 {
 		t.Errorf("confirmations after the cap = %v", got)
 	}
-	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.now()) || h.items(appRepo) != 7 {
+	if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.Now()) || h.items(appRepo) != 7 {
 		t.Errorf("row = %+v, %d items", r, h.items(appRepo))
 	}
 }
@@ -918,7 +918,7 @@ func TestResyncConfirmationInterrupted(t *testing.T) {
 			if got := singles(reqs); !slices.Equal(got, []string{"/repositories/5/issues/3"}) {
 				t.Errorf("confirmations = %v", got)
 			}
-			if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.now()) || h.str(`SELECT state FROM github_items WHERE number = 3`) != "closed" {
+			if r := h.row(appRepo); !r.ResyncedAt.Equal(h.clk.Now()) || h.str(`SELECT state FROM github_items WHERE number = 3`) != "closed" {
 				t.Errorf("row = %+v", r)
 			}
 		})
@@ -1065,7 +1065,7 @@ func TestResyncFailureForgotten(t *testing.T) {
 		}
 		h.run(time.Minute)
 	}
-	if next := h.m.resyncNext(appRepo); !next.After(h.clk.now().Add(5 * time.Minute)) {
+	if next := h.m.resyncNext(appRepo); !next.After(h.clk.Now().Add(5 * time.Minute)) {
 		t.Fatalf("resync next try %v, want a long backoff", next)
 	}
 	s := h.set.Current()

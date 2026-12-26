@@ -14,7 +14,7 @@ import (
 func (h *harness) pollIndex(code int64) {
 	h.t.Helper()
 	h.serve(testURL, v2Body("Repo", tpkg{id: "alpha", name: "Alpha", code: code}))
-	h.clock.t = h.clock.t.Add(h.untilDue())
+	h.clock.Advance(h.untilDue())
 	if err := h.idx.Poll(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}

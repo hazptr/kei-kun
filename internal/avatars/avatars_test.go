@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/card"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 )
 
 func newTest(cdn *fakeCDN, now func() time.Time) *Fetcher {
@@ -32,7 +33,7 @@ func newTest(cdn *fakeCDN, now func() time.Time) *Fetcher {
 func TestAvatarsKept(t *testing.T) {
 	t.Parallel()
 	clk, cdn := newClock(), &fakeCDN{}
-	a := newTest(cdn, clk.now)
+	a := newTest(cdn, clk.Now)
 	get := func(path string, px int) bool { return a.Get(t.Context(), []string{path}, px)[0] != nil }
 	for range 2 {
 		if !get("avatars/1/aa", card.AvatarPx) {
@@ -45,7 +46,7 @@ func TestAvatarsKept(t *testing.T) {
 	if !get("avatars/1/aa", card.BoardAvatarPx) || len(cdn.asked()) != 1 {
 		t.Error("another size not fetched")
 	}
-	clk.add(avatarKept)
+	clk.Advance(avatarKept)
 	if !get("avatars/1/aa", card.AvatarPx) || len(cdn.asked()) != 1 {
 		t.Error("an expired avatar not fetched again")
 	}
@@ -60,7 +61,7 @@ func TestAvatarsKept(t *testing.T) {
 		t.Errorf("%d tries of a failing avatar, want 1", n)
 	}
 	cdn.serve = nil
-	clk.add(avatarRetry)
+	clk.Advance(avatarRetry)
 	if !get("avatars/2/bb", card.AvatarPx) {
 		t.Error("not tried again after a minute")
 	}
@@ -71,7 +72,7 @@ func TestAvatarsKept(t *testing.T) {
 func TestAsked(t *testing.T) {
 	t.Parallel()
 	cdn := &fakeCDN{serve: func(*http.Request) (*http.Response, error) { return pngAnswer(widePNG()), nil }}
-	a := newTest(cdn, newClock().now)
+	a := newTest(cdn, newClock().Now)
 	corner := func(path string, px int) uint8 { return a.Get(t.Context(), []string{path}, px)[0].Pix[3] }
 	if corner("guilds/1/users/2/avatars/a_1", card.AvatarPx) != 0xff {
 		t.Error("an avatar doesn't fill its square")
@@ -95,7 +96,7 @@ func widePNG() []byte { return onePNG(64, 32) }
 func TestAvatarsRefused(t *testing.T) {
 	t.Parallel()
 	cdn := &fakeCDN{}
-	a := newTest(cdn, newClock().now)
+	a := newTest(cdn, newClock().Now)
 	for _, p := range []string{"", "avatars/1/../../x", "avatars/x/aa", "emojis/", "emojis/x", "emojis/1/2", "avatars/1/a?b", "/avatars/1/aa", "guilds/1/avatars/aa"} {
 		if a.Get(t.Context(), []string{p}, 64)[0] != nil || len(cdn.asked()) != 0 {
 			t.Errorf("%q asked for", p)
@@ -128,7 +129,7 @@ func TestAvatarsRefused(t *testing.T) {
 func TestFileLimit(t *testing.T) {
 	t.Parallel()
 	cdn := &fakeCDN{}
-	a := newTest(cdn, newClock().now)
+	a := newTest(cdn, newClock().Now)
 	file := make([]byte, maxAvatarBytes+1)
 	copy(file, plainPNG(64)) // a decoder stops where the picture ends
 	for i, c := range []struct {
@@ -311,7 +312,7 @@ func slowly(r *http.Request, d time.Duration) (*http.Response, error) {
 // TestAvatarsBound: the kept avatars stay within maxAvatarCache, the ones unused longest dropped.
 func TestAvatarsBound(t *testing.T) {
 	t.Parallel()
-	a := newTest(&fakeCDN{}, newClock().now)
+	a := newTest(&fakeCDN{}, newClock().Now)
 	first := avatarKey{"avatars/0/aa", card.AvatarPx}
 	for i := range 200 {
 		a.Get(t.Context(), []string{first.path, fmt.Sprintf("avatars/%d/aa", i)}, card.AvatarPx)
@@ -328,24 +329,8 @@ func TestAvatarsBound(t *testing.T) {
 	}
 }
 
-// clock is a manual clock.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func newClock() *clock { return &clock{t: time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)} }
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC))
 }
 
 // fakeCDN answers avatar requests: with serve when set, else a plain avatar.

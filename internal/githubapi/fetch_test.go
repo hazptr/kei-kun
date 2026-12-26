@@ -20,34 +20,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
 
-// clock is a settable test clock.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func newClock() *clock { return &clock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)} }
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
 }
 
 // fake is an https test server standing in for the API, with a Client pointed at it.
 type fake struct {
 	srv   *httptest.Server
 	c     *Client
-	clk   *clock
+	clk   *clocktest.Clock
 	hits  atomic.Int32
 	reqMu sync.Mutex
 	reqs  []*http.Request
@@ -76,7 +61,7 @@ func newFake(tb testing.TB, h fakeHandler) *fake {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	f.c = NewClientAt(hc, base, "tok", "test", f.clk.now, slog.New(slog.DiscardHandler))
+	f.c = NewClientAt(hc, base, "tok", "test", f.clk.Now, slog.New(slog.DiscardHandler))
 	return f
 }
 
@@ -420,10 +405,10 @@ func TestRateLimitedResponses(t *testing.T) {
 					_, _ = io.WriteString(w, "[]")
 					return
 				}
-				tt.header(w, f.clk.now())
+				tt.header(w, f.clk.Now())
 				w.WriteHeader(tt.status)
 			})
-			now := f.clk.now()
+			now := f.clk.Now()
 			_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues"), "")
 			var rl *RateLimitError
 			var se *StatusError
@@ -443,7 +428,7 @@ func TestRateLimitedResponses(t *testing.T) {
 				if !errors.As(serr, &rl) || !errors.As(lerr, &rl) || !errors.As(perr, &rl) || f.hits.Load() != hits {
 					t.Errorf("in the window: sync %v, live %v, probe %v, sent %d", serr, lerr, perr, f.hits.Load()-hits)
 				}
-				f.clk.add(tt.wantWait)
+				f.clk.Advance(tt.wantWait)
 				_, err := f.c.Issues(t.Context(), f.url("/repos/o/n/issues?ok=1"), "")
 				if tt.stillLow != errors.As(err, &rl) {
 					t.Errorf("after the window: %v", err)
@@ -459,7 +444,7 @@ func TestReserves(t *testing.T) {
 	t.Parallel()
 	var remaining atomic.Int32
 	f := newFake(t, func(f *fake, w http.ResponseWriter, r *http.Request, _ string) {
-		rateHeaders(w, int(remaining.Load()), f.clk.now().Add(20*time.Minute))
+		rateHeaders(w, int(remaining.Load()), f.clk.Now().Add(20*time.Minute))
 		if strings.Contains(r.URL.Path, "/issues/") {
 			_, _ = io.WriteString(w, `{"number": 1}`)
 			return
@@ -483,7 +468,7 @@ func TestReserves(t *testing.T) {
 
 	remaining.Store(499)
 	_ = syncReq() // reports 499
-	reset := f.clk.now().Add(20 * time.Minute).Truncate(time.Second)
+	reset := f.clk.Now().Add(20 * time.Minute).Truncate(time.Second)
 	hits := f.hits.Load()
 	var rl *RateLimitError
 	if err := syncReq(); !errors.As(err, &rl) || !rl.Until.Equal(reset) || f.hits.Load() != hits {
@@ -503,7 +488,7 @@ func TestReserves(t *testing.T) {
 		t.Errorf("probe below the reserves: %v", err)
 	}
 
-	f.clk.add(21 * time.Minute)
+	f.clk.Advance(21 * time.Minute)
 	remaining.Store(5000)
 	if err := syncReq(); err != nil {
 		t.Errorf("after the reset: %v", err)
@@ -789,7 +774,7 @@ func TestSecondCheckAfterGate(t *testing.T) {
 		if r.URL.Path == "/repos/o/a/issues" {
 			entered <- struct{}{}
 			<-release
-			rateHeaders(w, 499, f.clk.now().Add(time.Hour))
+			rateHeaders(w, 499, f.clk.Now().Add(time.Hour))
 		}
 		_, _ = io.WriteString(w, "[]")
 	})
@@ -820,7 +805,7 @@ func TestSecondCheckAfterGate(t *testing.T) {
 func TestFollowedRedirectRechecksLimit(t *testing.T) {
 	t.Parallel()
 	f := newFake(t, func(f *fake, w http.ResponseWriter, _ *http.Request, base string) {
-		rateHeaders(w, 499, f.clk.now().Add(time.Hour))
+		rateHeaders(w, 499, f.clk.Now().Add(time.Hour))
 		w.Header().Set("Location", base+"/repositories/42")
 		w.WriteHeader(http.StatusMovedPermanently)
 	})
@@ -923,7 +908,7 @@ func (lateDoer) Do(r *http.Request) (*http.Response, error) {
 
 func TestTimeoutBeforeNilError(t *testing.T) {
 	t.Parallel()
-	c := NewClientAt(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().now, slog.New(slog.DiscardHandler))
+	c := NewClientAt(lateDoer{}, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", newClock().Now, slog.New(slog.DiscardHandler))
 	c.syncTimeout = 50 * time.Millisecond
 	if _, err := c.Issues(t.Context(), "https://"+ghhttp.Host+"/repos/o/n/issues", ""); !errors.Is(err, ErrTimeout) {
 		t.Errorf("err = %v, want ErrTimeout: a body finished after the limit doesn't count", err)
@@ -933,7 +918,7 @@ func TestTimeoutBeforeNilError(t *testing.T) {
 func TestOtherResource(t *testing.T) {
 	t.Parallel()
 	f := newFake(t, func(f *fake, w http.ResponseWriter, _ *http.Request, _ string) {
-		rateHeaders(w, 0, f.clk.now().Add(time.Hour))
+		rateHeaders(w, 0, f.clk.Now().Add(time.Hour))
 		w.Header().Set("X-RateLimit-Resource", "search")
 		_, _ = io.WriteString(w, "[]")
 	})
@@ -953,15 +938,15 @@ func TestOtherResource(t *testing.T) {
 func TestShorterWaitKeepsLonger(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	c := NewClientAt(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.now, slog.New(slog.DiscardHandler))
-	now := clk.now()
+	c := NewClientAt(nil, &url.URL{Scheme: "https", Host: ghhttp.Host}, "tok", "test", clk.Now, slog.New(slog.DiscardHandler))
+	now := clk.Now()
 	if until, ok := c.limited(http.Header{"Retry-After": {"600"}}, CoreResource); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("first wait = %v, %v", until, ok)
 	}
 	if until, ok := c.limited(http.Header{"Retry-After": {"60"}}, CoreResource); !ok || !until.Equal(now.Add(10*time.Minute)) {
 		t.Errorf("shorter wait = %v, %v; want the longer kept", until, ok)
 	}
-	clk.add(2 * time.Minute)
+	clk.Advance(2 * time.Minute)
 	var rl *RateLimitError
 	if err := c.allowed(Sync, CoreResource); !errors.As(err, &rl) {
 		t.Errorf("after the shorter wait: %v", err)
@@ -1063,7 +1048,7 @@ func TestTokenNotInErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := NewClientAt(ghhttp.NewClient(nil), base, token, "test", newClock().now, slog.New(slog.DiscardHandler))
+	c := NewClientAt(ghhttp.NewClient(nil), base, token, "test", newClock().Now, slog.New(slog.DiscardHandler))
 	_, err = c.Issues(t.Context(), closedURL+"/repos/o/n/issues", "")
 	if !errors.Is(err, ErrConnect) || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), token) {
 		t.Errorf("connection refused: err = %v", err)

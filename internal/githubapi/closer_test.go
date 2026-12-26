@@ -92,10 +92,10 @@ func TestClosingsRateLimited(t *testing.T) {
 		}
 		return map[string]string{
 			"X-RateLimit-Resource": "graphql", "X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "0",
-			"X-RateLimit-Reset": strconv.FormatInt(f.clk.now().Add(20*time.Minute).Unix(), 10),
+			"X-RateLimit-Reset": strconv.FormatInt(f.clk.Now().Add(20*time.Minute).Unix(), 10),
 		}, body
 	})
-	reset := f.clk.now().Add(20 * time.Minute)
+	reset := f.clk.Now().Add(20 * time.Minute)
 	var rl *RateLimitError
 	if _, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); !errors.As(err, &rl) || !rl.Until.Equal(reset) {
 		t.Fatalf("err = %v, want a wait until %v", err, reset)
@@ -106,13 +106,13 @@ func TestClosingsRateLimited(t *testing.T) {
 	if _, err := f.c.Repo(t.Context(), "example-org/app", 5); err != nil {
 		t.Errorf("a REST request before the reset: %v", err)
 	}
-	f.clk.add(20*time.Minute + time.Second)
+	f.clk.Advance(20*time.Minute + time.Second)
 	if out, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); err != nil || !out[3].Missing {
 		t.Errorf("after the reset: %+v, %v", out, err)
 	}
 
 	f = queryFake(t, func(*fake) (map[string]string, string) { return nil, body })
-	if _, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.now().Add(time.Minute)) {
+	if _, err := f.c.Closings(t.Context(), "example-org/app", 5, []int{3}); !errors.As(err, &rl) || !rl.Until.Equal(f.clk.Now().Add(time.Minute)) {
 		t.Fatalf("err = %v, want a wait of a minute", err)
 	}
 	if _, err := f.c.Repo(t.Context(), "example-org/app", 5); err != nil {

@@ -117,14 +117,14 @@ func (h *fixHarness) closeIssue(n int, reason, closer string) {
 	h.t.Helper()
 	h.gh.edit(appID, func(r *ghRepo) {
 		it := r.items[n]
-		it.state, it.reason, it.closer, it.updated = "closed", reason, closer, h.clk.now()
+		it.state, it.reason, it.closer, it.updated = "closed", reason, closer, h.clk.Now()
 	})
 	h.run(pollEvery)
 }
 
 func (h *fixHarness) reopen(n int) {
 	h.t.Helper()
-	h.gh.edit(appID, func(r *ghRepo) { r.items[n].state, r.items[n].updated = "open", h.clk.now() })
+	h.gh.edit(appID, func(r *ghRepo) { r.items[n].state, r.items[n].updated = "open", h.clk.Now() })
 	h.run(pollEvery)
 }
 
@@ -133,7 +133,7 @@ func (h *fixHarness) publish(changes ...extindex.Change) {
 	c := h.cat
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := h.clk.now()
+	now := h.clk.Now()
 	c.log = append(c.log, extindex.ChangeSet{ID: int64(len(c.log) + 1), URL: extRepo, Since: now.Add(-time.Minute), At: now, Changes: changes})
 	if c.listed == nil {
 		c.listed = map[string][]extindex.Listing{}
@@ -151,7 +151,7 @@ func (h *fixHarness) publish(changes ...extindex.Change) {
 // fixes moves the clock by d and runs the job once.
 func (h *fixHarness) fixes(d time.Duration) {
 	h.t.Helper()
-	h.clk.add(d)
+	h.clk.Advance(d)
 	if err := h.m.runFixes(h.ctx); err != nil {
 		h.t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func (h *fixHarness) fixed() {
 	h.t.Helper()
 	h.closeIssue(1, "completed", "pr")
 	h.fixes(0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9))
 }
 
@@ -246,7 +246,7 @@ func TestFixedReply(t *testing.T) {
 		t.Fatalf("after the closing: %q", got)
 	}
 	h.want("before the publish", 0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9))
 	h.fixes(0)
 	want := fmt.Sprintf("%d>%d: <@%d> %s", hintChan, msg, fixA, doneByOne)
@@ -291,7 +291,7 @@ func TestFixRows(t *testing.T) {
 	for _, tt := range tests {
 		h.gh.edit(appID, func(r *ghRepo) {
 			it := r.items[tt.n]
-			it.state, it.reason, it.closer, it.updated = "closed", tt.reason, tt.closer, h.clk.now()
+			it.state, it.reason, it.closer, it.updated = "closed", tt.reason, tt.closer, h.clk.Now()
 		})
 	}
 	h.run(pollEvery)
@@ -305,7 +305,7 @@ func TestFixRows(t *testing.T) {
 		t.Errorf("%d queries, want one for the repository", h.gh.queries)
 	}
 	// Whatever is published, only the two closed by a change are told.
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9), updated(readerPkg, "Other Reader", 9), updated(thirdPkg, "Third Source", 9),
 		updated(fourthPkg, "Fourth Source", 9))
 	for range 4 {
@@ -324,7 +324,7 @@ func TestFixManyClosed(t *testing.T) {
 	const first, n = 20, githubapi.MaxClosings + 1
 	many := make([]ghItem, 0, n)
 	for i := range n {
-		many = append(many, ghItem{number: first + i, title: "Closed", state: "closed", reason: "completed", closer: "pr", updated: h.clk.now()})
+		many = append(many, ghItem{number: first + i, title: "Closed", state: "closed", reason: "completed", closer: "pr", updated: h.clk.Now()})
 	}
 	h.gh.put(appID, many...)
 	h.run(pollEvery)
@@ -402,7 +402,7 @@ func TestFixNoRow(t *testing.T) {
 		"nobody asked": {},
 		"old closing": {
 			before: func(h *fixHarness) { h.say(hintChan, fixA, "#1") },
-			after:  func(h *fixHarness) { h.clk.add(fixWindow) },
+			after:  func(h *fixHarness) { h.clk.Advance(fixWindow) },
 		},
 		"skipped label": {before: func(h *fixHarness) {
 			h.say(hintChan, fixA, "#1")
@@ -440,7 +440,7 @@ func TestFixSkippedLater(t *testing.T) {
 		h.closeIssue(1, "completed", "pr")
 		h.out.err = restErr(500, 0, "")
 		h.fixes(0)
-		h.clk.add(time.Minute)
+		h.clk.Advance(time.Minute)
 		if published {
 			h.publish(updated(scansPkg, "Example Scans", 9))
 			h.fixes(0)
@@ -469,15 +469,15 @@ func TestFixLoggedBeforeClosingSeen(t *testing.T) {
 	h := newFixHarness(t)
 	h.say(hintChan, fixA, "#1")
 	h.say(hintChan, fixA, "#3")
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(readerPkg, "Other Reader", 8))
-	h.clk.add(10 * time.Minute)
+	h.clk.Advance(10 * time.Minute)
 	h.gh.edit(appID, func(r *ghRepo) {
 		for _, n := range []int{1, 3} {
-			r.items[n].state, r.items[n].reason, r.items[n].closer, r.items[n].updated = "closed", "completed", "pr", h.clk.now()
+			r.items[n].state, r.items[n].reason, r.items[n].closer, r.items[n].updated = "closed", "completed", "pr", h.clk.Now()
 		}
 	})
-	h.clk.add(90 * time.Second)
+	h.clk.Advance(90 * time.Second)
 	h.publish(updated(scansPkg, "Example Scans", 9))
 	h.run(time.Minute)
 	h.fixes(0)
@@ -498,7 +498,7 @@ func TestFixPages(t *testing.T) {
 	h.closeIssue(1, "completed", "pr")
 	h.fixes(0)
 	for i := range 2*setPage + 1 {
-		h.clk.add(2 * time.Minute)
+		h.clk.Advance(2 * time.Minute)
 		h.publish(updated(readerPkg, "Other Reader", int64(i+2)))
 	}
 	h.publish(updated(scansPkg, "Example Scans", 9))
@@ -520,9 +520,9 @@ func TestFixPublishedBefore(t *testing.T) {
 	h.say(hintChan, fixA, "#1 #3")
 	h.closeIssue(3, "completed", "pr")
 	h.fixes(0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9))
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.closeIssue(1, "completed", "pr")
 	h.fixes(0) // reads the set for #3
 	h.want("published before the closing", 0)
@@ -537,7 +537,7 @@ func TestFixAcrossClosing(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
 	h.say(hintChan, fixA, "#1")
-	closed := h.clk.now()
+	closed := h.clk.Now()
 	h.closeIssue(1, "completed", "pr")
 	h.fixes(0)
 	h.publish(updated("com.example.other", "Other", 3))
@@ -561,9 +561,9 @@ func TestFixDowntime(t *testing.T) {
 	h.closeIssue(1, "completed", "pr")
 	h.closeIssue(3, "completed", "pr")
 	h.fixes(0)
-	h.clk.add(2 * time.Hour)
+	h.clk.Advance(2 * time.Hour)
 	h.publish(updated(scansPkg, "Example Scans", 9))
-	h.clk.add(fixWindow) // down; #3's fix never came
+	h.clk.Advance(fixWindow) // down; #3's fix never came
 	h.restart()
 	h.fixes(0)
 	h.want("back", 1)
@@ -575,9 +575,9 @@ func TestFixDowntime(t *testing.T) {
 	h.say(hintChan, fixA, "#1")
 	h.closeIssue(1, "completed", "pr")
 	h.fixes(0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9))
-	h.clk.add(fixWindow + tellWindow)
+	h.clk.Advance(fixWindow + tellWindow)
 	h.fixes(0)
 	h.want("after four days", 0)
 	if got := h.state(1); got != "closed no_version" {
@@ -598,7 +598,7 @@ func TestFixBulk(t *testing.T) {
 	h.gh.put(appID, many...)
 	h.gh.edit(appID, func(r *ghRepo) {
 		for n := 20; n < 32; n++ {
-			r.items[n].updated = h.clk.now()
+			r.items[n].updated = h.clk.Now()
 		}
 	})
 	h.run(pollEvery)
@@ -615,12 +615,12 @@ func TestFixBulk(t *testing.T) {
 	}
 	for n := 20; n < 32; n++ {
 		h.gh.edit(appID, func(r *ghRepo) {
-			r.items[n].state, r.items[n].reason, r.items[n].closer, r.items[n].updated = "closed", "completed", "pr", h.clk.now()
+			r.items[n].state, r.items[n].reason, r.items[n].closer, r.items[n].updated = "closed", "completed", "pr", h.clk.Now()
 		})
 	}
 	h.run(pollEvery)
 	h.fixes(0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.publish(updated(scansPkg, "Example Scans", 9))
 	h.fixes(0)
 	h.want("first run", maxTells)
@@ -767,13 +767,13 @@ func TestFixQueryAlwaysRefused(t *testing.T) {
 	h.edit(func(s *Settings) {
 		s.Repositories = append(slices.Clone(s.Repositories), Repository{Repo: other, Match: MatchOn, FormFields: "Extension name"})
 	})
-	h.gh.put(otherID, ghItem{number: 901, title: "Example Scans: broken", updated: h.clk.now()})
+	h.gh.put(otherID, ghItem{number: 901, title: "Example Scans: broken", updated: h.clk.Now()})
 	h.run(pollEvery)
 	h.say(hintChan, fixA, "#1")
 	h.say(hintChan, fixA, "https://github.com/"+other+"/issues/901")
 	h.gh.edit(otherID, func(r *ghRepo) {
 		it := r.items[901]
-		it.state, it.reason, it.closer, it.updated = "closed", "completed", "pr", h.clk.now()
+		it.state, it.reason, it.closer, it.updated = "closed", "completed", "pr", h.clk.Now()
 	})
 	h.closeIssue(1, "completed", "pr")
 	h.gh.mu.Lock()
@@ -820,8 +820,8 @@ func TestFixTokenRejected(t *testing.T) {
 func TestMentions(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
-	h.gh.put(appID, ghItem{number: 9, title: "A change", pr: true, updated: h.clk.now()},
-		ghItem{number: 10, title: "Long closed", state: "closed", reason: "completed", updated: h.clk.now().Add(-fixWindow - time.Hour)})
+	h.gh.put(appID, ghItem{number: 9, title: "A change", pr: true, updated: h.clk.Now()},
+		ghItem{number: 10, title: "Long closed", state: "closed", reason: "completed", updated: h.clk.Now().Add(-fixWindow - time.Hour)})
 	h.run(pollEvery)
 	h.fixes(0) // reads the repositories' names
 	author := fixA
@@ -931,7 +931,7 @@ func TestMentionLimit(t *testing.T) {
 	if got := len(h.mentions()); got != memberRefs {
 		t.Errorf("%d mentions, want %d", got, memberRefs)
 	}
-	h.clk.add(memberWindow)
+	h.clk.Advance(memberWindow)
 	h.say(hintChan, fixA, "#1")
 	if got := len(h.mentions()); got != memberRefs+1 {
 		t.Errorf("after the window: %d", got)
@@ -997,7 +997,7 @@ func (h *fixHarness) clear() {
 	if _, err := h.pool.Exec(h.ctx, `DELETE FROM github_mentions`); err != nil {
 		h.t.Fatal(err)
 	}
-	h.clk.add(memberWindow)
+	h.clk.Advance(memberWindow)
 }
 
 // owned makes id a thread of owner under parent: cached, or in rest only when it is given.
@@ -1067,7 +1067,7 @@ func TestMentionAfterPublish(t *testing.T) {
 	h.out.err = restErr(500, 0, "")
 	h.fixes(0)
 	h.out.err = nil
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.say(hintThread, fixB, "is #1 done?")
 	again := h.say(hintChan, fixB, "#1 again")
 	h.fixes(0)
@@ -1166,7 +1166,7 @@ func (h *fixHarness) change(ch, id snowflake.ID, content string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	now := h.clk.now()
+	now := h.clk.Now()
 	m.Content, m.EditedTimestamp = content, &now
 	h.rest.SetMessage(*m)
 }
@@ -1250,9 +1250,9 @@ func TestFixAskGone(t *testing.T) {
 		h.fixes(0)
 		h.closeIssue(1, "completed", "pr")
 		h.fixes(0)
-		h.clk.add(time.Minute)
+		h.clk.Advance(time.Minute)
 		h.publish(updated(scansPkg, "Example Scans", 10))
-		h.clk.add(time.Minute)
+		h.clk.Advance(time.Minute)
 		h.say(hintChan, fixB, "#1")
 		h.fixes(0)
 		h.want("named once it was out", 0)
@@ -1267,11 +1267,11 @@ func TestAsksKept(t *testing.T) {
 	h := newFixHarness(t)
 	h.makeStaff(staff)
 	for range maxAsks + 2 {
-		h.clk.add(memberWindow)
+		h.clk.Advance(memberWindow)
 		h.say(hintChan, fixA, "#1")
 	}
 	for range maxAsks + 2 {
-		h.clk.add(memberWindow)
+		h.clk.Advance(memberWindow)
 		h.say(hintChan, staff, "#1", staffRole)
 	}
 	if n, asked := h.count(`SELECT count(*) FROM github_asks`), h.count(`SELECT count(asker_id) FROM github_asks`); n != 2*maxAsks || asked != maxAsks {
@@ -1367,7 +1367,7 @@ func TestFixStuckChannels(t *testing.T) {
 	for i, ch := range stuck {
 		h.say(ch, fixB+snowflake.ID(i), "#1")
 	}
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.say(hintChan, fixA, "#1")
 	h.fixed()
 	h.rest.FailWhere(discordtest.MethodGetMessage, restErr(500, 0, ""), func(c discordtest.Call) bool { return slices.Contains(stuck, c.ChannelID) })
@@ -1388,7 +1388,7 @@ func TestFixWithdrawnAgain(t *testing.T) {
 		h.say(hintChan, fixA, "#1")
 		h.closeIssue(1, "completed", "pr")
 		h.fixes(0)
-		h.clk.add(d)
+		h.clk.Advance(d)
 		h.publish(updated(scansPkg, "Example Scans", 9))
 		h.cat.listed[scansPkg][0].Code = 8
 		h.fixes(0)
@@ -1420,7 +1420,7 @@ func TestFixWithdrawnAgain(t *testing.T) {
 		if got := h.state(1); got != "waiting withdrawn" {
 			t.Fatalf("row = %q", got)
 		}
-		h.clk.add(5 * time.Minute)
+		h.clk.Advance(5 * time.Minute)
 		h.publish(seen(readded(scansPkg, "Example Scans", 9)))
 		h.fixes(0)
 		h.want("back", 1)
@@ -1432,7 +1432,7 @@ func TestFixWithdrawnAgain(t *testing.T) {
 		t.Parallel()
 		h := withdrawn(t, fixWindow-time.Hour)
 		h.fixes(fixWindow - time.Hour)
-		h.clk.add(time.Minute)
+		h.clk.Advance(time.Minute)
 		h.publish(updated(scansPkg, "Example Scans", 10))
 		h.fixes(0)
 		h.want("within them", 1)
@@ -1495,7 +1495,7 @@ func TestFixAskers(t *testing.T) {
 	h.fixed()
 	h.fixes(0)
 	h.reopen(1)
-	h.clk.add(fixKeep - time.Hour)
+	h.clk.Advance(fixKeep - time.Hour)
 	last := h.say(hintChan, staff, "#1", staffRole)
 	known := func() int {
 		return h.count(`SELECT (SELECT count(asker_id) FROM github_asks) + (SELECT count(pinged_id) FROM github_mentions)`)
@@ -1539,7 +1539,7 @@ func TestFixPausedChannel(t *testing.T) {
 	h.say(hintChan, fixA, "#1")
 	h.say(hintThread, fixB, "#1")
 	h.fixed()
-	h.m.limits.pause(hintChan, h.clk.now())
+	h.m.limits.pause(hintChan, h.clk.Now())
 	h.fixes(0)
 	h.want("paused", 1)
 	if problems := h.m.Health(h.ctx).Problems; len(problems) != 1 {
@@ -1555,7 +1555,7 @@ func TestFixGlobalLimit(t *testing.T) {
 	h := newFixHarness(t)
 	h.say(hintChan, fixA, "#1")
 	h.fixed()
-	g := &globalLimit{until: h.clk.now().Add(time.Minute)}
+	g := &globalLimit{until: h.clk.Now().Add(time.Minute)}
 	h.m.discord.Global = g
 	h.fixes(0)
 	h.want("held", 0)
@@ -1588,7 +1588,7 @@ func TestFixWithdrawn(t *testing.T) {
 			}
 			h.say(hintChan, fixA, "#1")
 			h.closeIssue(1, "completed", "pr")
-			h.clk.add(time.Minute)
+			h.clk.Advance(time.Minute)
 			h.publish(tt.change)
 			h.failSend(restErr(500, 0, ""))
 			h.fixes(0)
@@ -1613,7 +1613,7 @@ func TestFixOneMessage(t *testing.T) {
 		h.closeIssue(n, "completed", "pr")
 	}
 	h.fixes(0)
-	h.clk.add(time.Minute)
+	h.clk.Advance(time.Minute)
 	h.cat.set(ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"))
 	h.publish(updated(scansPkg, "Example Scans", 9), updated(readerPkg, "Other Reader", 9), updated(thirdPkg, "Third Source", 9),
 		removed(fourthPkg, "Fourth Source"))
@@ -1644,7 +1644,7 @@ func TestFixPings(t *testing.T) {
 		}{{pingWindow - time.Hour, 1}, {pingWindow + 24*time.Hour, 0}} {
 			h := newFixHarness(t)
 			h.say(hintChan, fixA, "#1")
-			h.clk.add(tt.d)
+			h.clk.Advance(tt.d)
 			h.fixed()
 			h.fixes(0)
 			h.want("told", 1)
@@ -1852,7 +1852,7 @@ func TestFixPurge(t *testing.T) {
 	t.Parallel()
 	h := newFixHarness(t)
 	old := h.say(hintChan, fixA, "#1")
-	h.clk.add(20 * 24 * time.Hour)
+	h.clk.Advance(20 * 24 * time.Hour)
 	h.fixed()
 	h.fixes(0)
 	kept := h.say(hintChan, fixB, "#3")
@@ -1864,7 +1864,7 @@ func TestFixPurge(t *testing.T) {
 		t.Errorf("row %q", got)
 	}
 
-	now := h.clk.now()
+	now := h.clk.Now()
 	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_mentions (guild_id, repo, number, channel_id, created_at, mentioned_at)
 		SELECT $1, $2, 1, n, $3::timestamptz - make_interval(secs => n), $3::timestamptz - make_interval(secs => n)
 		FROM generate_series(1, $4::int) AS n`, testGuild, appRepo, now, maxMentions+3); err != nil {

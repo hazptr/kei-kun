@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -103,7 +104,7 @@ type extEnv struct {
 	set    *liveSettings
 	// answers is the module's own setting.
 	answers *liveAnswers
-	clk     *clock
+	clk     *clocktest.Clock
 	gh      *fakeGitHub
 }
 
@@ -123,11 +124,6 @@ type liveAnswers struct{ v atomic.Pointer[Settings] }
 func (l *liveAnswers) Current() Settings      { return *l.v.Load() }
 func (l *liveAnswers) set(a posthere.Answers) { l.v.Store(&Settings{Answers: a}) }
 
-// clock is a test's clock, moved by hand.
-type clock struct{ t time.Time }
-
-func (c *clock) now() time.Time { return c.t }
-
 // extSettings configure repoA (APK links) and repoB (page links).
 func extSettings() extindex.Settings {
 	s := extindex.DefaultSettings()
@@ -146,17 +142,17 @@ func newExtEnv(t *testing.T) *extEnv {
 // newExtEnvWith is newExtEnv with issues as /ext's issue finder.
 func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 	t.Helper()
-	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: &clock{t: time.Unix(1_766_000_000, 0)}}
+	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: clocktest.New(time.Unix(1_766_000_000, 0))}
 	e.set.set(extSettings())
-	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.now, slog.New(slog.DiscardHandler))
+	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.Now, slog.New(slog.DiscardHandler))
 	e.rest = &discordtest.Rest{}
 	e.client = discordtest.Client(e.rest)
 	e.answers = &liveAnswers{}
 	e.answers.set(posthere.Private)
 	e.gh = newFakeGitHub()
 	e.m = New(Deps{
-		Settings: e.answers, Index: e.idx, Pool: e.pool, Issues: issues, PostHere: postheretest.New(t, e.client, nil, e.clk.now),
-		GitHub: e.gh, Token: "tok", Now: e.clk.now, Log: slog.New(slog.DiscardHandler),
+		Settings: e.answers, Index: e.idx, Pool: e.pool, Issues: issues, PostHere: postheretest.New(t, e.client, nil, e.clk.Now),
+		GitHub: e.gh, Token: "tok", Now: e.clk.Now, Log: slog.New(slog.DiscardHandler),
 	})
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
@@ -181,7 +177,7 @@ func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 // store stores pkgs as listed in url's repository, version_at set to at (nil: from the seed).
 func (e *extEnv) store(url string, at *time.Time, pkgs ...extindex.Package) {
 	e.t.Helper()
-	extindextest.Store(e.t, e.pool, testGuild, url, e.clk.now(), at, pkgs...)
+	extindextest.Store(e.t, e.pool, testGuild, url, e.clk.Now(), at, pkgs...)
 }
 
 func (e *extEnv) remove(url string, pkgs ...string) {
@@ -730,7 +726,7 @@ func TestExtPublic(t *testing.T) {
 	check("can write in threads alone", e.ext(extOpts{name: "night reader", perms: &inThreads}), false)
 	check("public", e.ext(extOpts{name: "night reader"}), true)
 	check("again at once", e.ext(extOpts{name: "night reader"}), false)
-	e.clk.t = e.clk.t.Add(15 * time.Second)
+	e.clk.Advance(15 * time.Second)
 	check("after 15 s, in a thread", e.ext(extOpts{name: "old example", channel: thread, perms: &inThreads}), true)
 }
 

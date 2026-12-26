@@ -132,11 +132,11 @@ func TestLook(t *testing.T) {
 				next := testNow().Add(time.Hour)
 				switch {
 				case due:
-					e.clock.add(time.Hour)
+					e.clock.Advance(time.Hour)
 				case tt.unsure:
 					next = testNow().Add(firstLook)
 				case tt.noCase:
-					e.clock.add(firstLook)
+					e.clock.Advance(firstLook)
 				}
 				e.looks(t)
 				e.wantState(t, want)
@@ -160,7 +160,7 @@ func TestUnbanAtEnd(t *testing.T) {
 	e := newBanEnv(t)
 	e.tempban(t, time.Hour)
 	e.posts.Flush(t.Context())
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	e.looks(t)
 	e.posts.Flush(t.Context())
 	const reason = "Temporary ban ended: case 1"
@@ -243,7 +243,7 @@ func TestStops(t *testing.T) {
 			[]outcome{{"", "free"}, {before + "SendDM", "free cancelled"}, {after + "AddBan", ended}},
 		},
 		{
-			"end", func(t *testing.T, e banEnv) { t.Helper(); e.tempban(t, time.Hour); e.clock.add(time.Hour) },
+			"end", func(t *testing.T, e banEnv) { t.Helper(); e.tempban(t, time.Hour); e.clock.Advance(time.Hour) },
 			func(t *testing.T, e banEnv) { t.Helper(); e.looks(t) },
 			[]outcome{{"", ended}},
 		},
@@ -309,7 +309,7 @@ func TestStops(t *testing.T) {
 					}
 					e = e.restarted()
 					for range 4 { // the first look, and both ends
-						e.clock.add(time.Hour)
+						e.clock.Advance(time.Hour)
 						e.looks(t)
 					}
 					e.wantState(t, want)
@@ -345,10 +345,10 @@ func TestSoftbanAfterStop(t *testing.T) {
 				want, final = "Already banned.", "tempban:over/2 unban(expiry)"
 			} else if len(e.rows(t)) > 0 {
 				e.must(t, e.mod.PrepareSoftban, Options{}, "Checking an earlier ban. Try again in a minute.")
-				e.clock.add(firstLook)
+				e.clock.Advance(firstLook)
 			}
 			e.must(t, e.mod.PrepareSoftban, Options{}, want)
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.looks(t)
 			if got := e.state(t); !strings.HasPrefix(got, "free") || strings.Contains(got, "pending") || !strings.HasSuffix(got, final) {
 				t.Errorf("state %q, want free … %s", got, final)
@@ -388,13 +388,13 @@ func TestLateBan(t *testing.T) {
 			})
 			e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, "No answer from Discord. Checking. DM already sent.")
 			e.p.set(nil)
-			e.clock.add(firstLook / 2)
+			e.clock.Advance(firstLook / 2)
 			meanwhile(t, e)
 			e.rest.SetBan(memberID, "Tempban 1 · By someone: spam")
-			e.clock.add(firstLook / 2)
+			e.clock.Advance(firstLook / 2)
 			e.looks(t)
 			e.wantState(t, "banned pending tempban:open")
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.looks(t)
 			e.wantState(t, "free done tempban:over/2 unban(expiry)")
 		})
@@ -417,7 +417,7 @@ func TestSoftbanOnTop(t *testing.T) {
 		return err
 	})
 	e.must(t, e.mod.PrepareTempban, Options{Duration: "1h"}, "Case 2: temporary ban, DM sent.")
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	e.looks(t)
 	e.wantState(t, "free done softban(antispam) tempban:over/3 unban(expiry)")
 }
@@ -435,12 +435,12 @@ func TestAntispamOnTop(t *testing.T) {
 			t.Error(err)
 		}
 		phase = "early"
-		if _, err := e.pool.Exec(t.Context(), `UPDATE scheduled_actions SET wake_at = $1 WHERE state = 'pending'`, e.clock.now()); err != nil {
+		if _, err := e.pool.Exec(t.Context(), `UPDATE scheduled_actions SET wake_at = $1 WHERE state = 'pending'`, e.clock.Now()); err != nil {
 			t.Error(err)
 		}
 		e.looks(t)
 		phase = "end"
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 		e.looks(t)
 		e.p.set(nil)
 	}
@@ -477,7 +477,7 @@ func TestAntispamOnTop(t *testing.T) {
 				opening = nil
 				return nil
 			})
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.looks(t)
 			got := e.state(t)
 			wantBan := "banned"
@@ -514,7 +514,7 @@ func TestLiftRefused(t *testing.T) {
 			t.Parallel()
 			e := newBanEnv(t)
 			e.tempban(t, time.Hour)
-			e.clock.add(time.Hour)
+			e.clock.Advance(time.Hour)
 			e.p.set(func(point string) error {
 				if point != tt.point {
 					return nil
@@ -531,7 +531,7 @@ func TestLiftRefused(t *testing.T) {
 			if tt.hand {
 				e.rest.Unban(memberID)
 			}
-			e.clock.add(time.Minute)
+			e.clock.Advance(time.Minute)
 			e.looks(t)
 			e.wantState(t, tt.want)
 		})
@@ -544,7 +544,7 @@ func TestBackoff(t *testing.T) {
 	t.Parallel()
 	e := newBanEnv(t)
 	e.tempban(t, time.Hour)
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	down := true
 	e.rest.FailWhere(discordtest.MethodDeleteBan, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction),
 		func(discordtest.Call) bool { return down })
@@ -552,7 +552,7 @@ func TestBackoff(t *testing.T) {
 	for i, minutes := range []int{1, 2, 4, 8, 16, 32, 60, 60, 60} {
 		e.looks(t)
 		r := e.pending(t)
-		if want := e.clock.now().Add(time.Duration(minutes) * time.Minute); !r.wakeAt.Equal(want) || r.attempts != i+1 {
+		if want := e.clock.Now().Add(time.Duration(minutes) * time.Minute); !r.wakeAt.Equal(want) || r.attempts != i+1 {
 			t.Errorf("failure %d: next look %v (%d failures), want %v", i+1, r.wakeAt, r.attempts, want)
 		}
 		wantHealth, wantLines := core.StateOK, []string{}
@@ -565,13 +565,13 @@ func TestBackoff(t *testing.T) {
 		if got := e.logLines(t); !slices.Equal(got, wantLines) {
 			t.Errorf("failure %d: mod log %q, want %q", i+1, got, wantLines)
 		}
-		e.clock.add(time.Duration(minutes)*time.Minute - time.Second)
+		e.clock.Advance(time.Duration(minutes)*time.Minute - time.Second)
 		calls := len(e.rest.Calls())
 		e.looks(t)
 		if len(e.rest.Calls()) != calls {
 			t.Errorf("failure %d: looked again too early", i+1)
 		}
-		e.clock.add(time.Second)
+		e.clock.Advance(time.Second)
 	}
 	down = false
 	e.looks(t)
@@ -591,7 +591,7 @@ func TestFailuresBeforeEnd(t *testing.T) {
 	e.rest.FailWhere(discordtest.MethodGetBan, errors.New("connection reset"), func(discordtest.Call) bool { return down })
 	e.mod.wake(t.Context(), memberID)
 	for range 4 { // at 0, 1, 3 and 7 minutes; the next would be at 15
-		e.clock.add(e.looks(t))
+		e.clock.Advance(e.looks(t))
 	}
 	if r := e.pending(t); r.attempts != 3 && r.attempts != 4 {
 		t.Errorf("row %+v", r)
@@ -600,7 +600,7 @@ func TestFailuresBeforeEnd(t *testing.T) {
 		if e.pending(t).wakeAt.Equal(testNow().Add(10 * time.Minute)) {
 			break
 		}
-		e.clock.add(e.looks(t))
+		e.clock.Advance(e.looks(t))
 	}
 	if r := e.pending(t); !r.wakeAt.Equal(testNow().Add(10*time.Minute)) || r.attempts != 4 {
 		t.Errorf("row %+v, want the next look at the end", r)
@@ -642,7 +642,7 @@ func TestStopDuringLook(t *testing.T) {
 	t.Parallel()
 	e := newBanEnv(t)
 	e.tempban(t, time.Hour)
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	e.rest.FailWhere(discordtest.MethodGetBan, context.Canceled, func(discordtest.Call) bool { cancel(); return true })
@@ -677,7 +677,7 @@ func TestLostWake(t *testing.T) {
 	if wait, err := e.mod.unbanStep(t.Context()); wait != 0 || err != nil {
 		t.Fatalf("step: %v %v", wait, err)
 	}
-	if r := e.pending(t); r.wakeAt.After(e.clock.now()) {
+	if r := e.pending(t); r.wakeAt.After(e.clock.Now()) {
 		t.Errorf("next look %v: the entry was lost", r.wakeAt)
 	}
 	e.looks(t)
@@ -762,7 +762,7 @@ func TestLoopWaits(t *testing.T) {
 	if wait := e.looks(t); wait != lookEvery {
 		t.Errorf("waits %v for a limit of 90 s", wait)
 	}
-	e.clock.add(time.Minute)
+	e.clock.Advance(time.Minute)
 	if wait := e.looks(t); wait != 30*time.Second || len(e.rest.Calls()) != calls {
 		t.Errorf("waits %v, %d calls; want 30 s and none", wait, len(e.rest.Calls())-calls)
 	}
@@ -771,7 +771,7 @@ func TestLoopWaits(t *testing.T) {
 	if wait, err := New(deps).unbanStep(t.Context()); wait != identityWait || err != nil {
 		t.Errorf("without its ID: %v %v", wait, err)
 	}
-	e.clock.add(30 * time.Second)
+	e.clock.Advance(30 * time.Second)
 	e.looks(t)
 	e.wantState(t, "free done tempban:over/2 unban(expiry)")
 }
@@ -786,7 +786,7 @@ func TestLoop(t *testing.T) {
 	t.Parallel()
 	e := newBanEnv(t)
 	e.tempban(t, time.Hour)
-	e.clock.add(48 * time.Hour)
+	e.clock.Advance(48 * time.Hour)
 	e = e.restarted()
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
@@ -835,7 +835,7 @@ func TestManyEndTogether(t *testing.T) {
 			t.Fatal(out, err)
 		}
 	}
-	e.clock.add(time.Hour)
+	e.clock.Advance(time.Hour)
 	for range n {
 		if wait, err := e.mod.unbanStep(t.Context()); wait != 0 || err != nil {
 			t.Fatal(wait, err)
@@ -861,7 +861,7 @@ func TestHealth(t *testing.T) {
 	e.rest.FailWhere(discordtest.MethodDeleteBan, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction),
 		func(discordtest.Call) bool { return true })
 	for range failingAfter {
-		e.clock.add(time.Hour)
+		e.clock.Advance(time.Hour)
 		e.looks(t)
 	}
 	failing := e.mod.Health(t.Context())

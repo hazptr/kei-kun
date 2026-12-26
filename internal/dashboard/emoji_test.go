@@ -10,6 +10,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -19,7 +20,7 @@ const botRole snowflake.ID = 31
 
 // emojiDashboard is a dashboard listing the server's emoji through r at k's time, the bot a member
 // holding botRole, with a staff viewer.
-func emojiDashboard(t *testing.T, r *discordtest.Rest, k *clock) *dashboard.Dashboard {
+func emojiDashboard(t *testing.T, r *discordtest.Rest, k *clocktest.Clock) *dashboard.Dashboard {
 	t.Helper()
 	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
 	if err != nil {
@@ -77,20 +78,20 @@ func TestEmojiKept(t *testing.T) {
 	}
 	wantEmoji(t, d, http.StatusOK, one)
 	r.SetEmojis(testGuild, []discord.Emoji{{ID: 2, Name: "two", Available: true}})
-	k.advance(59 * time.Second)
+	k.Advance(59 * time.Second)
 	wantEmoji(t, d, http.StatusOK, one)
 	asked(1)
-	k.advance(time.Second)
+	k.Advance(time.Second)
 	wantEmoji(t, d, http.StatusOK, `{"emoji":[{"id":"2","name":"two","animated":false}]}`)
 	asked(2)
 
 	r.Fail(discordtest.MethodGetEmojis, errors.New("down"))
-	k.advance(time.Minute)
+	k.Advance(time.Minute)
 	for range 3 {
 		wantEmoji(t, d, http.StatusOK, `{"emoji":[{"id":"2","name":"two","animated":false}]}`)
 	}
 	asked(3)
-	k.advance(30 * time.Second)
+	k.Advance(30 * time.Second)
 	wantEmoji(t, d, http.StatusOK, "")
 	asked(4)
 

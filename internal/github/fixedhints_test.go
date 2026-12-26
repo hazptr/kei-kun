@@ -101,7 +101,7 @@ func TestNewerVersion(t *testing.T) {
 func TestCatalogFixed(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	closed := h.clk.now().Add(-2 * time.Hour)
+	closed := h.clk.Now().Add(-2 * time.Hour)
 	h.cat.list(readerPkg, listing(extRepo, 9, closed.Add(20*time.Minute)))
 	h.cat.list(thirdPkg, listing(extRepo, 4, closed.Add(20*time.Minute)))
 	h.gh.put(appID,
@@ -134,24 +134,24 @@ func TestCatalogFixed(t *testing.T) {
 	}
 
 	// Two versions later, the fourth's first, and a label taken off.
-	h.cat.list(readerPkg, listing(extRepo, 11, h.clk.now()))
-	h.cat.list(fourthPkg, listing(extRepo, 2, h.clk.now()))
+	h.cat.list(readerPkg, listing(extRepo, 11, h.clk.Now()))
+	h.cat.list(fourthPkg, listing(extRepo, 2, h.clk.Now()))
 	h.change(func(s *Settings) { s.Repositories[0].SkipLabels = "" })
 	h.catalog(catalogEvery)
 	want("published", "1.6.11 #21 #20", "1.6.4 #25", "1.6.2 #26")
 
 	// A request fulfilled: the extension is new since, at its first version and at its second.
 	for _, code := range []int64{2, 3} {
-		l := listing(extRepo, code, h.clk.now())
+		l := listing(extRepo, code, h.clk.Now())
 		l.Added = closed.Add(time.Hour)
 		h.cat.list(fourthPkg, l)
 		h.catalog(catalogEvery)
 		want("requested", "1.6.11 #21 #20", "1.6.4 #25", "")
 	}
-	h.cat.list(fourthPkg, listing(extRepo, 2, h.clk.now()))
+	h.cat.list(fourthPkg, listing(extRepo, 2, h.clk.Now()))
 	h.catalog(catalogEvery)
 
-	h.gh.edit(appID, func(r *ghRepo) { r.items[21].state, r.items[21].updated = "open", h.clk.now() })
+	h.gh.edit(appID, func(r *ghRepo) { r.items[21].state, r.items[21].updated = "open", h.clk.Now() })
 	sync()
 	want("reopened", "1.6.11 #20", "1.6.4 #25", "1.6.2 #26")
 	if got := h.open(readerPkg); got != "2: example-org/app#21 example-org/app#3" {
@@ -168,7 +168,7 @@ func TestCatalogFixed(t *testing.T) {
 func TestCatalogFixedAbout(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	closed := h.clk.now().Add(-2 * time.Hour)
+	closed := h.clk.Now().Add(-2 * time.Hour)
 	for i, p := range []string{scansPkg, readerPkg, thirdPkg, fourthPkg} {
 		h.cat.list(p, listing(extRepo, int64(i+1), closed.Add(20*time.Minute)))
 	}
@@ -199,7 +199,7 @@ func TestCatalogFixedAbout(t *testing.T) {
 func TestCatalogFixedDays(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	closed := h.clk.now().Add(-time.Hour)
+	closed := h.clk.Now().Add(-time.Hour)
 	h.cat.list(readerPkg, listing(extRepo, 9, closed.Add(time.Minute)))
 	h.gh.put(appID, ghItem{number: 20, title: "Other Reader 403", state: "closed", reason: "completed", updated: closed})
 	h.run(pollEvery)
@@ -210,7 +210,7 @@ func TestCatalogFixedDays(t *testing.T) {
 			t.Errorf("%s: fixed = %q, want %q", what, got, want)
 		}
 	}
-	at := func(d time.Duration) time.Duration { return closed.Add(d).Sub(h.clk.now()) }
+	at := func(d time.Duration) time.Duration { return closed.Add(d).Sub(h.clk.Now()) }
 	const week = 7 * 24 * time.Hour
 	h.catalog(at(week - time.Second))
 	want("a second before the edge", "1.6.9 #20")
@@ -234,7 +234,7 @@ func TestCatalogFixedDays(t *testing.T) {
 		t.Errorf("catalog reads = %d, want %d", n, reads)
 	}
 	h.change(func(s *Settings) { s.Hints = HintsTrial })
-	h.clk.add(catalogTick)
+	h.clk.Advance(catalogTick)
 	if err := h.m.catalogRun(h.ctx); err == nil {
 		t.Error("what is listed can't be read: want an error")
 	}
@@ -245,7 +245,7 @@ func TestCatalogFixedDays(t *testing.T) {
 func TestCatalogFixedEdge(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	closed := h.clk.now()
+	closed := h.clk.Now()
 	h.gh.put(appID, ghItem{number: 20, title: "Other Reader 403", state: "closed", reason: "completed", updated: closed})
 	h.run(pollEvery)
 	h.run(pollEvery)
@@ -308,10 +308,10 @@ func fixedHint(t *testing.T) *hintsHarness {
 	h := newHintsHarness(t)
 	h.gh.edit(appID, func(r *ghRepo) {
 		it := r.items[3]
-		it.state, it.reason, it.updated = "closed", "completed", h.clk.now()
+		it.state, it.reason, it.updated = "closed", "completed", h.clk.Now()
 	})
 	h.run(pollEvery)
-	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.now()))
+	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.Now()))
 	h.catalog(catalogEvery)
 	return h
 }
@@ -396,7 +396,7 @@ func TestFixedHintTrial(t *testing.T) {
 func (h *hintsHarness) reopen() {
 	h.gh.edit(appID, func(r *ghRepo) {
 		it := r.items[3]
-		it.state, it.reason, it.updated = "open", "", h.clk.now()
+		it.state, it.reason, it.updated = "open", "", h.clk.Now()
 	})
 	h.run(pollEvery)
 	h.catalog(catalogEvery)
@@ -410,7 +410,7 @@ func TestFixedHintThenOpen(t *testing.T) {
 		h := fixedHint(t)
 		say := func(id snowflake.ID, want int) {
 			t.Helper()
-			h.clk.add(time.Minute) // past the member's own wait
+			h.clk.Advance(time.Minute) // past the member's own wait
 			h.post(hintMsg(id, ch, member, "Other Reader times out"))
 			if got := h.texts(ch); len(got) != want {
 				t.Fatalf("channel %d, message %d: %d hints, want %d: %q", ch, id, len(got), want, got)
@@ -426,10 +426,10 @@ func TestFixedHintThenOpen(t *testing.T) {
 		say(4, 2)
 		h.gh.edit(appID, func(r *ghRepo) {
 			it := r.items[3]
-			it.state, it.reason, it.updated = "closed", "completed", h.clk.now()
+			it.state, it.reason, it.updated = "closed", "completed", h.clk.Now()
 		})
 		h.run(pollEvery)
-		h.cat.list(readerPkg, listing(extRepo, 10, h.clk.now()))
+		h.cat.list(readerPkg, listing(extRepo, 10, h.clk.Now()))
 		h.catalog(catalogEvery)
 		say(5, 2)
 	}
@@ -465,7 +465,7 @@ func TestThreadHintsStored(t *testing.T) {
 	add := func(msg snowflake.ID, pkgs ...hintPkg) {
 		t.Helper()
 		repos := slices.Repeat([]string{appRepo}, len(pkgs))
-		if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, msg, h.clk.now(), pkgs, repos); err != nil {
+		if err := addThreadHints(h.ctx, h.pool, testGuild, hintThread, msg, h.clk.Now(), pkgs, repos); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -517,7 +517,7 @@ func TestFixedHintNoMention(t *testing.T) {
 	h := newFixHarness(t)
 	h.edit(func(s *Settings) { s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan} })
 	h.closeIssue(3, "completed", "pr")
-	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.now()))
+	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.Now()))
 	h.catalog(catalogEvery)
 	h.say(hintThread, fixA, "Other Reader and Third Source don't load")
 	got := h.texts(hintThread)
@@ -533,7 +533,7 @@ func TestFixedHintOnlyNoMention(t *testing.T) {
 	h := newFixHarness(t)
 	h.edit(func(s *Settings) { s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan} })
 	h.closeIssue(3, "completed", "pr")
-	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.now()))
+	h.cat.list(readerPkg, listing(extRepo, 9, h.clk.Now()))
 	h.catalog(catalogEvery)
 	h.say(hintThread, fixA, "Other Reader doesn't load")
 	if got := h.texts(hintThread); len(got) != 1 || !strings.HasPrefix(got[0], "Recently fixed: Other Reader") {

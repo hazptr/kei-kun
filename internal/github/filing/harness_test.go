@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -62,23 +63,6 @@ body:
   - type: input
     attributes: {label: What}
 `
-
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // ghAccount is a token's account at the fake GitHub.
 type ghAccount struct {
@@ -590,7 +574,7 @@ type env struct {
 	s     *Service
 	pool  *pgxpool.Pool
 	gh    *ghFake
-	clk   *clock
+	clk   *clocktest.Clock
 	logs  *lockedBuffer
 	posts *posts
 	set   Settings
@@ -611,9 +595,9 @@ type env struct {
 // newEnv is a service over a fresh database and a fake GitHub, at 2026-12-22.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	clk := &clock{t: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	clk := clocktest.New(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
 	e := &env{
-		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.now), clk: clk,
+		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.Now), clk: clk,
 		logs: &lockedBuffer{}, posts: &posts{}, seen: &lockedBuffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
 		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
@@ -658,9 +642,9 @@ func (e *env) service(discordToken string) *Service {
 	shared.Logs.Mod = modLog
 	s := New(Deps{
 		Pool: e.pool, GuildID: testGuild, Settings: settingsOf{e}, Shared: core.Fixed(shared), Secrets: store,
-		Client:  newClient(noRedirects(), base, "test", e.clk.now),
+		Client:  newClient(noRedirects(), base, "test", e.clk.Now),
 		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
-		Locales: testLocales{i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}}, People: noPeople{}, Now: e.clk.now,
+		Locales: testLocales{i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}}, People: noPeople{}, Now: e.clk.Now,
 		Access: e.acc, Caches: e.disc.Caches, DMs: e.dms, REST: e.rest, Index: e.index,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

@@ -60,7 +60,7 @@ func TestReportMessage(t *testing.T) {
 	if n := len(e.rest.Calls()); n != 0 {
 		t.Errorf("%d calls before the modal", n)
 	}
-	e.clk.advance(9 * time.Minute)
+	e.clk.Advance(9 * time.Minute)
 	if got := e.deferred(e.submit(anna, token, " scam\nlink ")); got != "Sent to staff." {
 		t.Fatalf("answer %q", got)
 	}
@@ -69,7 +69,7 @@ func TestReportMessage(t *testing.T) {
 	if got := post.Embeds[0].Description; got != want {
 		t.Errorf("description %q, want %q", got, want)
 	}
-	if want := fmt.Sprintf("<@%d> %s, %s: scam link", anna, name(anna), discordfmt.Relative(e.clk.now())); post.Embeds[1].Description != want {
+	if want := fmt.Sprintf("<@%d> %s, %s: scam link", anna, name(anna), discordfmt.Relative(e.clk.Now())); post.Embeds[1].Description != want {
 		t.Errorf("reports %q, want %q", post.Embeds[1].Description, want)
 	}
 	if got := refusal(t, e.submit(anna, token, "")); got != "Expired. Report it again." {
@@ -81,7 +81,7 @@ func TestExpired(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	token := e.open(anna, scam())
-	e.clk.advance(copyAge)
+	e.clk.Advance(copyAge)
 	if got := refusal(t, e.submit(anna, token, "")); got != "Expired. Report it again." || len(e.rest.Calls()) != 0 {
 		t.Errorf("answer %q, calls %v", got, e.rest.Methods())
 	}
@@ -139,7 +139,7 @@ func TestSameMessage(t *testing.T) {
 		wait time.Duration
 		want string
 	}{{reported + 1, 4 * time.Minute, ""}, {reported + 2, time.Minute, mc.Content}} {
-		e.clk.advance(tt.wait)
+		e.clk.Advance(tt.wait)
 		e.report(ben, written(tt.id, author, "x", nil), "")
 		created = e.rest.Created()
 		if got := created[len(created)-1].Message; got.Content != tt.want || len(got.AllowedMentions.Roles) != min(1, len(tt.want)) {
@@ -161,7 +161,7 @@ func TestDone(t *testing.T) {
 	}
 	e.done(staff2, id)
 	post := e.post()
-	if got := post.Embeds[1].Description; !strings.HasSuffix(got, fmt.Sprintf("\n\nDone: <@%d> %s, %s", staff, name(staff), discordfmt.Relative(e.clk.now()))) ||
+	if got := post.Embeds[1].Description; !strings.HasSuffix(got, fmt.Sprintf("\n\nDone: <@%d> %s, %s", staff, name(staff), discordfmt.Relative(e.clk.Now()))) ||
 		strings.Count(got, "Done:") != 1 {
 		t.Errorf("reports %q", got)
 	}
@@ -354,7 +354,7 @@ func TestTooMany(t *testing.T) {
 	if got := e.slash(ben, author, "x"); got != tooMany || len(e.posts()) != maxPosts {
 		t.Errorf("a post too many: %q, %d posts", got, len(e.posts()))
 	}
-	e.clk.advance(11 * time.Minute)
+	e.clk.Advance(11 * time.Minute)
 	if got := e.slash(anna, author, "x"); got != "Sent to staff." {
 		t.Errorf("after 11 minutes %q", got)
 	}
@@ -634,7 +634,7 @@ func TestDoneBare(t *testing.T) {
 		}
 	}
 	post := e.post()
-	if want := fmt.Sprintf("Done: <@%d> s, %s", staff, discordfmt.Relative(e.clk.now())); post.Content != want || isOpen(&post) || len(labels(&post)) != 2 {
+	if want := fmt.Sprintf("Done: <@%d> s, %s", staff, discordfmt.Relative(e.clk.Now())); post.Content != want || isOpen(&post) || len(labels(&post)) != 2 {
 		t.Errorf("post %q, buttons %v", post.Content, labels(&post))
 	}
 }
@@ -690,7 +690,7 @@ func TestForgetJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnvIn(t, p)
 		e.open(anna, scam())
-		e.clk.advance(copyAge)
+		e.clk.Advance(copyAge)
 		time.Sleep(forgetEvery)
 		synctest.Wait()
 		if n, c := len(e.m.limits.sent), len(e.m.copies.list); n != 0 || c != 0 {

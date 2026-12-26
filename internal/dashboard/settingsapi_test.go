@@ -308,7 +308,7 @@ func TestSettingsSection(t *testing.T) {
 
 	// No longer an Admin: once the change's recheck (older than 30 s) says so, refused.
 	h.access.set(func(f *fakeAccess) { f.admin = map[snowflake.ID]bool{} })
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":2,"values":{"log_mod":"10"}}`})
 	expect(t, "demoted admin", rec, 403, webapi.CodeMissingCapability)
 	if len(h.history("shared")) != 2 {
@@ -317,7 +317,7 @@ func TestSettingsSection(t *testing.T) {
 
 	// No longer staff: the change's recheck (older than 30 s) revokes the session.
 	h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{user: true} })
-	h.clock.advance(31 * time.Second)
+	h.clock.Advance(31 * time.Second)
 	patch("revoked", thingsPath, `{"baseVersion":5,"values":{"count":9}}`, 401, webapi.CodeRevoked)
 	if h.live.Current().Count != 4 {
 		t.Error("a revoked member's patch was saved")

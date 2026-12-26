@@ -20,7 +20,7 @@ import (
 
 // testRenderer renders at a fixed time, {random:…} taking its last choice.
 func testRenderer() renderer {
-	return renderer{now: newClock().now, pick: func(n int) int { return n - 1 }}
+	return renderer{now: newClock().Now, pick: func(n int) int { return n - 1 }}
 }
 
 const testDate = "<t:1797156000:D>" // newClock's time

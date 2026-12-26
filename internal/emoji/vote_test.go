@@ -134,7 +134,7 @@ func newJoblessEnv(t *testing.T, o envOpts) *suggestEnv {
 	if o.pool == nil {
 		o.pool = testdb.Pool(t)
 	}
-	o.now = clk.now
+	o.now = clk.Now
 	e := &suggestEnv{cmdEnv: &cmdEnv{env: newEnv(t, o)}, clk: clk, pool: o.pool}
 	e.set.set(func(s *Settings) { s.VoteChannel = chanA })
 	return e
@@ -159,12 +159,12 @@ func (e *voteEnv) restart() *voteEnv {
 		return next.api
 	}})
 	next.rest = e.rest
-	next.clk.advance(e.clk.now().Sub(next.clk.now()))
+	next.clk.Advance(e.clk.Now().Sub(next.clk.Now()))
 	return next
 }
 
 // atNow makes the next message's ID one of the clock's time.
-func (e *voteEnv) atNow() { e.rest.SetNextMessageID(snowflake.New(e.clk.now())) }
+func (e *voteEnv) atNow() { e.rest.SetNextMessageID(snowflake.New(e.clk.Now())) }
 
 func (e *suggestEnv) waitingIDs() []int64 {
 	e.t.Helper()
@@ -220,7 +220,7 @@ func (e *voteEnv) started() Vote {
 // page is GET /suggestions once a look at the poll is due.
 func (e *voteEnv) page() Suggestions {
 	e.t.Helper()
-	e.clk.advance(lookEvery)
+	e.clk.Advance(lookEvery)
 	return decode[Suggestions](e.t, e.get(PathSuggestions, CapAdd), http.StatusOK)
 }
 
@@ -293,7 +293,7 @@ func refusal(t *testing.T, rec *httptest.ResponseRecorder, want core.Msg) {
 func TestVote(t *testing.T) {
 	t.Parallel()
 	e := newVoteEnv(t, envOpts{})
-	began := e.clk.now()
+	began := e.clk.Now()
 	v := e.started()
 	e.checkRuns("started")
 	poll := e.polls()[0]
@@ -313,7 +313,7 @@ func TestVote(t *testing.T) {
 	if got := e.page(); got.Vote == nil || got.Vote.State != VoteRunning || got.Vote.Candidates[1].Votes != 0 || got.Last != nil || len(got.Items) != 0 || got.People[member(1)].Name == "" {
 		t.Errorf("running %+v", got)
 	}
-	e.clk.advance(3 * 24 * time.Hour)
+	e.clk.Advance(3 * 24 * time.Hour)
 	if got := e.page(); got.Vote == nil || got.Vote.State != VoteCounting || got.Last != nil {
 		t.Errorf("counting %+v", got)
 	}
@@ -355,7 +355,7 @@ func TestVoteRequest(t *testing.T) {
 		errorOf(t, e.post(PathVotes, 0, b), http.StatusBadRequest, webapi.CodeBadRequest)
 	}
 	e.checkClean("bad requests")
-	if v := decode[Vote](t, e.post(PathVotes, 0, StartVote{IDs: e.ids, Days: 7}), http.StatusOK); !v.EndsAt.Equal(e.clk.now().Add(7 * 24 * time.Hour)) {
+	if v := decode[Vote](t, e.post(PathVotes, 0, StartVote{IDs: e.ids, Days: 7}), http.StatusOK); !v.EndsAt.Equal(e.clk.Now().Add(7 * 24 * time.Hour)) {
 		t.Errorf("7 days %+v", v)
 	}
 }
@@ -473,7 +473,7 @@ func TestVoteFails(t *testing.T) {
 					return
 				}
 				e.checkClean(c.name)
-				e.clk.advance(time.Second)
+				e.clk.Advance(time.Second)
 				e.started()
 				if len(e.polls()) != 1 {
 					t.Errorf("the next start: %d polls", len(e.polls()))
@@ -600,7 +600,7 @@ func TestVoteFindsPoll(t *testing.T) {
 	poll := e.polls()[0]
 	e.rest.RemoveMessage(poll.ID)
 	copied := poll
-	copied.ID, copied.Author.ID = snowflake.New(e.clk.now().Add(-time.Second)), actorID
+	copied.ID, copied.Author.ID = snowflake.New(e.clk.Now().Add(-time.Second)), actorID
 	e.rest.SetMessage(copied)
 	other := poll // of another vote
 	image := snowflake.ID(999)
@@ -610,8 +610,8 @@ func TestVoteFindsPoll(t *testing.T) {
 	for i := range 2 * pageOf {
 		e.rest.SetMessage(discord.Message{ID: other.ID + 1 + snowflake.ID(i), ChannelID: chanA, Author: discord.User{ID: actorID}})
 	}
-	poll.ID = snowflake.New(e.clk.now().Add(time.Second))
-	ends := e.clk.now().Add(70 * time.Hour)
+	poll.ID = snowflake.New(e.clk.Now().Add(time.Second))
+	ends := e.clk.Now().Add(70 * time.Hour)
 	poll.Poll.Expiry = &ends
 	e.rest.SetMessage(poll)
 	next := e.restart()
@@ -712,29 +712,29 @@ func TestVoteLooks(t *testing.T) {
 	t.Parallel()
 	e := newVoteEnv(t, envOpts{})
 	e.started()
-	e.clk.advance(lookEvery)
+	e.clk.Advance(lookEvery)
 	look := func() *httptest.ResponseRecorder { return e.get(PathSuggestions, CapAdd) }
 	together(4, look)
 	if n := count(e.methods(), discordtest.MethodGetMessage); n != 1 {
 		t.Errorf("%d reads at once", n)
 	}
-	e.clk.advance(lookEvery - time.Second)
+	e.clk.Advance(lookEvery - time.Second)
 	look()
 	if n := count(e.methods(), discordtest.MethodGetMessage); n != 1 {
 		t.Errorf("%d reads within %v", n, lookEvery)
 	}
-	e.clk.advance(time.Second)
+	e.clk.Advance(time.Second)
 	look()
 	if n := count(e.methods(), discordtest.MethodGetMessage); n != 2 {
 		t.Errorf("%d reads after it", n)
 	}
 	// While Discord counts, which takes it seconds, it is read more often, unless that fails.
-	e.clk.advance(3 * 24 * time.Hour)
+	e.clk.Advance(3 * 24 * time.Hour)
 	look()
-	e.clk.advance(countEvery)
+	e.clk.Advance(countEvery)
 	e.rest.Fail(discordtest.MethodGetMessage, errDown())
 	look()
-	e.clk.advance(countEvery)
+	e.clk.Advance(countEvery)
 	look()
 	if n := count(e.methods(), discordtest.MethodGetMessage); n != 4 {
 		t.Errorf("%d reads with the counting", n)
@@ -783,7 +783,7 @@ func TestVoteStop(t *testing.T) {
 		t.Parallel()
 		e := newVoteEnv(t, envOpts{})
 		v := e.started()
-		e.clk.advance(3 * 24 * time.Hour)
+		e.clk.Advance(3 * 24 * time.Hour)
 		for range 2 { // while it is counted, and with its result
 			if rec := e.post(PathVoteStop, v.ID, struct{}{}); rec.Code != http.StatusOK {
 				t.Errorf("status %d: %s", rec.Code, rec.Body)
@@ -806,7 +806,7 @@ func TestVoteStop(t *testing.T) {
 				e.rest.Fail(discordtest.MethodExpirePoll, fail)
 			}
 			e.post(PathVoteStop, v.ID, struct{}{})
-			if last, ok, err := e.m.suggestions.last(t.Context()); err != nil || !ok || !last.ends.Equal(e.clk.now()) || last.candidates[0].votes != 1 {
+			if last, ok, err := e.m.suggestions.last(t.Context()); err != nil || !ok || !last.ends.Equal(e.clk.Now()) || last.candidates[0].votes != 1 {
 				t.Errorf("last %+v, %v, %v", last, ok, err)
 			}
 		})
@@ -820,7 +820,7 @@ func TestVoteEndedOnDiscord(t *testing.T) {
 	e := newVoteEnv(t, envOpts{})
 	e.started()
 	msg := e.polls()[0]
-	p, ended := *msg.Poll, e.clk.now().Add(time.Second)
+	p, ended := *msg.Poll, e.clk.Now().Add(time.Second)
 	p.Expiry = &ended
 	msg.Poll = &p
 	e.rest.SetMessage(msg)
@@ -924,9 +924,9 @@ func TestVotePollDeleted(t *testing.T) {
 			e := newVoteEnv(t, envOpts{})
 			e.started()
 			remove(e)
-			e.clk.advance(4 * 24 * time.Hour)
+			e.clk.Advance(4 * 24 * time.Hour)
 			got := e.page()
-			if got.Vote != nil || got.Last != nil || len(got.Items) != 2 || !got.Items[0].At.Equal(e.clk.now()) {
+			if got.Vote != nil || got.Last != nil || len(got.Items) != 2 || !got.Items[0].At.Equal(e.clk.Now()) {
 				t.Fatalf("page %+v", got)
 			}
 			select {
@@ -969,7 +969,7 @@ func TestVoteUnreadable(t *testing.T) {
 func (e *voteEnv) over() {
 	e.t.Helper()
 	e.started()
-	e.clk.advance(3 * 24 * time.Hour)
+	e.clk.Advance(3 * 24 * time.Hour)
 	e.rest.SetPollVotes(e.polls()[len(e.polls())-1].ID, true, 1, 2)
 	if got := e.page(); got.Last == nil {
 		e.t.Fatalf("no result: %+v", got)
@@ -988,7 +988,7 @@ func TestVoteAddRefused(t *testing.T) {
 	decode[Added](t, e.post(PathSuggestionAdd, e.ids[0], AddWinner{Name: "cat2"}), http.StatusOK)
 
 	e.rest.SetEmojis(discordtest.GuildID, emojis("s", 50, false, 5000))
-	e.clk.advance(2 * slotsFresh)
+	e.clk.Advance(2 * slotsFresh)
 	errorOf(t, e.post(PathSuggestionAdd, e.ids[1], AddWinner{}), http.StatusConflict, CodeRefused)
 	if c := e.page().Last.Candidates; c[0].Added || !c[1].Added {
 		t.Errorf("result %+v", c)
@@ -1087,13 +1087,13 @@ func TestVoteDeleteData(t *testing.T) {
 func TestVotesKept(t *testing.T) {
 	t.Parallel()
 	e := newVoteEnv(t, envOpts{})
-	e.clk.advance(keepSuggestions - 24*time.Hour) // the suggestions' last day
+	e.clk.Advance(keepSuggestions - 24*time.Hour) // the suggestions' last day
 	e.atNow()
 	e.over()
 	ended := e.page().Last.EndsAt
 	tidy := func(at time.Time) {
 		e.t.Helper()
-		e.clk.advance(at.Sub(e.clk.now()))
+		e.clk.Advance(at.Sub(e.clk.Now()))
 		if err := e.m.tidy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -1126,7 +1126,7 @@ func TestVoteImages(t *testing.T) {
 	}
 	e.rest.SetEmojis(discordtest.SelfID, all)
 	for name, id := range map[string]snowflake.ID{"vote_1_1": 0, "vote_1_2": 0, "vote_1_3": 0, "vote_1_4": 0, "vote_1_6": 6, "vote_1_7": 7} {
-		if err := store.uploading(ctx, 1, &candidate{id: 999}, name, e.clk.now()); err != nil {
+		if err := store.uploading(ctx, 1, &candidate{id: 999}, name, e.clk.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if id != 0 {
@@ -1151,7 +1151,7 @@ func TestVoteImages(t *testing.T) {
 	tidy(4, 3)
 	e.rest.SetEmojis(discordtest.SelfID, append(all[:4:4], discord.Emoji{ID: 8, Name: "vote_1_4", Creator: byBot}))
 	tidy(4, 2)
-	e.clk.advance(lateImage)
+	e.clk.Advance(lateImage)
 	tidy(4, 0)
 }
 
@@ -1184,7 +1184,7 @@ func TestVoteLock(t *testing.T) {
 	t.Parallel()
 	e := newVoteEnv(t, envOpts{})
 	store := e.m.suggestions
-	now := e.clk.now()
+	now := e.clk.Now()
 	begin := func(ctx context.Context) (vote, error) {
 		return store.begin(ctx, chanA, e.ids, now, now.Add(time.Hour))
 	}

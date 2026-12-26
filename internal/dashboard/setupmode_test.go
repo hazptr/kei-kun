@@ -15,6 +15,7 @@ import (
 
 	"github.com/disgoorg/disgo/cache"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/healthtest"
@@ -44,7 +45,7 @@ func (s *bindingState) set(known, public bool) {
 }
 
 // setupDeps are the setup variant's dependencies over st, with the bot's user in self.
-func setupDeps(tb testing.TB, st *bindingState, self cache.SelfUserCache, c *clock) dashboard.SetupDeps {
+func setupDeps(tb testing.TB, st *bindingState, self cache.SelfUserCache, c *clocktest.Clock) dashboard.SetupDeps {
 	tb.Helper()
 	deps := dashboard.SetupDeps{
 		Log: slog.New(slog.DiscardHandler), Now: time.Now, State: st, InviteURL: setupInvite,
@@ -201,7 +202,7 @@ func TestSetupModeRateLimit(t *testing.T) {
 	if rec := getFrom(t, d, dashboard.PathBrand, "192.0.2.1:1234"); rec.Code != http.StatusOK {
 		t.Errorf("brand: %d", rec.Code)
 	}
-	c.advance(time.Minute)
+	c.Advance(time.Minute)
 	if rec := getSetup(t, d, "192.0.2.1:1234"); rec.Code != http.StatusOK {
 		t.Errorf("next window: %d", rec.Code)
 	}

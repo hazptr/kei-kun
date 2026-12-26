@@ -72,7 +72,7 @@ func TestScaleBufferMemory(t *testing.T) { //nolint:paralleltest // measures the
 func TestScaleNoAllocHeld(t *testing.T) { //nolint:paralleltest // counts allocations, which other tests would skew
 	testdb.Scale(t)
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	const members = 1000
 	chans := []snowflake.ID{chanA, chanB, thread, threadB, forum}
 	msgs := make([]*core.Message, members)
@@ -89,7 +89,7 @@ func TestScaleNoAllocHeld(t *testing.T) { //nolint:paralleltest // counts alloca
 	n := 0
 	start := time.Now()
 	allocs := testing.AllocsPerRun(10*members, func() {
-		clk.add(time.Millisecond)
+		clk.Advance(time.Millisecond)
 		if _, err := h.m.OnMessage(t.Context(), msgs[n%members]); err != nil {
 			t.Fatal(err)
 		}

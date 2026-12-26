@@ -231,7 +231,7 @@ func TestImageNotRead(t *testing.T) {
 	e.resave(id, in, "0s", true)
 	e.post(chanA, "")
 	e.settle()
-	e.m.cool.Pause(chanA, e.clk.now())
+	e.m.cool.Pause(chanA, e.clk.Now())
 	e.post(chanA, "")
 	if n := e.images.taken; n != 2 {
 		t.Errorf("%d images wanted, want 2: in a paused channel too", n)
@@ -260,7 +260,7 @@ func TestImageLateRules(t *testing.T) {
 	e.images.release()
 	e.settle()
 	e.wantSent("in the cooldown", 1)
-	e.clk.advance(time.Hour)
+	e.clk.Advance(time.Hour)
 	e.post(chanA, "")
 	e.resave(id, in, "1h", false)
 	e.images.release()
@@ -302,11 +302,11 @@ func TestImageAnswered(t *testing.T) {
 	want("nothing to send", true, "HTTP error 40")
 	want("no rule matches", false, "HTTP error 500")
 	e.wantSent("once", 1)
-	e.clk.advance(2 * time.Hour)
+	e.clk.Advance(2 * time.Hour)
 	e.images.hold = true
 	e.post(chanA, "")
 	e.images.says("HTTP error 403")
-	e.m.cool.Pause(chanA, e.clk.now())
+	e.m.cool.Pause(chanA, e.clk.Now())
 	e.images.answered = nil
 	e.images.release()
 	if !slices.Equal(e.images.answered, []bool{true}) {
@@ -314,7 +314,7 @@ func TestImageAnswered(t *testing.T) {
 	}
 	e.wantSent("paused meanwhile", 1)
 	e.images.hold = false
-	e.clk.advance(24 * time.Hour)
+	e.clk.Advance(24 * time.Hour)
 	e.m.EnterShadow()
 	want("Shadow", false, "HTTP error 403")
 	e.images.taken = 0
@@ -432,10 +432,10 @@ func (e *env) seedExtensions() {
 	extindextest.Feeds(e.t, e.pool, g, repoA, repoB)
 	hidden := pack(pkgHidden, "Hidden Comics", "2.0")
 	hidden.Content = extindex.ContentNSFW
-	extindextest.Store(e.t, e.pool, g, repoA, e.clk.now(), nil, pack(pkgExample, "App: Example Scans", "1.6.12"),
+	extindextest.Store(e.t, e.pool, g, repoA, e.clk.Now(), nil, pack(pkgExample, "App: Example Scans", "1.6.12"),
 		pack(pkgOther, "Other Toons", "1.0"), hidden, pack(pkgTwo, "Double House", "1.1"), pack(pkgGone, "Gone Manga", "1.0"))
-	extindextest.Store(e.t, e.pool, g, repoB, e.clk.now(), nil, pack(pkgTwo, "Double House", "1.2"))
-	extindextest.Remove(e.t, e.pool, g, repoA, e.clk.now(), pkgGone)
+	extindextest.Store(e.t, e.pool, g, repoB, e.clk.Now(), nil, pack(pkgTwo, "Double House", "1.2"))
+	extindextest.Remove(e.t, e.pool, g, repoA, e.clk.Now(), pkgGone)
 	exts := []extmatch.Extension{
 		{Pkg: pkgExample, Names: []string{"Example Scans"}},
 		{Pkg: pkgOther, Names: []string{"Other Toons"}},
@@ -445,7 +445,7 @@ func (e *env) seedExtensions() {
 	}
 	s := extissues.NewSnapshot(extissues.NewCatalog(exts, nil), true)
 	for i, title := range []string{"Example Scans: old", "Example Scans: older", "Example Scans: *No* pages discord.gg/x " + strings.Repeat("y", 60)} {
-		s.Add(&extissues.Issue{Repo: "example/extensions", Number: 121 + i, Title: title, Updated: e.clk.now().Add(time.Duration(i) * time.Hour)}, "")
+		s.Add(&extissues.Issue{Repo: "example/extensions", Number: 121 + i, Title: title, Updated: e.clk.Now().Add(time.Duration(i) * time.Hour)}, "")
 	}
 	e.issues.Publish(s)
 }
@@ -506,7 +506,7 @@ func TestExtensionLine(t *testing.T) {
 // publishUnindexed publishes Example Scans without an issue index.
 func (e *env) publishUnindexed() {
 	s := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{{Pkg: pkgExample, Names: []string{"Example Scans"}}}, nil), false)
-	s.Add(&extissues.Issue{Repo: "example/extensions", Number: 1, Title: "Example Scans", Updated: e.clk.now()}, "")
+	s.Add(&extissues.Issue{Repo: "example/extensions", Number: 1, Title: "Example Scans", Updated: e.clk.Now()}, "")
 	e.issues.Publish(s)
 }
 

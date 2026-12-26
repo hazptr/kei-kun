@@ -53,15 +53,15 @@ func TestTagPostHere(t *testing.T) {
 	if !eph || postheretest.Button(mc.Components) == "" || strings.Contains(mc.Content, "Posted privately") {
 		t.Fatalf("cooling answer %+v, want it private with the button", mc)
 	}
-	until := e.clk.now().Add(time.Minute)
-	e.clk.advance(40 * time.Second) // past the shared 15 s, within the tags' minute
+	until := e.clk.Now().Add(time.Minute)
+	e.clk.Advance(40 * time.Second) // past the shared 15 s, within the tags' minute
 	if got, want := e.press(mc, memberID, chanA), fmt.Sprintf("Too soon. Try again <t:%d:R>.", until.Unix()); got != want {
 		t.Errorf("press in the tags' cooldown %q, want %q", got, want)
 	}
 	if n := len(e.rest.Created()); n != 0 {
 		t.Fatalf("%d posts during the cooldown", n)
 	}
-	e.clk.advance(20 * time.Second)
+	e.clk.Advance(20 * time.Second)
 	if got := e.press(mc, modID, chanA); got != notAllowed {
 		t.Errorf("another member's press %q", got)
 	}
@@ -71,7 +71,7 @@ func TestTagPostHere(t *testing.T) {
 	if want := "Hi <@" + memberID.String() + ">\n-# Asked by "; !strings.HasPrefix(e.posted(0, chanA).Content, want) {
 		t.Errorf("post %q, want %q", e.rest.Created()[0].Message.Content, want)
 	}
-	e.clk.advance(40 * time.Second)
+	e.clk.Advance(40 * time.Second)
 	if _, eph := message(t, only(t, e.tagCmd("cf", memberID, permsSend, chanA))); !eph {
 		t.Error("the post didn't start the tags' cooldown")
 	}
@@ -118,7 +118,7 @@ func TestPostHereTagChanged(t *testing.T) {
 			if got := e.press(mc, memberID, chanA); got != "" {
 				t.Errorf("open again: %q, want it posted", got)
 			}
-			e.clk.advance(time.Minute)
+			e.clk.Advance(time.Minute)
 			ctx := t.Context()
 			e.must(e.m.remove(ctx, e.actor(staffID), id))
 			e.m.Reload(ctx)
@@ -171,7 +171,7 @@ func TestListPostHere(t *testing.T) {
 	e.create("cf", "x")
 	e.create("rules", "x")
 	for i, by := range []snowflake.ID{staffID, memberID} {
-		e.clk.advance(time.Minute)
+		e.clk.Advance(time.Minute)
 		mc, _ = message(t, only(t, e.sub("list", by)))
 		if strings.Contains(mc.Embeds[0].Description, "secret") != (by == staffID) {
 			t.Errorf("%d's list %q", by, mc.Embeds[0].Description)

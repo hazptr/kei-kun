@@ -142,13 +142,13 @@ func TestTagAnswers(t *testing.T) {
 	e.named("Ann", "help")
 	e.wantSent("in the cooldown", 1)
 
-	e.clk.advance(maxCooldown)
+	e.clk.Advance(maxCooldown)
 	e.tags.tags[0].name, e.tags.tags[0].content = "renamed", "New"
 	if got = e.named("Ann", "help"); got.Content != "New" || got.AllowedMentions.Users != nil {
 		t.Errorf("after a rename and an edit %q, allowed %+v", got.Content, got.AllowedMentions)
 	}
 
-	e.clk.advance(maxCooldown)
+	e.clk.Advance(maxCooldown)
 	kept := e.tags.tags
 	for name, gone := range map[string]fakeTags{
 		"deleted":    {state: tagtext.StateReady},

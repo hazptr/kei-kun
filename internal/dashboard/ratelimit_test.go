@@ -33,7 +33,7 @@ func TestUserRateLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", limited())
 	ann, bob := h.signIn(40, false), h.signIn(41, false)
-	h.clock.advance(time.Second) // seen_at moves no more within touchEvery
+	h.clock.Advance(time.Second) // seen_at moves no more within touchEvery
 	read := req{method: "GET", path: "/api/m/lim/read", ck: ann}
 	for i := range 80 {
 		for _, q := range []req{read, {method: "HEAD", path: "/api/m/lim/read", ck: ann}, {method: "POST", path: "/api/m/lim/query", ck: ann}} {
@@ -42,7 +42,7 @@ func TestUserRateLimit(t *testing.T) {
 			}
 		}
 	}
-	h.clock.advance(15 * time.Second)
+	h.clock.Advance(15 * time.Second)
 	rec := h.do(read)
 	expect(t, "241st read", rec, http.StatusTooManyRequests, webapi.CodeRateLimited)
 	if got := rec.Header().Get("Retry-After"); got != "45" {
@@ -85,7 +85,7 @@ func TestUserRateLimit(t *testing.T) {
 	}
 	expect(t, "sign-out", h.do(req{method: "POST", path: dashboard.PathLogout, ck: bob}), http.StatusOK, "")
 
-	h.clock.advance(time.Minute)
+	h.clock.Advance(time.Minute)
 	expect(t, "next window read", h.do(read), http.StatusOK, "")
 	expect(t, "next window change", h.do(req{method: "POST", path: "/api/m/lim/change", ck: ann}), http.StatusOK, "")
 
@@ -107,7 +107,7 @@ func TestRateLimitAfterCSRF(t *testing.T) {
 	h := newHarness(t, "", limited())
 	ck := h.signIn(42, false)
 	signedIn := h.clock.Now()
-	h.clock.advance(4*time.Minute + 30*time.Second) // inside touchEvery (5 min)
+	h.clock.Advance(4*time.Minute + 30*time.Second) // inside touchEvery (5 min)
 	forged := req{method: "POST", path: "/api/m/lim/change", ck: ck, header: map[string]string{dashboard.CSRFHeader: "x"}}
 	for range 40 {
 		expect(t, "forged", h.do(forged), http.StatusForbidden, webapi.CodeCSRF)
@@ -118,7 +118,7 @@ func TestRateLimitAfterCSRF(t *testing.T) {
 		}
 	}
 	checks := accessCalls(h.access)
-	h.clock.advance(40 * time.Second) // seen_at and the change recheck due, the window still open
+	h.clock.Advance(40 * time.Second) // seen_at and the change recheck due, the window still open
 	expect(t, "31st change", h.do(req{method: "POST", path: "/api/m/lim/change", ck: ck}), http.StatusTooManyRequests, webapi.CodeRateLimited)
 	if got := h.seenAt(ck); !got.Equal(signedIn) {
 		t.Errorf("seen_at moved to %v by a refused request", got)

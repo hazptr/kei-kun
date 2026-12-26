@@ -32,7 +32,7 @@ func (c chainStep) OnMessage(ctx context.Context, msg *core.Message) (core.Verdi
 // it counted, in one transaction.
 func TestChainStepNeverCallsDiscord(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, enabled(), newClock().now, 2)
+	h := newHarness(t, enabled(), newClock().Now, 2)
 	rest := h.rest
 	hst := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,

@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -377,12 +378,12 @@ func TestOneActionForAMinute(t *testing.T) {
 		}
 	}
 	send(textBurst(1))
-	h.clock.advance(recentFor - time.Second)
+	h.clock.Advance(recentFor - time.Second)
 	send(pictureBurst(60))
 	if n := len(h.memberActions()); n != 1 {
 		t.Fatalf("%d actions within the minute, want 1", n)
 	}
-	h.clock.advance(2 * time.Second)
+	h.clock.Advance(2 * time.Second)
 	send(textBurst(70))
 	if n := len(h.memberActions()); n != 2 {
 		t.Errorf("%d actions after the minute, want 2", n)
@@ -403,7 +404,7 @@ func TestCopiesAfterDeleteOnly(t *testing.T) {
 				}
 			}
 			send(first(1)...)
-			h.clock.advance(recentFor - 5*time.Second)
+			h.clock.Advance(recentFor - 5*time.Second)
 			send(pictureBurst(56)...)
 			before := deletedMessages(h.rest)
 			send(pictureBurst(61)[0])
@@ -413,7 +414,7 @@ func TestCopiesAfterDeleteOnly(t *testing.T) {
 			if n := len(h.rest.Created()); n != 1 {
 				t.Errorf("%d alerts within the minute, want 1", n)
 			}
-			h.clock.advance(6 * time.Second)
+			h.clock.Advance(6 * time.Second)
 			send(pictureBurst(66)...)
 			if n := len(h.memberActions()); n != 2 {
 				t.Errorf("%d actions after the minute, want 2", n)
@@ -519,8 +520,8 @@ func TestOneActionConcurrent(t *testing.T) {
 	t.Parallel()
 	const members = 20
 	r := &fakeREST{timeout: func(context.Context) error { return nil }}
-	tc := &testClock{t: clock()}
-	m, _, client := fakeModuleClient(r, nil, tc.now)
+	tc := clocktest.New(clock())
+	m, _, client := fakeModuleClient(r, nil, tc.Now)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = m.queue.Job().Run(ctx) }()
@@ -552,7 +553,7 @@ func TestOneActionConcurrent(t *testing.T) {
 		waitFor(t, done, "the messages")
 	}
 	waitFor(t, m.queue.Settled(), "the actions")
-	tc.advance(recentFor) // copies the ban came before the fifth of
+	tc.Advance(recentFor) // copies the ban came before the fifth of
 	m.deleteLeftovers(ctx)
 	waitFor(t, m.queue.Settled(), "the leftovers")
 

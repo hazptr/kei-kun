@@ -371,7 +371,7 @@ func TestRetry(t *testing.T) {
 	e.file(alice, "Late")
 	e.workFor(time.Hour)
 	e.wantState("Late", "failed unclear")
-	e.clk.add(2 * time.Hour)
+	e.clk.Advance(2 * time.Hour)
 	call[Filing](e, "POST "+at(PathRetry, e.numberOf("Late")), map[string]any{})
 	e.workFor(time.Hour)
 	e.wantState("Late", "filed")
@@ -407,7 +407,7 @@ func TestRetryLate(t *testing.T) {
 		n := e.failed("Broken")
 		e.file(alice, "Broken")
 		e.workFor(time.Minute)
-		e.clk.add(8 * duration.Day)
+		e.clk.Advance(8 * duration.Day)
 		if _, _, texts := e.refused("POST "+at(PathRetry, n), map[string]any{}); texts[""] != "Submitted again since." {
 			t.Errorf("%q", texts)
 		}
@@ -418,7 +418,7 @@ func TestRetryLate(t *testing.T) {
 		e := newEnv(t)
 		e.ready()
 		first, second := e.failed("Broken"), e.failed("broken")
-		e.clk.add(9 * duration.Day)
+		e.clk.Advance(9 * duration.Day)
 		call[Filing](e, "POST "+at(PathRetry, first), map[string]any{})
 		e.workFor(time.Minute)
 		if _, _, texts := e.refused("POST "+at(PathRetry, second), map[string]any{}); texts[""] != "Submitted again since." {
@@ -454,7 +454,7 @@ func TestRetryWaits(t *testing.T) {
 	e := newEnv(t)
 	e.ready()
 	n := e.failed("Broken")
-	e.clk.add(20 * duration.Day)
+	e.clk.Advance(20 * duration.Day)
 	e.set.Mode = ModeOff
 	call[Filing](e, "POST "+at(PathRetry, n), map[string]any{})
 	e.workFor(time.Hour)
@@ -490,7 +490,7 @@ func TestMayStillFile(t *testing.T) {
 			e := newEnv(t)
 			e.ready()
 			e.file(alice, "Broken")
-			e.clk.add(20 * time.Minute) // past the card
+			e.clk.Advance(20 * time.Minute) // past the card
 			tt.change(e)
 			e.work()
 			e.wantState("Broken", tt.state)
@@ -532,7 +532,7 @@ func TestBlock(t *testing.T) {
 	e.file(bob, "Third")
 	draft := e.write(alice, "Draft", "x")
 	b, summary := call[Block](e, "POST "+PathBlocks, NewBlock{UserID: alice, Days: 30, Reason: " spam "})
-	if b.Reason != "spam" || b.By != adminID || !b.Until.Equal(e.clk.now().Add(30*duration.Day)) || summary != "block "+alice.String()+" from filing issues for 30 days" {
+	if b.Reason != "spam" || b.By != adminID || !b.Until.Equal(e.clk.Now().Add(30*duration.Day)) || summary != "block "+alice.String()+" from filing issues for 30 days" {
 		t.Errorf("%+v, %q", b, summary)
 	}
 	for _, title := range []string{"First", "Second"} { // before the job ran
@@ -564,7 +564,7 @@ func TestBlock(t *testing.T) {
 
 	// One for a time ends by itself and is gone from the list.
 	call[Block](e, "POST "+PathBlocks, NewBlock{UserID: alice, Days: 7})
-	e.clk.add(7 * duration.Day)
+	e.clk.Advance(7 * duration.Day)
 	if got := e.command(alice, "new", ""); got.text == "Not allowed." {
 		t.Error("blocked past its end")
 	}
@@ -614,7 +614,7 @@ func TestBlockRace(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() { e.press(alice, id) })
 	wg.Go(func() {
-		if err := e.s.block(t.Context(), &Block{UserID: alice, By: adminID, At: e.clk.now()}); err != nil {
+		if err := e.s.block(t.Context(), &Block{UserID: alice, By: adminID, At: e.clk.Now()}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -642,7 +642,7 @@ func TestBlockWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- e.s.block(t.Context(), &Block{UserID: alice, By: adminID, At: e.clk.now()}) }()
+	go func() { done <- e.s.block(t.Context(), &Block{UserID: alice, By: adminID, At: e.clk.Now()}) }()
 	for waits := false; !waits; {
 		select {
 		case err := <-done:
@@ -695,7 +695,7 @@ func TestDMOnce(t *testing.T) {
 	e.dms.state = cases.DMFailed
 	e.gh.edit(func() { e.gh.plan = []string{"!422"} })
 	e.file(alice, "Broken")
-	e.clk.add(20 * time.Minute)
+	e.clk.Advance(20 * time.Minute)
 	e.workFor(10 * time.Minute)
 	n := e.numberOf("Broken")
 	e.dms.state = cases.DMSent
@@ -709,7 +709,7 @@ func TestDMOnce(t *testing.T) {
 	if last := e.dms.nonces[len(e.dms.nonces)-1]; last == first[0] {
 		t.Errorf("the retry's outcome has the failure's nonce %q", last)
 	}
-	long := untold{filing: filing{number: 1 << 40}, finished: e.clk.now().Add(250 * 365 * duration.Day)}
+	long := untold{filing: filing{number: 1 << 40}, finished: e.clk.Now().Add(250 * 365 * duration.Day)}
 	if got := nonceOf(&long); len(got) > maxNonce {
 		t.Errorf("nonce %q", got)
 	}

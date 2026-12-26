@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/auditlog"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -120,30 +121,12 @@ func TestPendingActions(t *testing.T) {
 	})
 }
 
-// testClock is a clock tests move.
-type testClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *testClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *testClock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
-
 type auditRig struct {
 	m     *Module
 	r     *discordtest.Rest
 	c     *bot.Client
 	posts *logpost.Poster
-	clock *testClock
+	clock *clocktest.Clock
 }
 
 // discardDB stands in for the database in tests of posts alone: it accepts the member_events
@@ -158,13 +141,13 @@ func (discardDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error
 func newAuditRig() *auditRig {
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	tc := &testClock{t: clock()}
+	tc := clocktest.New(clock())
 	log := slog.New(slog.DiscardHandler)
-	posts := logpost.New(r, tc.now, log)
+	posts := logpost.New(r, tc.Now, log)
 	m := New(Deps{
 		Settings: core.Fixed(Settings{CacheTTL: time.Hour}),
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), DB: discardDB{}, Posts: posts, Caches: c.Caches,
-		Self: c, Native: nativeCases(false), Now: tc.now, Log: log,
+		Self: c, Native: nativeCases(false), Now: tc.Now, Log: log,
 	})
 	return &auditRig{m: m, r: r, c: c, posts: posts, clock: tc}
 }
@@ -182,7 +165,7 @@ func (g *auditRig) leave(t *testing.T, u discord.User) {
 
 func (g *auditRig) audit(t *testing.T, action discord.AuditLogEvent, u discord.User) {
 	t.Helper()
-	entry := discord.AuditLogEntry{ID: snowflake.New(g.clock.now()), ActionType: action, TargetID: &u.ID, UserID: moderatorID}
+	entry := discord.AuditLogEntry{ID: snowflake.New(g.clock.Now()), ActionType: action, TargetID: &u.ID, UserID: moderatorID}
 	if err := g.m.onAudit(t.Context(), discordtest.AuditLogEntry(g.c, guildID, entry)); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +201,7 @@ func TestAuditBeforeLeave(t *testing.T) {
 		if got := g.members(t); len(got) != 0 {
 			t.Fatalf("posted %q before the leave", got)
 		}
-		g.clock.add(time.Second)
+		g.clock.Advance(time.Second)
 		g.leave(t, u)
 		g.m.settle(t.Context())
 		if got := g.members(t); len(got) != 1 || got[0] != named(u) {
@@ -230,12 +213,12 @@ func TestAuditBeforeLeave(t *testing.T) {
 		g := newAuditRig()
 		u := testUser(1)
 		g.audit(t, discord.AuditLogEventMemberKick, u)
-		g.clock.add(parkWait - time.Second)
+		g.clock.Advance(parkWait - time.Second)
 		g.m.settle(t.Context())
 		if got := g.members(t); len(got) != 0 {
 			t.Fatalf("posted %q before the wait was over", got)
 		}
-		g.clock.add(time.Second)
+		g.clock.Advance(time.Second)
 		g.m.settle(t.Context())
 		g.leave(t, u) // too late: the post is out
 		if got := g.members(t); len(got) != 1 || got[0] != bare(u) {
@@ -331,9 +314,9 @@ func TestAuditWaveNoREST(t *testing.T) {
 	}
 	late := testUser(n)
 	g.leave(t, late)
-	g.clock.add(leftTTL + time.Second)
+	g.clock.Advance(leftTTL + time.Second)
 	g.audit(t, discord.AuditLogEventMemberBanAdd, late)
-	g.clock.add(parkWait)
+	g.clock.Advance(parkWait)
 	g.m.settle(t.Context())
 
 	got := g.members(t)

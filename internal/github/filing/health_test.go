@@ -25,7 +25,7 @@ func TestLateFailure(t *testing.T) {
 	if got := e.problems(); !slices.Equal(got, []string{"1 issue not filed in the last day"}) {
 		t.Errorf("problems %q", got)
 	}
-	e.clk.add(outcomesFor)
+	e.clk.Advance(outcomesFor)
 	if got := e.problems(); len(got) != 0 {
 		t.Errorf("problems a day later %q", got)
 	}
@@ -41,10 +41,10 @@ func TestCheckOneFails(t *testing.T) {
 		e.gh.status["/repos/Example/App"] = http.StatusUnavailableForLegalReasons
 		e.gh.repos[1].archived = true
 	})
-	e.clk.add(checkEvery)
+	e.clk.Advance(checkEvery)
 	for range failingAfter {
 		e.step()
-		e.clk.add(retryEvery)
+		e.clk.Advance(retryEvery)
 	}
 	want := []string{"example/docs: Archived. Unarchive it.", "Example/App: GitHub isn't answering"}
 	if got := e.problems(); !slices.Equal(got, want) {
@@ -75,7 +75,7 @@ func TestHealth(t *testing.T) {
 	e.set.Forms = nil
 	e.gh.edit(func() { e.gh.status["/repositories/11/contents/.github/ISSUE_TEMPLATE"] = http.StatusForbidden })
 	for range failingAfter {
-		e.clk.add(formsEvery)
+		e.clk.Advance(formsEvery)
 		e.step()
 	}
 	unread := e.health()
@@ -96,20 +96,20 @@ func TestHealth(t *testing.T) {
 	filing.workFor(time.Minute)
 	filing.set.ServerHourly, filing.set.ServerDaily = 0, 0
 	waiting := filing.health()
-	filing.clk.add(waitsLong)
+	filing.clk.Advance(waitsLong)
 	late := filing.health()
 	filing.set.Mode = ModeOff
 	off := filing.health()
 
 	account := func(state State, expires time.Duration, failures int) core.Health {
-		s := New(Deps{Now: e.clk.now})
+		s := New(Deps{Now: e.clk.Now})
 		s.failures, s.failing = failures, &statusError{code: http.StatusBadGateway}
 		var h core.Health
-		s.accountHealth(&account{login: "project-bot", state: state, expires: e.clk.now().Add(expires)}, &h)
+		s.accountHealth(&account{login: "project-bot", state: state, expires: e.clk.Now().Add(expires)}, &h)
 		return h
 	}
 	previous := func(state RevocationState) core.Health {
-		what, _ := revocationProblem(&revocation{login: "project-bot", state: state}, e.clk.now())
+		what, _ := revocationProblem(&revocation{login: "project-bot", state: state}, e.clk.Now())
 		var h core.Health
 		h.Add(pageProblem(core.Literal("@project-bot"), what))
 		return h

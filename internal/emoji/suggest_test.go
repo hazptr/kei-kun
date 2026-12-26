@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -30,7 +31,7 @@ func member(n int) snowflake.ID { return actorID + 1000 + snowflake.ID(n) }
 // suggestEnv is cmdEnv over a database, with a clock and a vote channel.
 type suggestEnv struct {
 	*cmdEnv
-	clk  *clock
+	clk  *clocktest.Clock
 	pool *pgxpool.Pool
 }
 
@@ -40,7 +41,7 @@ func newSuggestEnv(t *testing.T, o envOpts) *suggestEnv {
 	if o.pool == nil {
 		o.pool = testdb.Pool(t)
 	}
-	o.now = clk.now
+	o.now = clk.Now
 	e := &suggestEnv{cmdEnv: newCmdEnv(t, o), clk: clk, pool: o.pool}
 	e.set.set(func(s *Settings) { s.VoteChannel = chanA })
 	return e
@@ -54,7 +55,7 @@ func (e *suggestEnv) methods() []string {
 // command is /suggest-emoji by a member without permissions, a minute after the last one.
 func (e *suggestEnv) command(opts ...string) []discordtest.Response {
 	e.t.Helper()
-	e.clk.advance(suggestEvery)
+	e.clk.Advance(suggestEvery)
 	return e.run(2, fmt.Sprintf(`{"type":1,"id":"4","name":"suggest-emoji","options":[%s]%s}`, strings.Join(opts, ","), resolvedAttachment), permsPlain)
 }
 
@@ -87,7 +88,7 @@ func (e *suggestEnv) waiting() []string {
 
 // store stores an image of n bytes as user's.
 func (e *suggestEnv) store(user snowflake.ID, name string, n int) (stored, error) {
-	return e.m.suggestions.add(e.t.Context(), &suggestion{user: user, name: name, image: pngImage(n), at: e.clk.now()})
+	return e.m.suggestions.add(e.t.Context(), &suggestion{user: user, name: name, image: pngImage(n), at: e.clk.Now()})
 }
 
 func (e *suggestEnv) mustStore(user snowflake.ID, name string, n int) {
@@ -207,7 +208,7 @@ func TestSuggestPaused(t *testing.T) {
 		t.Errorf("without a list %q", got)
 	}
 	e.m.setList(emojis("s", 1, false, 5000), 0)
-	e.clk.advance(2 * slotsFresh)
+	e.clk.Advance(2 * slotsFresh)
 	if got := *e.by(member(1), emojiA, "cat").Content; got != "cat suggested." {
 		t.Errorf("with a list %q", got)
 	}
@@ -288,7 +289,7 @@ func TestSuggestSending(t *testing.T) {
 func TestServerEmoji(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	e := newEnv(t, envOpts{now: clk.now})
+	e := newEnv(t, envOpts{now: clk.Now})
 	for _, c := range []struct {
 		name  string
 		after time.Duration
@@ -301,7 +302,7 @@ func TestServerEmoji(t *testing.T) {
 		{"a minute old", time.Second, "b", nil, "b0"},
 		{"Discord fails", slotsFresh, "c", errors.New("down"), "b0"},
 	} {
-		clk.advance(c.after)
+		clk.Advance(c.after)
 		e.rest.SetEmojis(discordtest.GuildID, emojis(c.has, 1, false, 5000))
 		if c.fail != nil {
 			e.rest.Fail(discordtest.MethodGetEmojis, c.fail)
@@ -318,18 +319,18 @@ func TestSuggestTries(t *testing.T) {
 	clk := newClock()
 	l := tries{last: map[snowflake.ID]time.Time{}}
 	for i := range maxTries {
-		if ref := l.take(member(i), clk.now()); ref.Kind != 0 {
+		if ref := l.take(member(i), clk.Now()); ref.Kind != 0 {
 			t.Fatalf("%d: %s", i, ref.Msg.English())
 		}
 	}
-	if ref := l.take(member(0), clk.now()); ref.Msg.ID != msgSuggestWait().ID {
+	if ref := l.take(member(0), clk.Now()); ref.Msg.ID != msgSuggestWait().ID {
 		t.Errorf("the same member: %+v", ref)
 	}
-	if ref := l.take(member(maxTries), clk.now()); ref.Kind != Busy {
+	if ref := l.take(member(maxTries), clk.Now()); ref.Kind != Busy {
 		t.Errorf("one more member: %+v", ref)
 	}
-	clk.advance(suggestEvery)
-	if ref := l.take(member(0), clk.now()); ref.Kind != 0 || len(l.last) != 1 {
+	clk.Advance(suggestEvery)
+	if ref := l.take(member(0), clk.Now()); ref.Kind != 0 || len(l.last) != 1 {
 		t.Errorf("a minute later: %+v, %d remembered", ref, len(l.last))
 	}
 }
@@ -387,7 +388,7 @@ func TestSuggestionsKept(t *testing.T) {
 	t.Parallel()
 	e := newSuggestEnv(t, envOpts{})
 	e.mustStore(member(1), "old", 100)
-	e.clk.advance(time.Hour)
+	e.clk.Advance(time.Hour)
 	e.mustStore(member(2), "new", 101)
 	e.mustStore(member(3), "gone", 102)
 	if err := DeleteMember(t.Context(), e.pool, member(3)); err != nil {
@@ -396,15 +397,15 @@ func TestSuggestionsKept(t *testing.T) {
 	next := newSuggestEnv(t, envOpts{pool: e.pool})
 	sweep := func(at time.Time, want ...string) {
 		t.Helper()
-		next.clk.advance(at.Sub(next.clk.now()))
-		if _, err := next.m.suggestions.deleteOld(t.Context(), next.clk.now().Add(-keepSuggestions)); err != nil {
+		next.clk.Advance(at.Sub(next.clk.Now()))
+		if _, err := next.m.suggestions.deleteOld(t.Context(), next.clk.Now().Add(-keepSuggestions)); err != nil {
 			t.Fatal(err)
 		}
 		if got := next.waiting(); !slices.Equal(got, want) {
 			t.Errorf("waiting %v, want %v", got, want)
 		}
 	}
-	start := newClock().now()
+	start := newClock().Now()
 	sweep(start.Add(keepSuggestions), member(1).String()+" old", member(2).String()+" new")
 	sweep(start.Add(keepSuggestions+time.Second), member(2).String()+" new")
 }
@@ -472,7 +473,7 @@ func TestSuggestionsPage(t *testing.T) {
 		t.Errorf("empty %+v", got)
 	}
 	e.mustStore(member(1), "cat", 100)
-	if _, err := e.m.suggestions.add(t.Context(), &suggestion{user: member(2), name: "dance", animated: true, image: gifImage(100), at: e.clk.now()}); err != nil {
+	if _, err := e.m.suggestions.add(t.Context(), &suggestion{user: member(2), name: "dance", animated: true, image: gifImage(100), at: e.clk.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// A server emoji of the name, added meanwhile, changes nothing here.
@@ -480,7 +481,7 @@ func TestSuggestionsPage(t *testing.T) {
 	e.set.set(func(s *Settings) { s.VoteChannel = 0 })
 	got := decode[Suggestions](t, e.get(PathSuggestions, CapAdd), http.StatusOK)
 	if len(got.Items) != 2 || got.Open || got.Items[0].Name != "cat" || got.Items[0].Animated || got.Items[0].UserID != member(1) ||
-		!got.Items[0].At.Equal(e.clk.now()) || !got.Items[1].Animated || got.People[member(2)].Name == "" {
+		!got.Items[0].At.Equal(e.clk.Now()) || !got.Items[1].Animated || got.People[member(2)].Name == "" {
 		t.Fatalf("list %+v", got)
 	}
 	cat, dance := got.Items[0].ID, got.Items[1].ID

@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/cardlook"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -60,24 +61,6 @@ var errTest = errors.New("test failure")
 
 // start is when the tests' clock starts.
 func start() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
-
-// clock is a test clock: it moves only when told.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // liveSettings is a settings source the test changes.
 type liveSettings struct{ s atomic.Pointer[Settings] }
@@ -146,7 +129,7 @@ type env struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	host   *host.Host
-	clk    *clock
+	clk    *clocktest.Clock
 	set    *liveSettings
 	cards  *fakeCards
 	m      *Module
@@ -163,7 +146,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	r := &discordtest.Rest{}
 	e := &env{
 		t: t, pool: testdb.Pool(t), rest: r, client: discordtest.Client(r), set: &liveSettings{}, cards: &fakeCards{},
-		clk: &clock{t: start()},
+		clk: clocktest.New(start()),
 	}
 	e.set.set(Settings{})
 	e.cacheServer()
@@ -173,8 +156,8 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	log, loc := slog.New(slog.DiscardHandler), testLocales{i18ntest.Fixed{Printer: p}}
 	e.m = New(Deps{
 		Settings: e.set, Pool: e.pool, GuildID: guild, REST: r, Caches: e.client.Caches, Locales: loc,
-		Draw: e.cards, Pictures: e.cards, Look: e.cards, Now: e.clk.now, Log: log,
-		PostHere: posthere.New(posthere.Deps{REST: r, Locales: loc, Now: e.clk.now, Log: log}),
+		Draw: e.cards, Pictures: e.cards, Look: e.cards, Now: e.clk.Now, Log: log,
+		PostHere: posthere.New(posthere.Deps{REST: r, Locales: loc, Now: e.clk.Now, Log: log}),
 	})
 	e.host = host.New(host.Config{
 		Locales: loc, GuildID: guild, Intents: gateway.IntentGuilds | gateway.IntentGuildMessages, Inline: true,
@@ -381,7 +364,7 @@ func (e *env) settle() {
 		if wait > checkEvery {
 			return
 		}
-		e.clk.advance(wait)
+		e.clk.Advance(wait)
 	}
 	e.t.Fatal("the job never waits")
 }

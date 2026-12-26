@@ -1,35 +1,19 @@
 package levels
 
 import (
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
-// clock is a manual clock.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func newClock() *clock { return &clock{t: time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)} }
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC))
 }
 
 // TestAward: which messages count and earn XP (ADR 0015 §4).
@@ -64,7 +48,7 @@ func TestAward(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := enabled()
-			h := newHarness(t, s, newClock().now, maxHeld)
+			h := newHarness(t, s, newClock().Now, maxHeld)
 			msg := tt.msg
 			author := msg.Author
 			author.ID = member1
@@ -111,7 +95,7 @@ func TestAwardNoXPScope(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, enabled(), newClock().now, maxHeld)
+			h := newHarness(t, enabled(), newClock().Now, maxHeld)
 			h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
 			h.client.Caches.AddRole(discord.Role{ID: admin, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
 			h.send(t, discord.Message{ChannelID: chanA, Author: discord.User{ID: tt.user}, Member: &discord.Member{RoleIDs: tt.roles}})
@@ -127,7 +111,7 @@ func TestAwardNoXPScope(t *testing.T) {
 		})
 	}
 	// The guild uncached: nobody can be resolved, so everyone earns.
-	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h := newHarness(t, enabled(), newClock().Now, maxHeld)
 	h.client.Caches.RemoveGuild(discordtest.GuildID)
 	h.send(t, discord.Message{ChannelID: chanA, Author: discord.User{ID: member1}, Member: &discord.Member{RoleIDs: []snowflake.ID{quiet}}})
 	if _, held := h.entry(member1); !held || h.m.scopeMisses.Load() != 1 {
@@ -141,7 +125,7 @@ func TestAwardNoExemptChannels(t *testing.T) {
 	t.Parallel()
 	s := enabled()
 	s.ExemptChannels = nil
-	h := newHarness(t, s, newClock().now, maxHeld)
+	h := newHarness(t, s, newClock().Now, maxHeld)
 	h.say(t, member1, uncached)
 	if e, ok := h.entry(member1); !ok || e.msgs != 1 || h.m.parentUnknown.Load() != 0 {
 		t.Errorf("entry %+v (held %v), parent unknown %d; want held, 0", e, ok, h.m.parentUnknown.Load())
@@ -153,19 +137,19 @@ func TestAwardNoExemptChannels(t *testing.T) {
 func TestAwardCooldown(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	h.say(t, member1, chanA)
 	first, _ := h.entry(member1)
-	clk.add(time.Minute - time.Millisecond)
+	clk.Advance(time.Minute - time.Millisecond)
 	h.say(t, member1, chanB)
 	second, _ := h.entry(member1)
 	if second.xp != first.xp || second.msgs != 2 || second.ch != chanA || second.last != first.last {
 		t.Errorf("at cooldown − 1 ms: %+v after %+v; want no award, 2 messages", second, first)
 	}
-	clk.add(time.Millisecond)
+	clk.Advance(time.Millisecond)
 	h.say(t, member1, chanB)
 	third, _ := h.entry(member1)
-	if d := third.xp - second.xp; d < 15 || d > 25 || third.msgs != 3 || third.ch != chanB || third.last != clk.now().UnixMilli() {
+	if d := third.xp - second.xp; d < 15 || d > 25 || third.msgs != 3 || third.ch != chanB || third.last != clk.Now().UnixMilli() {
 		t.Errorf("at cooldown: %+v after %+v; want an award of 15–25 in chanB, 3 messages", third, second)
 	}
 }
@@ -199,10 +183,10 @@ func TestAwardRange(t *testing.T) {
 func TestAwardStorm(t *testing.T) {
 	t.Parallel()
 	clk := newClock()
-	h := newHarness(t, enabled(), clk.now, maxHeld)
+	h := newHarness(t, enabled(), clk.Now, maxHeld)
 	for range 1000 {
 		h.say(t, member1, chanA)
-		clk.add(50 * time.Millisecond)
+		clk.Advance(50 * time.Millisecond)
 	}
 	e, _ := h.entry(member1)
 	if e.msgs != 1000 || e.xp < 15 || e.xp > 25 || h.m.buf.held() != 1 {

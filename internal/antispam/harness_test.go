@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -117,26 +118,8 @@ type harness struct {
 	client *bot.Client
 	db     dbtx
 	logs   *logRecorder
-	clock  *testClock
+	clock  *clocktest.Clock
 	would  *shadowlogtest.Log
-}
-
-// testClock is the module's clock: clock() until a test moves it on.
-type testClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *testClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *testClock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
 }
 
 // dbtx is what the tests need from the database to inspect and break it.
@@ -171,8 +154,8 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: guildID, Permissions: discord.PermissionSendMessages})
 	logs := &logRecorder{}
 	log := slog.New(logs)
-	tc := &testClock{t: clock()}
-	posts := logpost.New(r, tc.now, log)
+	tc := clocktest.New(clock())
+	posts := logpost.New(r, tc.Now, log)
 	settings := Settings{
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
 		HoneypotDM:     cfg.HoneypotDM,
@@ -188,7 +171,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 		GuildID: guildID, Settings: live, Shared: core.Fixed(shared), LogChannels: noLogs,
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, Access: acc, DB: pool,
 		Cases: cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), REST: gates, Caches: c.Caches, Self: c,
-		BanLocks: banlock.New(), Posts: posts, Would: would, Now: tc.now, Log: log,
+		BanLocks: banlock.New(), Posts: posts, Would: would, Now: tc.Now, Log: log,
 	})
 	m.readWait, m.leftTick = 0, time.Hour // the tests run what is due themselves
 	if cfg.Shadow {

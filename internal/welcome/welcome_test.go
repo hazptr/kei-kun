@@ -23,6 +23,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/gwext"
@@ -118,11 +119,6 @@ func (s *settable) Current() Settings { return *s.p.Load() }
 
 func (s *settable) set(v Settings) { s.p.Store(&v) }
 
-// clock is the tests' settable clock.
-type clock struct{ ns atomic.Int64 }
-
-func (c *clock) now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
-
 // logBuf is a log handler's output, safe for concurrent writes.
 type logBuf struct {
 	mu sync.Mutex
@@ -156,15 +152,14 @@ type env struct {
 	client *bot.Client
 	set    *settable
 	tags   *fakeTags
-	clk    *clock
+	clk    *clocktest.Clock
 	logs   *logBuf
 	would  shadowlogtest.Log
 }
 
 func newEnv(t *testing.T, shadow bool) *env {
 	t.Helper()
-	e := &env{t: t, rest: &discordtest.Rest{}, set: &settable{}, tags: &fakeTags{}, clk: &clock{}, logs: &logBuf{}}
-	e.clk.ns.Store(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC).UnixNano())
+	e := &env{t: t, rest: &discordtest.Rest{}, set: &settable{}, tags: &fakeTags{}, clk: clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)), logs: &logBuf{}}
 	e.set.set(Settings{Channel: hall, Tag: plainTag})
 	e.tags.change(tagtext.StateReady, plainTag, embedTag, noPing, blankTag)
 	e.client = discordtest.Client(e.rest)
@@ -172,7 +167,7 @@ func newEnv(t *testing.T, shadow bool) *env {
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.m = New(Deps{
 		Settings: e.set, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Self: e.client, Tags: e.tags,
-		Would: &e.would, Now: e.clk.now, Log: log,
+		Would: &e.would, Now: e.clk.Now, Log: log,
 	})
 	if shadow {
 		e.m.EnterShadow()
@@ -557,13 +552,13 @@ func TestStale(t *testing.T) {
 		}
 	}
 	joinTen(newcomer)
-	e.clk.ns.Add(int64(time.Minute))
+	e.clk.Advance(time.Minute)
 	e.work()
 	if calls := e.rest.Calls(); len(calls) != 0 {
 		t.Fatalf("%d stale welcomes posted", len(calls))
 	}
 	joinTen(newcomer + maxRecent)
-	e.clk.ns.Add(int64(time.Minute - time.Second))
+	e.clk.Advance(time.Minute - time.Second)
 	e.work()
 	if n := len(e.rest.Calls()); n != maxRecent {
 		t.Errorf("%d welcomed after ten expired, want %d", n, maxRecent)
@@ -578,7 +573,7 @@ func TestDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.join(member(newcomer, "Ann"))
-	if got := e.m.recent.take(newcomer, e.clk.now()); got != verdictPost {
+	if got := e.m.recent.take(newcomer, e.clk.Now()); got != verdictPost {
 		t.Errorf("verdict %d after the drop, want %d", got, verdictPost)
 	}
 }

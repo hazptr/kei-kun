@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/cache"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
@@ -36,11 +37,6 @@ type live[T any] struct{ v atomic.Pointer[T] }
 
 func (l *live[T]) Current() T { return *l.v.Load() }
 func (l *live[T]) set(s T)    { l.v.Store(&s) }
-
-// clock is a test's clock, moved by hand.
-type clock struct{ t time.Time }
-
-func (c *clock) now() time.Time { return c.t }
 
 // fakeServer serves one body per URL with an ETag, 304 to a matching If-None-Match; a URL in
 // err fails with that error, one without a body is a 404.
@@ -120,7 +116,7 @@ type harness struct {
 	srv    *fakeServer
 	dc     *fakeDiscord
 	caches cache.Caches
-	clock  *clock
+	clock  *clocktest.Clock
 	ix     *live[extindex.Settings]
 	set    *live[Settings]
 	logs   *logRecorder
@@ -137,7 +133,7 @@ func newHarness(t *testing.T) *harness {
 		t:       t,
 		pool:    testdb.Pool(t),
 		srv:     &fakeServer{bodies: map[string][]byte{}, err: map[string]error{}},
-		clock:   &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+		clock:   clocktest.New(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)),
 		ix:      &live[extindex.Settings]{},
 		set:     &live[Settings]{},
 		caches:  discordtest.Caches(),
@@ -157,27 +153,27 @@ func newHarness(t *testing.T) *harness {
 // restart builds a new index and module on the same database, as a restart of the bot does.
 func (h *harness) restart() {
 	log := slog.New(h.logs)
-	h.idx = extindex.New(h.ix, nil, h.pool, testGuild, h.srv, h.clock.now, log)
+	h.idx = extindex.New(h.ix, nil, h.pool, testGuild, h.srv, h.clock.Now, log)
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
-		Would: &h.would, Now: h.clock.now, Log: log,
+		Would: &h.would, Now: h.clock.Now, Log: log,
 	})
 }
 
 // invalidIndex builds the index as main does while the extensions group is invalid.
 func (h *harness) invalidIndex() {
 	log := slog.New(h.logs)
-	h.idx = extindex.New(nil, []core.Problem{core.NoStatus()}, h.pool, testGuild, h.srv, h.clock.now, log)
+	h.idx = extindex.New(nil, []core.Problem{core.NoStatus()}, h.pool, testGuild, h.srv, h.clock.Now, log)
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Index: h.idx, REST: h.dc, Caches: h.caches, Locales: h.locales,
-		Would: &h.would, Now: h.clock.now, Log: log,
+		Would: &h.would, Now: h.clock.Now, Log: log,
 	})
 }
 
 // step moves the clock by d, then runs the index's poll and the module's run once each, as
 // their jobs do.
 func (h *harness) step(ctx context.Context, d time.Duration) error {
-	h.clock.t = h.clock.t.Add(d)
+	h.clock.Advance(d)
 	if err := h.idx.Poll(ctx); err != nil {
 		return err
 	}
@@ -202,10 +198,10 @@ func (h *harness) due() {
 func (h *harness) untilDue() time.Duration {
 	h.t.Helper()
 	next := extindextest.NextFetch(h.t, h.pool, testGuild)
-	if next == nil || !next.After(h.clock.t) {
+	if next == nil || !next.After(h.clock.Now()) {
 		return time.Second
 	}
-	return next.Sub(h.clock.t) + time.Second
+	return next.Sub(h.clock.Now()) + time.Second
 }
 
 func (h *harness) serve(url string, body []byte) {

@@ -151,7 +151,7 @@ func TestScaleIssueSearch(t *testing.T) {
 	}
 	m := New(Deps{
 		Settings: core.Fixed(s), Pool: pool, GuildID: testGuild, Token: "tok", Issues: extissues.New(),
-		Would: &shadowlogtest.Log{}, Now: newClock().now, Log: slog.New(slog.DiscardHandler),
+		Would: &shadowlogtest.Log{}, Now: newClock().Now, Log: slog.New(slog.DiscardHandler),
 	})
 	queries := []struct{ name, query, repo, state string }{
 		{"one letter", "a", "", ""},

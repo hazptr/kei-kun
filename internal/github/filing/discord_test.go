@@ -268,14 +268,14 @@ func (e *env) work() time.Time {
 // workFor runs the send job as it would for d, up to what is due.
 func (e *env) workFor(d time.Duration) {
 	e.t.Helper()
-	end := e.clk.now().Add(d)
+	end := e.clk.Now().Add(d)
 	for range 5000 {
 		next := e.work()
 		if next.After(end) {
-			e.clk.add(end.Sub(e.clk.now()))
+			e.clk.Advance(end.Sub(e.clk.Now()))
 			return
 		}
-		e.clk.add(max(next.Sub(e.clk.now()), time.Millisecond))
+		e.clk.Advance(max(next.Sub(e.clk.Now()), time.Millisecond))
 	}
 	e.t.Fatal("the job doesn't rest")
 }

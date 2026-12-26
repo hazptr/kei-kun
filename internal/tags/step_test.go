@@ -201,7 +201,7 @@ func TestStepShadow(t *testing.T) {
 	if n := strings.Count(e.logs.String(), `level=DEBUG msg="would answer tag"`); n != 3 {
 		t.Errorf("%d Debug lines:\n%s", n, e.logs)
 	}
-	e.clk.advance(reply.LogEvery)
+	e.clk.Advance(reply.LogEvery)
 	e.step(chanA, "!cf")
 	if !strings.Contains(e.logs.String(), `unlogged=3`) {
 		t.Errorf("no summary of the unlogged calls:\n%s", e.logs)
@@ -233,9 +233,9 @@ func TestStepShadowAsOn(t *testing.T) {
 	step("first", chanA, "!cf", 1)
 	step("in its cooldown", chanA, "!cf", 0)
 	step("another channel", chanB, "!cf", 1)
-	e.clk.advance(5 * time.Second)
+	e.clk.Advance(5 * time.Second)
 	step("after it", chanA, "!cf", 1)
-	e.m.cool.Pause(chanB, e.clk.now())
+	e.m.cool.Pause(chanB, e.clk.Now())
 	step("paused", chanB, "!cf", 0)
 	e.settle()
 	if len(e.sent()) != 0 {
@@ -414,13 +414,13 @@ func TestStepCooldown(t *testing.T) {
 	if n := len(e.sent()); n != 2 {
 		t.Fatalf("%d sent, want one per channel", n)
 	}
-	e.clk.advance(5*time.Second - time.Nanosecond)
+	e.clk.Advance(5*time.Second - time.Nanosecond)
 	e.step(chanA, "!cf")
 	e.settle()
 	if n := len(e.sent()); n != 2 {
 		t.Fatalf("%d sent inside the cooldown", n)
 	}
-	e.clk.advance(time.Nanosecond)
+	e.clk.Advance(time.Nanosecond)
 	e.step(chanA, "!cf")
 	e.settle()
 	if n := len(e.sent()); n != 3 {
@@ -479,7 +479,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	if got := e.rest.Calls()[calls:]; len(got) != 1 || got[0].ChannelID != chanB {
 		t.Errorf("calls while chanA paused: %+v", got)
 	}
-	e.clk.advance(reply.PauseFor)
+	e.clk.Advance(reply.PauseFor)
 	e.step(chanA, "!cf")
 	e.settle()
 	if got := e.rest.Calls(); got[len(got)-1].ChannelID != chanA {
@@ -516,7 +516,7 @@ func TestStepExpiredReplyReleasesCooldown(t *testing.T) {
 	e.create("cf", "Cloudflare")
 	e.set.change(func(s *Settings) { s.Cooldown = maxCooldown })
 	e.step(chanA, "!cf")
-	e.clk.advance(replyMaxAge + time.Second)
+	e.clk.Advance(replyMaxAge + time.Second)
 	e.start()
 	e.settle()
 	if n := len(e.sent()); n != 0 {
@@ -580,7 +580,7 @@ func TestStepSuppressesEmbedsOfLinksInArgs(t *testing.T) {
 	e.start()
 	e.step(chanA, "!say https://example.com")
 	e.settle()
-	e.clk.advance(time.Minute)
+	e.clk.Advance(time.Minute)
 	e.step(chanA, "!say hello")
 	e.settle()
 	got := e.rest.Created()

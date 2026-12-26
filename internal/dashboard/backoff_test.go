@@ -115,9 +115,9 @@ func TestBackoffEndToEnd(t *testing.T) {
 	if t2, _ := e.discord.calls(); t2 != token+1 {
 		t.Errorf("other address's callback: token calls %d, want %d", t2, token+1)
 	}
-	e.clock.advance(15*time.Minute - time.Second)
+	e.clock.Advance(15*time.Minute - time.Second)
 	e.isBlocked("before 15 minutes", abuser, nil)
-	e.clock.advance(time.Second)
+	e.clock.Advance(time.Second)
 	e.startsLogin("after the block", abuser, nil)
 	rs := e.logs.find("sign-in blocked")
 	if len(rs) != 1 || rs[0].level != slog.LevelInfo || len(rs[0].attrs["client_hash"]) != 12 || rs[0].attrs["block"] != "15m0s" {
@@ -142,15 +142,15 @@ func TestBackoffSuccessClears(t *testing.T) {
 	lands(t, "sign-in", e.signInFrom(abuser, nil, staffID), "/")
 	fail(4)
 	lands(t, "sign-in after 8 failures", e.signInFrom(abuser, nil, staffID), "/")
-	e.clock.advance(time.Minute) // past the start limit
+	e.clock.Advance(time.Minute) // past the start limit
 	fail(5)
 	e.isBlocked("blocked", abuser, nil)
-	e.clock.advance(15 * time.Minute)
+	e.clock.Advance(15 * time.Minute)
 	lands(t, "sign-in after the block", e.signInFrom(abuser, nil, staffID), "/")
 	fail(5)
-	e.clock.advance(15 * time.Minute)
+	e.clock.Advance(15 * time.Minute)
 	e.isBlocked("second block, 30 minutes", abuser, nil)
-	e.clock.advance(15 * time.Minute)
+	e.clock.Advance(15 * time.Minute)
 	e.startsLogin("after the second block", abuser, nil)
 }
 
@@ -182,7 +182,7 @@ func TestBackoffNotCounted(t *testing.T) {
 	e.discord.set(func(f *fakeDiscord) { f.meStatus = 0; f.tokenStatus, f.tokenError = 429, "rate_limited" })
 	withCookie("token 429", "/?signin=busy", full, nil)
 	e.discord.set(func(f *fakeDiscord) { f.tokenStatus, f.tokenError = 0, "" })
-	e.clock.advance(time.Minute)
+	e.clock.Advance(time.Minute)
 	for range 30 { // spend the exchange cap from addresses that don't count (private)
 		e.refusedCode(e.fresh(), nil)
 	}

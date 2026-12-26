@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -100,24 +101,8 @@ func (h logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h logHandler) WithGroup(string) slog.Handler { return h }
 
-// clock is a fake clock for drop warnings and backoff resets.
-type clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func newClock() *clock { return &clock{now: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)} }
-
-func (c *clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *clock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
+func newClock() *clocktest.Clock {
+	return clocktest.New(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC))
 }
 
 // timeout is one call bound by the host: when (on the fake clock) and for how long.
@@ -138,7 +123,7 @@ func (ts *timeouts) list() []timeout {
 	return append([]timeout(nil), ts.all...)
 }
 
-func recordTimeouts(h *host.Host, clk *clock) *timeouts {
+func recordTimeouts(h *host.Host, clk *clocktest.Clock) *timeouts {
 	ts := &timeouts{}
 	host.SetWithTimeout(h, func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 		ts.mu.Lock()
@@ -151,7 +136,7 @@ func recordTimeouts(h *host.Host, clk *clock) *timeouts {
 
 // newHost returns a host for the test guild with every intent (unless cfg names some), English
 // replies (unless cfg has Locales), its captured logs and fake clock, shut down at the end of the test.
-func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clock) {
+func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clocktest.Clock) {
 	tb.Helper()
 	cfg.GuildID = discordtest.GuildID
 	if cfg.Intents == 0 {

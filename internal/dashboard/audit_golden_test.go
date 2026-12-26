@@ -24,7 +24,7 @@ func auditSites() []auditSite {
 	// revoke refuses user's access from now on and moves the clock by after.
 	revoke := func(h *harness, user snowflake.ID, after time.Duration) {
 		h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{user: true} })
-		h.clock.advance(after)
+		h.clock.Advance(after)
 	}
 	deletion := func(moderation bool, err error) func(*harness, snowflake.ID, map[string]string) {
 		return func(h *harness, user snowflake.ID, header map[string]string) {

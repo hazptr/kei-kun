@@ -141,7 +141,7 @@ func envelopeRows() []envelopeRow {
 			h := newHarnessWith(t, "", over, refusals())
 			ck := h.signIn(42, false)
 			h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{42: true} })
-			h.clock.advance(6 * time.Minute)
+			h.clock.Advance(6 * time.Minute)
 			return h.do(req{method: http.MethodPost, path: "/api/m/refusals/change", ck: ck})
 		}},
 		{"access.go discordUnavailable", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
@@ -149,7 +149,7 @@ func envelopeRows() []envelopeRow {
 			h := newHarnessWith(t, "", over, refusals())
 			ck := h.signIn(43, false)
 			h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
-			h.clock.advance(31 * time.Second)
+			h.clock.Advance(31 * time.Second)
 			return h.do(req{method: http.MethodPost, path: "/api/m/refusals/change", ck: ck})
 		}},
 		{"access.go signedIn: timed out", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
@@ -157,7 +157,7 @@ func envelopeRows() []envelopeRow {
 			h := newHarnessWith(t, "", over, refusals())
 			ck := h.signIn(44, false)
 			h.access.set(func(f *fakeAccess) { f.timeout = map[snowflake.ID]time.Time{44: h.clock.Now().Add(time.Hour)} })
-			h.clock.advance(31 * time.Second)
+			h.clock.Advance(31 * time.Second)
 			return h.do(req{method: http.MethodPost, path: "/api/m/refusals/change", ck: ck})
 		}},
 		{"sessions.go notSignedIn", signedOut(dashboard.PathMe, nil)},

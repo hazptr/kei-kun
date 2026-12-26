@@ -22,6 +22,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
+	"github.com/hazptr/kei-kun/internal/clocktest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -40,24 +41,6 @@ const (
 
 	canWrite = postheretest.CanWrite
 )
-
-// clock is a test's clock, moved by hand.
-type clock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *clock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *clock) move(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
 
 // feature is a module with a command, /ask, answering with mc, and the button.
 type feature struct {
@@ -94,7 +77,7 @@ type env struct {
 	rest   *discordtest.Rest
 	client *bot.Client
 	files  *postheretest.Files
-	clk    *clock
+	clk    *clocktest.Clock
 	host   *host.Host
 	f      *feature
 	log    strings.Builder // the host's, which runs a press inline
@@ -109,7 +92,7 @@ func newEnv(t *testing.T, o posthere.Options) *env {
 func newEnvIn(t *testing.T, locale string, o posthere.Options) *env {
 	t.Helper()
 	r := &discordtest.Rest{}
-	e := &env{t: t, rest: r, client: discordtest.Client(r), files: &postheretest.Files{}, clk: &clock{t: time.Unix(1_766_000_000, 0)}}
+	e := &env{t: t, rest: r, client: discordtest.Client(r), files: &postheretest.Files{}, clk: clocktest.New(time.Unix(1_766_000_000, 0))}
 	e.start(locale, o)
 	return e
 }
@@ -120,7 +103,7 @@ func (e *env) start(locale string, o posthere.Options) {
 	c := i18ntest.Translated(e.t, "de", map[string]string{"posthere.button": "Hier posten", "posthere.asked_by": "-# Gefragt von {name}"})
 	pick := i18n.NewLocales(c, core.Fixed(core.Shared{Locale: locale}))
 	e.f = &feature{
-		p:       postheretest.With(e.t, e.client, pick, e.files, e.clk.now).Poster("demo", "/post", o),
+		p:       postheretest.With(e.t, e.client, pick, e.files, e.clk.Now).Poster("demo", "/post", o),
 		answers: posthere.Private,
 		mc:      discord.MessageCreate{Embeds: []discord.Embed{{Title: "Answer"}}, AllowedMentions: &discord.AllowedMentions{}},
 	}
@@ -341,21 +324,21 @@ func TestPressCooldown(t *testing.T) {
 	m := e.shown()
 	mc := e.ask(other, channel, canWrite, canWrite, "en-US")
 	theirs := postheretest.Shown(&mc)
-	start := e.clk.now()
+	start := e.clk.Now()
 	wait := func(d time.Duration) string { return fmt.Sprintf("Too soon. Try again <t:%d:R>.", start.Add(d).Unix()) }
 	e.press(m, ok)
-	e.clk.move(2 * time.Second)
+	e.clk.Advance(2 * time.Second)
 	e.refused(e.press(m, ok), wait(15*time.Second), 1) // twice
 	e.refused(e.press(theirs, postheretest.Click{By: other}), wait(3*time.Second), 1)
 	e.refused(e.press(m, postheretest.Click{Channel: second}), wait(15*time.Second), 1)
-	e.clk.move(time.Second)
+	e.clk.Advance(time.Second)
 	e.press(theirs, postheretest.Click{By: other})
 	if n := len(e.rest.Created()); n != 2 {
 		t.Fatalf("%d posts, want another member's 3 s later", n)
 	}
-	e.clk.move(11 * time.Second)
+	e.clk.Advance(11 * time.Second)
 	e.refused(e.press(m, postheretest.Click{Channel: second}), wait(15*time.Second), 2)
-	e.clk.move(time.Second)
+	e.clk.Advance(time.Second)
 	e.press(m, ok)
 	if n := len(e.rest.Created()); n != 3 {
 		t.Errorf("%d posts, want one more after 15 s", n)
@@ -470,7 +453,7 @@ func TestPressTwiceAfterUnknown(t *testing.T) {
 	m.ID, m.Attachments[0].ID = 1<<64-1, 1<<64-1
 	for range 2 {
 		e.press(m, postheretest.Click{})
-		e.clk.move(time.Minute)
+		e.clk.Advance(time.Minute)
 	}
 	m.Attachments[0].ID = 7
 	e.press(m, postheretest.Click{})
@@ -704,11 +687,11 @@ func TestOwnCooldown(t *testing.T) {
 	t.Parallel()
 	own := &ownCooldown{}
 	e := newEnv(t, posthere.Options{Cooldown: own})
-	own.until = e.clk.now().Add(5 * time.Second)
+	own.until = e.clk.Now().Add(5 * time.Second)
 	m := e.shown()
 	ok := postheretest.Click{}
 	e.refused(e.press(m, ok), fmt.Sprintf("Too soon. Try again <t:%d:R>.", own.until.Unix()), 0)
-	e.clk.move(5 * time.Second)
+	e.clk.Advance(5 * time.Second)
 	e.rest.FailWhere(discordtest.MethodCreateMessage, forbidden(), func(discordtest.Call) bool { return own.released == 0 })
 	e.press(m, ok)
 	if own.taken != 1 || own.released != 1 {
