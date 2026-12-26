@@ -79,7 +79,8 @@ type Node struct {
 
 // Explain runs query with args under EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) on q (a pool, or the
 // transaction of a db.Read) and returns its plan. ANALYZE runs the query, so its counts are what
-// it did, not estimates. The plan is the one Postgres makes for these argument values (a custom
+// it did, not estimates. A statement timeout doesn't apply to it: a plan is judged by its rows, on however
+// busy a machine. The plan is the one Postgres makes for these argument values (a custom
 // plan); ExplainGeneric gives the one a reused prepared statement may get.
 func Explain(tb testing.TB, q db.DBTX, query string, args ...any) Plan {
 	tb.Helper()
@@ -134,9 +135,27 @@ func ExplainGeneric(tb testing.TB, q db.DBTX, query string, args ...any) Plan {
 
 func explain(tb testing.TB, q db.DBTX, query string, args ...any) Plan {
 	tb.Helper()
+	ctx := tb.Context()
+	// Only a transaction (a db.Read's) has a timeout: the pool's sessions have none.
+	var timeout string
+	if err := q.QueryRow(ctx, "SELECT current_setting('statement_timeout')").Scan(&timeout); err != nil {
+		tb.Fatalf("explain: statement timeout: %v", err)
+	}
+	setTimeout := func(to string) {
+		tb.Helper()
+		if _, err := q.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", to); err != nil {
+			tb.Fatalf("explain: statement timeout: %v", err)
+		}
+	}
+	if timeout != "0" {
+		setTimeout("0")
+	}
 	var out []byte
-	if err := q.QueryRow(tb.Context(), "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, args...).Scan(&out); err != nil {
+	if err := q.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, args...).Scan(&out); err != nil {
 		tb.Fatalf("explain: %v", err)
+	}
+	if timeout != "0" {
+		setTimeout(timeout)
 	}
 	p, err := ParsePlan(out)
 	if err != nil {

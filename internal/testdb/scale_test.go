@@ -1,6 +1,7 @@
 package testdb_test
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -168,6 +169,25 @@ func TestSeedAndExplain(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestExplainTimeout: a transaction's statement timeout doesn't end an explained statement, and applies again
+// after it.
+func TestExplainTimeout(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	err := db.Read(t.Context(), pool, func(q db.DBTX) error {
+		if _, err := q.Exec(t.Context(), `SET LOCAL statement_timeout = 200`); err != nil {
+			return err
+		}
+		testdb.Explain(t, q, `SELECT pg_sleep($1::float8)`, 0.4)
+		testdb.ExplainGeneric(t, q, `SELECT pg_sleep($1::float8)`, 0.4)
+		_, err := q.Exec(t.Context(), `SELECT pg_sleep(30)`)
+		return err
+	})
+	if !errors.Is(err, db.ErrReadTimeout) {
+		t.Errorf("a statement after them: %v, want db.ErrReadTimeout", err)
 	}
 }
 
