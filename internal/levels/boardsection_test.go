@@ -220,7 +220,7 @@ func TestScaleLeaderboard(t *testing.T) { //nolint:paralleltest // times the rou
 		ids[i] = db.ID64(boardUser(i))
 	}
 	err := db.Read(t.Context(), pool, func(tx db.DBTX) error {
-		p := testdb.Explain(t, tx, generatedQuery(t, "leaderboardOf"), db.ID64(discordtest.GuildID), ids, mid.xp, db.ID64(mid.user), int32(101))
+		p := testdb.Explain(t, tx, testdb.GeneratedQuery(t, "leaderboardOf"), db.ID64(discordtest.GuildID), ids, mid.xp, db.ID64(mid.user), int32(101))
 		if read := p.RowsRead("xp"); read > members {
 			t.Errorf("a search reads %d rows of xp: %s", read, p.JSON)
 		}

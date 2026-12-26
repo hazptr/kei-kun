@@ -738,7 +738,7 @@ func leaderboardPlan(t *testing.T, rows int) {
 		{"leaderboardPosition", []any{g, int64(100_000), id(tie + 7)}, table, true},
 		{"leaderboardPosition", []any{g, int64(tieXP), mid}, table, true},
 	} {
-		q := generatedQuery(t, s.name)
+		q := testdb.GeneratedQuery(t, s.name)
 		err := db.Read(t.Context(), pool, func(tx db.DBTX) error {
 			for _, explain := range []struct {
 				name    string

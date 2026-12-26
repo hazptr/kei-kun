@@ -644,7 +644,7 @@ func TestWeekPlan(t *testing.T) {
 		{"weekBottom", []any{g, w.date(), page}, int64(page)},
 		{"weekPosition", []any{g, w.date(), int64(19_900), id(tie + 7)}, rows / 50},
 	} {
-		q := generatedQuery(t, s.name)
+		q := testdb.GeneratedQuery(t, s.name)
 		err := db.Read(t.Context(), pool, func(tx db.DBTX) error {
 			for name, explain := range map[string]func(testing.TB, db.DBTX, string, ...any) testdb.Plan{
 				"custom": testdb.Explain, "generic": testdb.ExplainGeneric,

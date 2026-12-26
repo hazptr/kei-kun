@@ -2,8 +2,6 @@ package dashboard
 
 import (
 	"math"
-	"os"
-	"regexp"
 	"testing"
 	"time"
 
@@ -73,8 +71,8 @@ func scaleAuditList(t *testing.T, dist auditDistribution) {
 				status, "settings antispam: revision 9: dup_timeout", base.Add(time.Duration(i) * step),
 			}
 		})
-	list, byUser := generatedQuery(t, "listAudit"), generatedQuery(t, "listAuditByUser")
-	first, last := generatedQuery(t, "auditFirstIDFrom"), generatedQuery(t, "auditLastIDBefore")
+	list, byUser := testdb.GeneratedQuery(t, "listAudit"), testdb.GeneratedQuery(t, "listAuditByUser")
+	first, last := testdb.GeneratedQuery(t, "auditFirstIDFrom"), testdb.GeneratedQuery(t, "auditLastIDBefore")
 	// Ids are the row's index plus 1. A range a third of the way into the bound server's rows:
 	// a month, or a third of its rows if fewer.
 	firstID := int64(dist.start + 1)
@@ -142,18 +140,4 @@ func scaleAuditList(t *testing.T, dist auditDistribution) {
 			}
 		})
 	}
-}
-
-// generatedQuery is the SQL sqlc generated for the named query.
-func generatedQuery(tb testing.TB, name string) string {
-	tb.Helper()
-	src, err := os.ReadFile("internal/queries/queries.sql.go")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	m := regexp.MustCompile("(?s)const " + regexp.QuoteMeta(name) + " = `(.*?)`").FindSubmatch(src)
-	if m == nil {
-		tb.Fatalf("no generated query %s", name)
-	}
-	return string(m[1])
 }

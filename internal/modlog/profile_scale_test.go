@@ -143,8 +143,8 @@ func TestScaleMemberEvents(t *testing.T) {
 		})
 	logSizes(t, pool)
 
-	timeline, search, last := generatedQuery(t, "memberTimeline"), generatedQuery(t, "searchDeparted"), generatedQuery(t, "lastNames")
-	was := generatedQuery(t, "wasMember")
+	timeline, search, last := testdb.GeneratedQuery(t, "memberTimeline"), testdb.GeneratedQuery(t, "searchDeparted"), testdb.GeneratedQuery(t, "lastNames")
+	was := testdb.GeneratedQuery(t, "wasMember")
 	deepAt := base.Add(time.Duration(memberScaleOther+147*200) * step) // 200 of the busy person's rows from their oldest
 	ordinary := memberScaleUser + 100_000
 	noAt := (*time.Time)(nil)

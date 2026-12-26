@@ -504,7 +504,7 @@ func TestPruneMemberEventsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out []byte
-	if err := pool.QueryRow(t.Context(), "EXPLAIN (FORMAT JSON) "+generatedQuery(t, "purgeMemberEventsBatch"),
+	if err := pool.QueryRow(t.Context(), "EXPLAIN (FORMAT JSON) "+testdb.GeneratedQuery(t, "purgeMemberEventsBatch"),
 		40000, purgeBatch).Scan(&out); err != nil {
 		t.Fatal(err)
 	}

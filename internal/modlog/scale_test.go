@@ -73,7 +73,7 @@ func TestScalePurgePlans(t *testing.T) {
 			}
 			defer func() { _ = tx.Rollback(ctx) }() // EXPLAIN ANALYZE deletes; keep the table
 			var out []byte
-			if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+generatedQuery(t, tt.query),
+			if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+testdb.GeneratedQuery(t, tt.query),
 				tt.below, purgeBatch).Scan(&out); err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +100,7 @@ func TestScalePurgePlans(t *testing.T) {
 		}
 		defer func() { _ = tx.Rollback(ctx) }() // EXPLAIN ANALYZE deletes; keep the table
 		var out []byte
-		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+generatedQuery(t, "deleteMessages"),
+		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+testdb.GeneratedQuery(t, "deleteMessages"),
 			ids, nil, true, int64(0), int64(1), int64(2), sent).Scan(&out); err != nil {
 			t.Fatal(err)
 		}
@@ -153,21 +153,6 @@ func (n planNode) all() []planNode {
 		out = append(out, c.all()...)
 	}
 	return out
-}
-
-// generatedQuery is the SQL sqlc generated for the named query, so the plan checked is the one
-// the purge runs.
-func generatedQuery(tb testing.TB, name string) string {
-	tb.Helper()
-	src, err := os.ReadFile("internal/queries/queries.sql.go")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	m := regexp.MustCompile("(?s)const " + regexp.QuoteMeta(name) + " = `(.*?)`").FindSubmatch(src)
-	if m == nil {
-		tb.Fatalf("no generated query %s", name)
-	}
-	return string(m[1])
 }
 
 // The seeded message_log of TestScaleMessagesList.
@@ -296,9 +281,9 @@ func TestScaleMessagesList(t *testing.T) {
 		allHidden = append(allHidden, 100+c)
 	}
 	miss := str("%nothing matches this%")
-	list, byAuthor := generatedQuery(t, "listMessageLog"), generatedQuery(t, "listMessageLogByAuthor")
-	byChannel, byMessage := generatedQuery(t, "listMessageLogByChannel"), generatedQuery(t, "listMessageLogByMessage")
-	cutoff := generatedQuery(t, "messageLogCutoff")
+	list, byAuthor := testdb.GeneratedQuery(t, "listMessageLog"), testdb.GeneratedQuery(t, "listMessageLogByAuthor")
+	byChannel, byMessage := testdb.GeneratedQuery(t, "listMessageLogByChannel"), testdb.GeneratedQuery(t, "listMessageLogByMessage")
+	cutoff := testdb.GeneratedQuery(t, "messageLogCutoff")
 	const busy, rare = 1, 30_000                                // author 1 writes about 2.7% of rows
 	msg := int64(1_000_000_000_000_000_000 + scaleTotal - 1000) // with three rows
 	byID := []string{"message_log_pkey", "message_log_guild_idx"}

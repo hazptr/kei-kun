@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -750,7 +748,7 @@ func TestRankPlan(t *testing.T) {
 	testdb.Seed(t, pool, "xp_changes", []string{"guild_id", "user_id", "via", "old_xp", "new_xp"}, rows+left, func(i int) []any {
 		return []any{db.ID64(discordtest.GuildID), int64(1_000_000 + i), "import", int64(0), int64(1)}
 	})
-	q := generatedQuery(t, "memberRank")
+	q := testdb.GeneratedQuery(t, "memberRank")
 	err := db.Read(t.Context(), pool, func(tx db.DBTX) error {
 		for _, explain := range []struct {
 			name string
@@ -791,19 +789,4 @@ func nodes(n testdb.Node) []testdb.Node {
 		out = append(out, nodes(c)...)
 	}
 	return out
-}
-
-// generatedQuery is the SQL of the generated query constant name.
-func generatedQuery(t *testing.T, name string) string {
-	t.Helper()
-	src, err := os.ReadFile(filepath.Join("internal", "queries", "queries.sql.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rest, ok := strings.Cut(string(src), "const "+name+" = `")
-	if !ok {
-		t.Fatalf("no generated query %s", name)
-	}
-	q, _, _ := strings.Cut(rest, "`")
-	return q
 }

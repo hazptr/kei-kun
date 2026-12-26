@@ -2,8 +2,6 @@ package cases_test
 
 import (
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -294,11 +292,11 @@ func countScale(newest time.Time) scaleCounts {
 func scaleQueries(tb testing.TB, newest time.Time) []scaleQuery {
 	tb.Helper()
 	q := map[string]string{
-		"all": generatedQuery(tb, "searchCases"), "target": generatedQuery(tb, "searchCasesByTarget"),
-		"moderator": generatedQuery(tb, "searchCasesByModerator"), "action": generatedQuery(tb, "searchCasesByAction"),
-		"text": generatedQuery(tb, "searchCasesByText"),
+		"all": testdb.GeneratedQuery(tb, "searchCases"), "target": testdb.GeneratedQuery(tb, "searchCasesByTarget"),
+		"moderator": testdb.GeneratedQuery(tb, "searchCasesByModerator"), "action": testdb.GeneratedQuery(tb, "searchCasesByAction"),
+		"text": testdb.GeneratedQuery(tb, "searchCasesByText"),
 	}
-	ending := generatedQuery(tb, "listTimeoutsEnding")
+	ending := testdb.GeneratedQuery(tb, "listTimeoutsEnding")
 	c := countScale(newest)
 	str := func(s string) *string { return &s }
 	staff, members := make([]int64, 0, scaleMods+1), make([]int64, 0, 700)
@@ -332,7 +330,7 @@ func scaleQueries(tb testing.TB, newest time.Time) []scaleQuery {
 		// Running timeouts: the walk starts at Active's window (29 days), so even the page past
 		// the oldest running timeout reads only the window's timeouts.
 		{
-			"running timeouts' start", generatedQuery(tb, "caseFirstNumberSince"),
+			"running timeouts' start", testdb.GeneratedQuery(tb, "caseFirstNumberSince"),
 			[]any{g, (29 * 24 * time.Hour).Microseconds()},
 			[]string{"cases_created_idx"},
 			2, pageBuffers,
@@ -346,8 +344,8 @@ func scaleQueries(tb testing.TB, newest time.Time) []scaleQuery {
 			scaleFilter{mods: []int64{scaleBot}, actions: []string{"timeout"}, active: true, after: window}, byMod,
 			c.windowBot, 0),
 		// The first case of the range, and the next one (the end of its opening time's ties).
-		{"range start", generatedQuery(tb, "caseFirstNumberFrom"), []any{g, c.from}, []string{"cases_created_idx"}, 2, pageBuffers},
-		{"range end", generatedQuery(tb, "caseLastNumberBefore"), []any{g, c.to}, []string{"cases_created_idx"}, 2, pageBuffers},
+		{"range start", testdb.GeneratedQuery(tb, "caseFirstNumberFrom"), []any{g, c.from}, []string{"cases_created_idx"}, 2, pageBuffers},
+		{"range end", testdb.GeneratedQuery(tb, "caseLastNumberBefore"), []any{g, c.to}, []string{"cases_created_idx"}, 2, pageBuffers},
 		page("range", "all", scaleFilter{after: rng, before: int32(c.rangeHi + 1)}, numberKey, scaleLimit, pageBuffers),
 		page("text, rare", "text", scaleFilter{pattern: str("%zyxwvut%")}, trigram, c.rare, 0),
 		// A word in about one reason in five: a page is found within the newest few hundred cases.
@@ -388,18 +386,4 @@ func nullable(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// generatedQuery is the SQL sqlc generated for the named query.
-func generatedQuery(tb testing.TB, name string) string {
-	tb.Helper()
-	src, err := os.ReadFile("internal/queries/queries.sql.go")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	m := regexp.MustCompile("(?s)const " + regexp.QuoteMeta(name) + " = `(.*?)`").FindSubmatch(src)
-	if m == nil {
-		tb.Fatalf("no generated query %s", name)
-	}
-	return string(m[1])
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -234,4 +235,20 @@ func (p Plan) RowsRead(table string) int64 {
 		total += (n.ActualRows + n.RemovedByFilter + n.RemovedByRecheck) * loops
 	}
 	return int64(total + 0.5)
+}
+
+// GeneratedQuery is the SQL sqlc generated for the named query of the tested package, so the plan a
+// test checks is the one the bot runs.
+func GeneratedQuery(tb testing.TB, name string) string {
+	tb.Helper()
+	src, err := os.ReadFile(filepath.Join("internal", "queries", "queries.sql.go"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(src), "const "+name+" = `")
+	if !ok {
+		tb.Fatalf("no generated query %s", name)
+	}
+	q, _, _ := strings.Cut(rest, "`")
+	return q
 }
