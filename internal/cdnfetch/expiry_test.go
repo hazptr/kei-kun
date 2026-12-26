@@ -39,3 +39,21 @@ func TestLinkExpiry(t *testing.T) {
 		})
 	}
 }
+
+// TestBareLink: a link to Discord's CDN loses its parameters, any other stays as it is.
+func TestBareLink(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"https://cdn.discordapp.com/attachments/1/2/a%20b.png?ex=1&is=2&hm=3": "https://cdn.discordapp.com/attachments/1/2/a%20b.png",
+		"https://media.discordapp.net/attachments/1/2/a.png?width=5#x":        "https://media.discordapp.net/attachments/1/2/a.png",
+		"https://cdn.discordapp.com/attachments/1/2/a.png":                    "https://cdn.discordapp.com/attachments/1/2/a.png",
+		"https://example.org/a.png?size=5":                                    "https://example.org/a.png?size=5",
+		"https://cdn.discordapp.com.example.org/a.png?ex=1":                   "https://cdn.discordapp.com.example.org/a.png?ex=1",
+		"://x?ex=1": "://x?ex=1",
+		"":          "",
+	} {
+		if got := BareLink(in); got != want {
+			t.Errorf("BareLink(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

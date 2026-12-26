@@ -168,6 +168,14 @@ func msgKindSoftban() core.Msg {
 	}
 }
 
+// msgKindStarboard: "Starboard"
+func msgKindStarboard() core.Msg {
+	return core.Msg{
+		ID:      "shadowlog.kind.starboard",
+		Pattern: "Starboard",
+	}
+}
+
 // msgKindSticky: "Sticky message"
 func msgKindSticky() core.Msg {
 	return core.Msg{

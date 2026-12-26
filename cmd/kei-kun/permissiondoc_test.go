@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/quotes"
 	"github.com/hazptr/kei-kun/internal/reports"
+	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/welcome"
@@ -45,10 +46,10 @@ type permissionUse struct {
 func permissionUses() []permissionUse {
 	return []permissionUse{
 		{discord.PermissionViewChannel, "seeing the channels it logs, watches and posts in; channel actions"},
-		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; tags, auto responses, sticky and bot messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
+		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; the starboard; tags, auto responses, sticky and bot messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
 		{discord.PermissionEmbedLinks, "the embeds of those messages"},
 		{discord.PermissionAttachFiles, "transcripts of bulk deletes; the honeypot notice's card; answers with files; quotes; long announcements"},
-		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, the message of a quote and a bot message whose sending had no answer; the honeypot notice; the result of a vote on emoji"},
+		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, the message of a quote, the messages with stars and who gave them, and a bot message whose sending had no answer; the honeypot notice; the result of a vote on emoji"},
 		{discord.PermissionSendMessagesInThreads, "answers, quotes, tags, auto responses and announcements in threads; `/lock`"},
 		{discord.PermissionCreatePublicThreads, "`/lock`: a bot can only change the permissions it has"},
 		{discord.PermissionCreatePrivateThreads, "`/lock`, the same"},
@@ -140,7 +141,7 @@ func TestModulePermissions(t *testing.T) {
 		botmsg.Name:  (*botmsg.Module)(nil),
 		welcome.Name: (*welcome.Module)(nil), "levels": (*levels.Module)(nil), "github": (*github.Module)(nil),
 		extannounce.Name: (*extannounce.Module)(nil), extlookup.Name: (*extlookup.Module)(nil), emoji.Name: (*emoji.Module)(nil),
-		reports.Name: (*reports.Module)(nil), quotes.Name: (*quotes.Module)(nil),
+		reports.Name: (*reports.Module)(nil), quotes.Name: (*quotes.Module)(nil), starboard.Name: (*starboard.Module)(nil),
 	}
 	static := staticModules()
 	for i := range static {

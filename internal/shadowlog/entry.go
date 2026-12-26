@@ -32,6 +32,7 @@ const (
 	KindNoticePost   Kind = "notice_post"
 	KindNoticeEdit   Kind = "notice_edit"
 	KindNoticeDelete Kind = "notice_delete"
+	KindStarboard    Kind = "starboard"
 )
 
 // kindLabels are the kinds' names.
@@ -54,6 +55,7 @@ func kindLabels() map[Kind]core.Msg {
 		KindNoticePost:   msgKindNoticePost(),
 		KindNoticeEdit:   msgKindNoticeEdit(),
 		KindNoticeDelete: msgKindNoticeDelete(),
+		KindStarboard:    msgKindStarboard(),
 	}
 }
 

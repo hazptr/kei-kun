@@ -46,7 +46,14 @@ const viewed: Readonly<Record<string, string>> = {
 
 /** The features whose section is there while they are Off: Anti-spam's answers in every mode, the
  * others' content is prepared meanwhile. */
-const whileOff: readonly string[] = ["antispam", "autoresp", "levels", "sticky", "tags"];
+const whileOff: readonly string[] = [
+  "antispam",
+  "autoresp",
+  "levels",
+  "starboard",
+  "sticky",
+  "tags",
+];
 
 /** Who is signed in, with `features` and every section but those of the features that are Off or
  * `down`, as the server lists them. */
@@ -85,6 +92,7 @@ const titles: Readonly<Record<string, string>> = {
   emoji: "Emoji",
   reports: "Reports",
   quotes: "Quotes",
+  starboard: "Starboard",
 };
 
 /** Every feature, On but for `modes`. */

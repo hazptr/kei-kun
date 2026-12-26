@@ -218,6 +218,9 @@ function tagsOf(kind: string, d: Detail): string[] {
   } else if (d.deletes === true) {
     out.push(t("shadowlog.delete"));
   }
+  if (d.stars !== undefined) {
+    out.push(`⭐ ${d.stars.toLocaleString()}`);
+  }
   if (d.image === true) {
     out.push(t("shadowlog.image"));
   }

@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/quotes"
 	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/welcome"
 )
@@ -50,6 +51,7 @@ type botSettings struct {
 	emoji       group[emoji.Settings]
 	reports     group[reports.Settings]
 	quotes      group[quotes.Settings]
+	starboard   group[starboard.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 	// registry holds them, for the settings history.
@@ -111,6 +113,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[emoji.Settings]{spec: emoji.SettingsSpec(), dst: &s.emoji},
 		&entry[reports.Settings]{spec: reports.SettingsSpec(), dst: &s.reports},
 		&entry[quotes.Settings]{spec: quotes.SettingsSpec(), dst: &s.quotes},
+		&entry[starboard.Settings]{spec: starboard.SettingsSpec(), dst: &s.starboard},
 	}
 }
 

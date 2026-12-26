@@ -76,6 +76,8 @@ func memberRows() []memberRow {
 		{table: "quotes", sql: `(guild_id, message_id, channel_id, author_id, quoted_by, quote_id, state, since, created_at) VALUES
 			({g}, {k}1, 5, {id}, 7, {k}2, 'up', now(), now()), ({g}, {k}3, 5, {id}, {id}, {k}4, 'up', now(), now()), ({g}, {k}5, 5, {id}, 7, NULL, 'gone', now(), now()),
 			({g}, {k}6, 5, 7, {id}, {k}7, 'up', now(), now())`},
+		{table: "starboard_posts", sql: `(guild_id, message_id, channel_id, author_id, post_channel_id, post_id, stars, needed, nonce, blocked) VALUES
+			({g}, {k}1, 5, {id}, 6, {k}2, 7, 5, 'a', false), ({g}, {k}3, 5, {id}, 6, NULL, 7, 5, 'b', true)`},
 		// Without it others could quote them again.
 		{table: "quote_optouts", sql: `(guild_id, user_id) VALUES ({g}, {id})`, stays: []string{"user_id"}, staysAll: []string{"user_id"}},
 		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, content, attachments, action, shadow)

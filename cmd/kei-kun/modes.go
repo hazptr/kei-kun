@@ -47,8 +47,7 @@ var errRestart = errors.New("restart requested")
 type hostOps struct {
 	runs    map[string]modes.Run
 	restart *restarter
-	// noRetry is the emoji module's and the bot profile's client (noRetryREST); nil uses the
-	// client's.
+	// noRetry is noRetryREST's client; nil uses the client's.
 	noRetry rest.Rest
 	// presence is what the client's gateway identifies with (newBot); required.
 	presence *botprofile.Presence
@@ -79,8 +78,10 @@ type writer interface {
 // poster, or for a Shadow module their wrappers, which refuse every write but reads and mod log
 // posts (ADR 0020 §1).
 type discordOut struct {
-	rest  rest.Rest
-	posts writer
+	rest rest.Rest
+	// noRetry is the client that hands a 429 back at once (noRetryREST).
+	noRetry rest.Rest
+	posts   writer
 }
 
 // featureBuild builds the feature modules of one buildHost in their modes (ADR 0020 §1, §4) and
@@ -164,7 +165,10 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 // refusing is name's Discord access without writes, but for posts to the mod log shared names.
 func (b *featureBuild) refusing(name string, shared core.Source[core.Shared]) discordOut {
 	log := b.log.With(slog.String("module", name))
-	return discordOut{rest: modes.ShadowREST(b.out.rest, log), posts: modes.NewShadowPoster(b.out.posts, shared, log)}
+	return discordOut{
+		rest: modes.ShadowREST(b.out.rest, log), noRetry: modes.ShadowREST(b.out.noRetry, log),
+		posts: modes.NewShadowPoster(b.out.posts, shared, log),
+	}
 }
 
 // offFeature is a feature module whose dashboard section works while the feature is Off (ADR 0032

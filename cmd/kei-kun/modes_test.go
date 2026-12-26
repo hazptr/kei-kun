@@ -144,7 +144,7 @@ func TestFeatureModes(t *testing.T) {
 			}
 			client := discordtest.Client(&discordtest.Rest{})
 			posts := &postLog{}
-			b := newFeatureBuild(t.Context(), set, runs, discordOut{rest: client.Rest, posts: posts}, time.Now(),
+			b := newFeatureBuild(t.Context(), set, runs, discordOut{rest: client.Rest, noRetry: client.Rest, posts: posts}, time.Now(),
 				testText(t), slog.New(slog.DiscardHandler))
 			var made core.Module
 			var resume *resumeFeature
@@ -200,8 +200,9 @@ func TestFeatureModes(t *testing.T) {
 				got = f.out
 			}
 			_, shadowPosts := got.posts.(*modes.ShadowPoster)
-			if shadowPosts != (tt.mode == core.ModeShadow) || (got.rest == client.Rest) == (tt.mode == core.ModeShadow) {
-				t.Errorf("Discord access %T %T for %s", got.rest, got.posts, tt.mode)
+			if shadowPosts != (tt.mode == core.ModeShadow) || (got.rest == client.Rest) == (tt.mode == core.ModeShadow) ||
+				(got.noRetry == client.Rest) == (tt.mode == core.ModeShadow) {
+				t.Errorf("Discord access %T %T %T for %s", got.rest, got.noRetry, got.posts, tt.mode)
 			}
 			if resume != nil && resume.resumes != tt.wantResume {
 				t.Errorf("%d resumes, want %d", resume.resumes, tt.wantResume)
@@ -606,7 +607,7 @@ func TestShadowFeatures(t *testing.T) {
 		}
 		got = append(got, f.Name+":"+f.Group)
 	}
-	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "welcome:welcome", "levels:levels", "github:github", "extannounce:extannounce"}
+	want := []string{"antispam:antispam", "tags:tags", "autoresp:", "sticky:", "welcome:welcome", "levels:levels", "github:github", "extannounce:extannounce", "starboard:starboard"}
 	if !slices.Equal(got, want) {
 		t.Errorf("features %q, want %q", got, want)
 	}
@@ -679,15 +680,15 @@ func TestOffPages(t *testing.T) {
 func TestOffSections(t *testing.T) {
 	t.Parallel()
 	// Anti-spam's is its cases, which are there in every mode.
-	prepared := []string{"antispam", "autoresp", "levels", "sticky", "tags"}
+	prepared := []string{"antispam", "autoresp", "levels", "starboard", "sticky", "tags"}
 	for _, tt := range []struct {
 		name    string
 		invalid func(s *botSettings)
 		want    []string
 	}{
 		{"valid", func(*botSettings) {}, prepared},
-		{"tags invalid", func(s *botSettings) { s.tags.problems = []core.FieldError{core.ErrText("tags.prefix", "bad")} }, []string{"antispam", "autoresp", "levels", "sticky"}},
-		{"levels invalid", func(s *botSettings) { s.levels.problems = []core.FieldError{core.ErrText("levels.x", "bad")} }, []string{"antispam", "autoresp", "sticky", "tags"}},
+		{"tags invalid", func(s *botSettings) { s.tags.problems = []core.FieldError{core.ErrText("tags.prefix", "bad")} }, []string{"antispam", "autoresp", "levels", "starboard", "sticky"}},
+		{"levels invalid", func(s *botSettings) { s.levels.problems = []core.FieldError{core.ErrText("levels.x", "bad")} }, []string{"antispam", "autoresp", "starboard", "sticky", "tags"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

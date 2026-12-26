@@ -35,14 +35,14 @@ func Sees(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.G
 }
 
 // Reads reports for each channel of the server guild whether v may read the messages in it, old ones
-// too (toRead), threads as Sees has them.
+// too (ToRead), threads as Sees has them.
 func Reads(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
-	return may(c, guild, v, toRead)
+	return may(c, guild, v, ToRead)
 }
 
-// toRead are the permissions reading a channel's messages takes: View Channel and Read Message History,
+// ToRead are the permissions reading a channel's messages takes: View Channel and Read Message History,
 // and Connect in a voice or stage channel, where denying it denies the chat too.
-func toRead(t discord.ChannelType) discord.Permissions {
+func ToRead(t discord.ChannelType) discord.Permissions {
 	need := discord.PermissionViewChannel | discord.PermissionReadMessageHistory
 	if t == discord.ChannelTypeGuildVoice || t == discord.ChannelTypeGuildStageVoice {
 		need |= discord.PermissionConnect
@@ -112,7 +112,7 @@ func PlacesFor(c ChannelCache, guild snowflake.ID, v webapi.Viewer) Places {
 			continue
 		}
 		perms := c.MemberPermissionsInChannel(ch, mem)
-		if !perms.Has(toRead(ch.Type())) {
+		if !perms.Has(ToRead(ch.Type())) {
 			continue
 		}
 		out.Visible = append(out.Visible, ch.ID())

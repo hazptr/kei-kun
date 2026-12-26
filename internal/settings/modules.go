@@ -28,6 +28,7 @@ type Modules struct {
 	Emoji       core.Mode
 	Reports     core.Mode
 	Quotes      core.Mode
+	Starboard   core.Mode
 }
 
 // Validate accepts every value: each mode is checked on decode against its module's choices.
@@ -58,6 +59,7 @@ func modeFields() map[string]func(*Modules) *core.Mode {
 		"emoji":       func(m *Modules) *core.Mode { return &m.Emoji },
 		"reports":     func(m *Modules) *core.Mode { return &m.Reports },
 		"quotes":      func(m *Modules) *core.Mode { return &m.Quotes },
+		"starboard":   func(m *Modules) *core.Mode { return &m.Starboard },
 	}
 }
 
@@ -96,7 +98,7 @@ func DefaultModules() Modules {
 		Antispam: core.ModeOff, Modlog: core.ModeOff, Tags: core.ModeOff, Autoresp: core.ModeOff, Sticky: core.ModeOff,
 		Levels: core.ModeOff, GitHub: core.ModeOff, Extannounce: core.ModeOff, Extlookup: core.ModeOff, Mod: core.ModeOff,
 		Emoji: core.ModeOff, Welcome: core.ModeOff, Reports: core.ModeOff, Quotes: core.ModeOff,
-		Botmsg: core.ModeOff,
+		Botmsg: core.ModeOff, Starboard: core.ModeOff,
 	}
 }
 

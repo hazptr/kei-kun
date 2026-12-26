@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "extindex", "emoji", "reports", "quotes",
+		"github", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "extindex", "emoji", "reports", "quotes", "starboard",
 	}
 }
 
@@ -41,6 +41,11 @@ func accessReadExceptions() []string {
 		"emoji/emoji.go:Permissions: discord.Permission",
 		"reports/reports.go:Permissions: discord.Permission",
 		"quotes/quotes.go:Permissions: discord.Permission",
+		"starboard/starboard.go:Permissions: discord.Permission",
+		"starboard/look.go:find: discord.Permission", // the bot's, before it reads the starboard
+		// Which roles see a channel, no member's: a message is shown only where all of them can read it.
+		"starboard/audience.go:shutOut: Permissions",
+		"starboard/audience.go:shutOut: discord.Permission",
 		"quotes/quotes.go:needed: discord.Permission",           // the bot's in a channel, before a quote
 		"quotes/text.go:Channel: discord.Permission",            // everyone's: whether a channel's name may be drawn
 		"reports/reports.go:pingPermission: discord.Permission", // the bot's, named when it's missing

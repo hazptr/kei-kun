@@ -37,10 +37,8 @@ const (
 	// sendTimeout bounds one channel's read and send, recordTimeout the note of what came of it.
 	sendTimeout   = 30 * time.Second
 	recordTimeout = 5 * time.Second
-	// membersPercent of the server's members cached is enough to take one who isn't for gone; memberWait is
-	// how long that is waited for.
-	membersPercent = 95
-	memberWait     = 10 * time.Minute
+	// memberWait is how long the member cache is waited for.
+	memberWait = 10 * time.Minute
 	// maxVersion is the runes of a version in a message.
 	maxVersion = 30
 )
@@ -106,14 +104,12 @@ func (m *Module) awaitMembers() bool {
 	return m.now().Sub(m.tellFrom) < memberWait
 }
 
-// membersCached reports whether the cache holds the server's members, but for a few, and nobody who
-// left: they arrive in parts after a start or a new session.
+// membersCached reports whether the cache holds the server's members (core.MembersCached).
 func (m *Module) membersCached() bool {
 	if m.discord.Caches == nil {
 		return true
 	}
-	g, ok := m.discord.Caches.Guild(m.guild)
-	return ok && m.discord.Members.MembersListed() && m.discord.Caches.MembersLen(m.guild)*100 >= g.MemberCount*membersPercent
+	return core.MembersCached(m.discord.Caches, m.discord.Members.MembersListed(), m.guild)
 }
 
 // tellChannel tells ch about waiting, or as many of them as fit one message; false when it has to be

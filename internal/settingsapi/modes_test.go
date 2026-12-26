@@ -49,6 +49,7 @@ func modulesGroup(t *testing.T) *fakeGroup {
 		{Name: "emoji"},
 		{Name: "reports"},
 		{Name: "quotes"},
+		{Name: "starboard"},
 	}))}
 	g.snap = settings.Doc{Exists: true, Version: 1, Values: raw("tags", `"on"`)}
 	return g

@@ -22,6 +22,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BotDescription } from "./bot-description";
+import { ChannelsLeftOut } from "./channels-left-out";
 import { FieldRow } from "./fields";
 import { HoneypotCard } from "./honeypot-card";
 import { ListRow, useLists, useReadOnly } from "./lists";
@@ -69,6 +70,7 @@ const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
   "antispam.honeypot_notice": HoneypotCard,
   "shared.bot_description": BotDescription,
   "shared.privacy_contact": PrivacyAddress,
+  "starboard.ignored_channels": ChannelsLeftOut,
 };
 
 /** What a card says besides its settings. */

@@ -32,3 +32,14 @@ func LinkExpiry(raw string, now time.Time) *time.Time {
 	}
 	return &t
 }
+
+// BareLink is raw without its parameters when it is on Discord's CDN, else raw. In a message's gallery
+// or embed Discord signs such a link itself, and anew before it runs out; a signed one would die.
+func BareLink(raw string) string {
+	u, err := checkURL(raw)
+	if err != nil {
+		return raw
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u.String()
+}

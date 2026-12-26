@@ -78,6 +78,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -374,7 +375,10 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err != nil {
 		return builtHost{}, err
 	}
-	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, text, log)
+	// The no-retry client is the emoji module's, the starboard's and the bot profile's; tests' hosts have
+	// none and use the client's (a fake).
+	noRetry := cmp.Or(ops.noRetry, client.Rest)
+	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, noRetry: noRetry, posts: posts}, started, text, log)
 	images := imagetext.New(imagetext.Deps{Socket: cfg.OCRSocket, Version: version, Now: time.Now, Log: log})
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
@@ -392,12 +396,9 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	shadow := newShadowLog(guild, pool, client, ppl, pick, text, log)
 	mods := []core.Module{guard, posts, acc, images, shadow}
 	// ctx is Resume's (fb); the modules' own jobs and handlers start from the host's contexts.
-	// The emoji module's calls and the bot profile's go through the no-retry client; tests' hosts
-	// have none and use the client's (a fake).
-	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, acc: acc, cs: cs, ppl: ppl,
-		read: read, pick: pick, global: global, emojiREST: noRetry, members: guard, cards: newCardParts(guild, pool, log), log: log,
+		read: read, pick: pick, global: global, members: guard, cards: newCardParts(guild, pool, log), log: log,
 		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), github: newGitHub(cfg, log), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
@@ -424,9 +425,9 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		if err != nil {
 			return builtHost{}, err
 		}
-		// Anti-spam's page shows hits and previews settings in every mode: it doesn't hang on the module.
+		// These pages show hits and preview settings in every mode: they don't hang on the module.
 		spam := antispam.PageDeps{GuildID: guild, Read: read, Locales: pick, Cases: cs, People: ppl, Now: time.Now}
-		pages = append(pages, antispam.NewPage(spam), shadow, sapi)
+		pages = append(pages, antispam.NewPage(spam), starboard.NewPage(starboard.PageDeps{GuildID: guild, Caches: client.Caches, Self: botSelf{client}}), shadow, sapi)
 		deps := dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
 			Read: read, Emoji: client.Rest,
@@ -484,8 +485,6 @@ type featureDeps struct {
 	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// github is the one client for GITHUB_TOKEN, whatever the modes of its readers, github and extlookup.
 	github *githubapi.Client
-	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
-	emojiREST rest.Rest
 	// members says whether the client's member cache is complete (the guard).
 	members interface{ MembersListed() bool }
 	log     *slog.Logger
@@ -511,11 +510,12 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	emo := emojiModule(fb, d)
 	report := reportsModule(fb, d)
 	quote := quotesModule(fb, d)
+	stars := starboardModule(fb, d)
 
 	for _, f := range []built{
 		logging, spam, tag, auto, stick, botMsg, greet,
 		{module: d.idx}, // a shared service, ahead of its consumers (ADR 0017 §3)
-		announce, lookup, gh, level, moderation, emo, report, quote,
+		announce, lookup, gh, level, moderation, emo, report, quote, stars,
 	} {
 		mods = append(mods, f.module)
 	}
@@ -738,11 +738,11 @@ func levelsModule(fb *featureBuild, d featureDeps) built {
 }
 
 // emojiModule is the emoji module. It needs shared for the mod log's channel and the language. It has no
-// Shadow: its Discord calls go through the no-retry client (d.emojiREST), its mod-log line through the poster.
+// Shadow: its Discord calls go through the no-retry client (out.noRetry), its mod-log line through the poster.
 func emojiModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(emoji.Name, slices.Concat(d.set.shared.problems, d.set.emoji.problems), func(out discordOut) core.Module {
 		return emoji.New(emoji.Deps{
-			GuildID: d.guild, AppID: d.client.ApplicationID, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
+			GuildID: d.guild, AppID: d.client.ApplicationID, REST: out.noRetry, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
 			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, Pool: d.pool, People: d.ppl, HTTP: emoji.NewHTTPClient(),
 			PostHere: d.postHere,
 			Version:  version, Now: time.Now, Log: d.log,
@@ -766,6 +766,16 @@ func quotesModule(fb *featureBuild, d featureDeps) built {
 		return quotes.New(quotes.Deps{
 			Settings: d.set.quotes.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Locales: d.pick,
 			Draw: d.cards.draw, Pictures: d.cards.avatars, Look: d.cards.look, PostHere: d.postHere, Global: d.global, Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// starboardModule is the starboard module. Its page is there in every mode (starboard.Page).
+func starboardModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(starboard.Name, d.set.starboard.problems, func(out discordOut) core.Module {
+		return starboard.New(starboard.Deps{
+			Settings: d.set.starboard.src, Pool: d.pool, GuildID: d.guild, REST: out.noRetry, Caches: d.client.Caches, Members: d.members,
+			Self: botSelf{d.client}, Locales: d.pick, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
 		})
 	})
 }
@@ -800,8 +810,8 @@ func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.Me
 	return s.c.Gateway.Send(ctx, op, d) //nolint:wrapcheck // the gateway's own error, which the service reads
 }
 
-// noRetryREST is the REST client the emoji module (ADR 0022 §3) and the bot profile call
-// Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
+// noRetryREST is the REST client the emoji module (ADR 0022 §3), the starboard and the bot profile
+// call Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
 	return rest.New(rest.NewClient(token, rest.WithHTTPClient(c.HTTPClient()),
@@ -889,6 +899,7 @@ func staticModules() []staticModule {
 		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 		{name: reports.Name, feature: true, st: settings.Static{Permissions: reports.Permissions, Capabilities: reports.Capabilities()}},
 		{name: quotes.Name, feature: true, offNote: quotes.OffNote(), st: settings.Static{Permissions: quotes.Permissions}},
+		{name: starboard.Name, feature: true, shadow: true, st: settings.Static{Permissions: starboard.Permissions}},
 	}
 }
 

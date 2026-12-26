@@ -801,6 +801,42 @@
               "items": [],
               "maxItems": 0,
               "when": null
+            },
+            {
+              "key": "starboard",
+              "kind": "enum",
+              "label": "Starboard",
+              "help": "Messages with enough ⭐, shown in one channel.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "stars, star reactions, best of, hall of fame, highlights",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "shadow",
+                  "label": "Shadow"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": true,
+              "items": [],
+              "maxItems": 0,
+              "when": null
             }
           ],
           "scopes": []
@@ -3839,6 +3875,104 @@
                 0,
                 5,
                 15,
+                2,
+                13
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
+      "name": "starboard",
+      "module": "starboard",
+      "title": "Starboard",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Starboard",
+          "fields": [
+            {
+              "key": "channel",
+              "kind": "channel",
+              "label": "Channel",
+              "help": "Messages with enough ⭐ are shown here.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "stars_needed",
+              "kind": "int",
+              "label": "Stars needed",
+              "help": "The author's own, bots' and new members' don't count.",
+              "value": 5,
+              "default": 5,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
+              "key": "ignored_channels",
+              "kind": "channels",
+              "label": "Ignored channels",
+              "help": "Nothing from here, nor from their threads.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "excluded, exempt, blacklist channels",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5,
+                15,
+                16,
                 2,
                 13
               ],

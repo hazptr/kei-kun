@@ -81,6 +81,10 @@
   "@kind.notice_delete": {
     "description": "Shadow log: what a feature would have done. It would have deleted the honeypot channel's notice."
   },
+  "kind.starboard": "Starboard",
+  "@kind.starboard": {
+    "description": "Shadow log: what a feature would have done. It would have posted a message with enough stars on the starboard."
+  },
   "health.entries": "Entries",
   "@health.entries": {
     "description": "Health: the queue of shadow log entries waiting to be stored."

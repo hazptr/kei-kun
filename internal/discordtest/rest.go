@@ -44,6 +44,8 @@ const (
 	// MethodGetMessage reads one message; MethodGetMessages a channel's newest.
 	MethodGetMessage  = "GetMessage"
 	MethodGetMessages = "GetMessages"
+	// MethodGetReactions reads a page of those who reacted to a message with an emoji.
+	MethodGetReactions = "GetReactions"
 	// MethodGetChannelPins reads a page of a channel's pins.
 	MethodGetChannelPins = "GetChannelPins"
 	// MethodGetAuditLog reads a page of the audit log.
@@ -148,6 +150,7 @@ type Rest struct {
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
 	msgs    map[snowflake.ID]discord.Message
 	pins    map[snowflake.ID]time.Time // when, by message
+	reacted map[reactionKey][]discord.User
 	emojis  map[snowflake.ID][]discord.Emoji
 	creates []discord.EmojiCreate
 	writes  []EmojiWrite
@@ -556,6 +559,7 @@ func (r *Rest) GetMessage(channelID, messageID snowflake.ID, opts ...rest.Reques
 	if !ok || m.ChannelID != channelID {
 		return nil, ErrUnknownMessage
 	}
+	r.addReactions(&m)
 	return &m, nil
 }
 

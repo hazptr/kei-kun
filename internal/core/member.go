@@ -46,6 +46,23 @@ func IsThread(t discord.ChannelType) bool {
 		t == discord.ChannelTypeGuildNewsThread
 }
 
+// membersPercent of the server's members cached is enough to take one who isn't for gone.
+const membersPercent = 95
+
+// MembersCache is what MembersCached reads from the gateway caches (the client's Caches).
+type MembersCache interface {
+	Guild(guildID snowflake.ID) (discord.CacheGuild, bool)
+	MembersLen(guildID snowflake.ID) int
+}
+
+// MembersCached reports whether c holds guildID's members, but for a few, and nobody who left: they
+// arrive in parts after a start or a new session. listed is whether the session's member list has been
+// read (binding.Guard).
+func MembersCached(c MembersCache, listed bool, guildID snowflake.ID) bool {
+	g, ok := c.Guild(guildID)
+	return ok && listed && c.MembersLen(guildID)*100 >= g.MemberCount*membersPercent
+}
+
 // MemberCache is what MemberFromCache reads from the gateway caches (the client's Caches).
 type MemberCache interface {
 	Guild(guildID snowflake.ID) (discord.CacheGuild, bool)

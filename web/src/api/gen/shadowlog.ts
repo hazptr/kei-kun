@@ -99,6 +99,10 @@ export interface Detail {
    */
   messages?: number /* int */;
   /**
+   * Stars is how many stars the message had.
+   */
+  stars?: number /* int */;
+  /**
    * Duration is a timeout's length, as text.
    */
   duration?: string;

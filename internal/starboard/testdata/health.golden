@@ -1,0 +1,48 @@
+== nothing yet: ok
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== one up: ok
+* On the starboard: 1
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== no channel: degraded
+! degraded No channel
+  fix: starboard/channel
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== channel deleted: degraded
+! degraded Channel deleted
+  fix: starboard/channel
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== can't send: degraded
+! degraded channel 1215000000000000050: Missing: Send Messages.
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== refused: degraded
+! degraded channel 1215000000000000050: Last post refused
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== refused in an earlier channel: ok
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== limit reached, stars dropped: degraded
+! degraded Limit reached: 10 posts an hour
+* On the starboard: 0
+~ Stars skipped: 12
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== before the server is cached: ok
+* On the starboard: 0
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== no database: degraded
+! degraded Status not available
+queue Posts: 0 of 2000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

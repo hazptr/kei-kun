@@ -185,6 +185,7 @@ const messages = {
   "settings.preview": "Preview",
   "settings.inDiscordNow": "In Discord now",
   "settings.privacyAddress": "Address",
+  "settings.channelsLeftOut": "Channels left out: {channels}",
   "settings.optional": "Optional",
   "settings.clear": "Clear {label}",
   "settings.searchRoles": "Search roles",

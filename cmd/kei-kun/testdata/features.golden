@@ -60,29 +60,34 @@ quotes off: stand-in
 quotes off, invalid: stand-in
 quotes on: module; events GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs remove expire; gates command /quotes, command /Quote, component /quotes/remove/{message}/{author}/{by}, component /quotes/refuse, component /quotes/allow
 quotes on, invalid: stand-in
+starboard off: stand-in; section
+starboard off, invalid: stand-in; section
+starboard shadow: module; section; events GuildMessageReactionAdd GuildMessageReactionRemove GuildMessageReactionRemoveAll GuildMessageReactionRemoveEmoji; jobs looks actions
+starboard on: module; section; events GuildMessageReactionAdd GuildMessageReactionRemove GuildMessageReactionRemoveAll GuildMessageReactionRemoveEmoji; jobs looks actions expire
+starboard on, invalid: stand-in; section
 all off:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) botmsg(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) botmsg(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) starboard(stand-in) botprofile status healthcheck permissions cmdsync dashboard
   chain *imagetext.Service
   takers 
-  sections tags autoresp sticky levels antispam shadowlog settings
+  sections tags autoresp sticky levels antispam starboard shadowlog settings
 all shadow:
-  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels mod emoji reports quotes starboard botprofile status healthcheck permissions cmdsync dashboard
   chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *emoji.Module *levels.Module
   takers *autoresp.Module *github.Module
-  sections modlog mod tags autoresp sticky botmsg github levels emoji antispam shadowlog settings
+  sections modlog mod tags autoresp sticky botmsg github levels emoji antispam starboard shadowlog settings
 all on:
-  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels mod emoji reports quotes botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog antispam tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels mod emoji reports quotes starboard botprofile status healthcheck permissions cmdsync dashboard
   chain *antispam.Module *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *emoji.Module *levels.Module
   takers *autoresp.Module *github.Module
-  sections modlog mod tags autoresp sticky botmsg github levels emoji antispam shadowlog settings
+  sections modlog mod tags autoresp sticky botmsg github levels emoji antispam starboard shadowlog settings
 all off, shared invalid:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) botmsg(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags(stand-in) autoresp(stand-in) sticky(stand-in) botmsg(stand-in) welcome(stand-in) extensions extannounce(stand-in) extlookup(stand-in) github(stand-in) levels(stand-in) mod(stand-in) emoji(stand-in) reports(stand-in) quotes(stand-in) starboard(stand-in) botprofile status healthcheck permissions cmdsync dashboard
   chain *imagetext.Service
   takers 
-  sections tags autoresp sticky antispam shadowlog settings
+  sections tags autoresp sticky antispam starboard shadowlog settings
 all on, shared invalid:
-  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels(stand-in) mod(stand-in) emoji(stand-in) reports quotes botprofile status healthcheck permissions cmdsync dashboard
+  modules binding logpost access imagetext shadowlog modlog(stand-in) antispam(stand-in) tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels(stand-in) mod(stand-in) emoji(stand-in) reports quotes starboard botprofile status healthcheck permissions cmdsync dashboard
   chain *tags.Module *autoresp.Module *github.Module *imagetext.Service
   takers *autoresp.Module *github.Module
-  sections tags autoresp sticky botmsg github antispam shadowlog settings
+  sections tags autoresp sticky botmsg github antispam starboard shadowlog settings
 

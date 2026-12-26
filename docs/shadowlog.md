@@ -14,6 +14,7 @@ An entry is written each time a feature would have acted:
 | Auto responses | Shadow | `auto_response` |
 | Sticky messages | Shadow | `sticky` |
 | Welcome | Shadow | `welcome` |
+| Starboard | Shadow | `starboard` |
 | Levels | Shadow | `level_up`, `roles` |
 | GitHub | Shadow (references, hints, fixed replies), or On with *Issue hints: Shadow* or *Fix notices: Shadow* | `reference`, `hint`, `fixed` |
 | Extension announcements | Shadow | `announcement` |
@@ -24,7 +25,7 @@ Nothing else a feature that is On does is stored. An entry holds:
 - the message that led to it: its ID, its author and its **first 300 characters**;
 - what would have been sent or done: the tag, rule or repository, the first 300 characters of the
   answer, the issues with their links, the roles given and taken, the levels reached, a timeout's
-  length, how many messages would have been deleted.
+  length, how many messages would have been deleted, the stars of a message.
 
 **In a channel @everyone can't read** (View Channel, Read Message History, and Connect in a voice or
 stage channel), neither the message's text nor the answer's is stored; the entry

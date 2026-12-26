@@ -1,0 +1,137 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/starboard",
+  "section_title": "Starboard",
+  "@section_title": {
+    "description": "Dashboard: name of the feature Starboard, which shows the messages members gave enough stars in one channel. Star is the emoji ⭐."
+  },
+  "settings.title": "Starboard",
+  "@settings.title": {
+    "description": "Settings form: heading of the starboard settings group."
+  },
+  "settings.section.starboard": "Starboard",
+  "@settings.section.starboard": {
+    "description": "Settings form: heading of the section with the channel of the starboard and what gets a message on it."
+  },
+  "settings.channel.label": "Channel",
+  "@settings.channel.label": {
+    "description": "Settings form: label of the channel the bot posts starred messages in."
+  },
+  "settings.channel.help": "Messages with enough ⭐ are shown here.",
+  "@settings.channel.help": {
+    "description": "Settings form: help under the channel the bot posts starred messages in."
+  },
+  "settings.stars_needed.label": "Stars needed",
+  "@settings.stars_needed.label": {
+    "description": "Settings form: label of the number of stars that gets a message on the starboard."
+  },
+  "settings.stars_needed.help": "The author's own, bots' and new members' don't count.",
+  "@settings.stars_needed.help": {
+    "description": "Settings form: help under the number of stars that gets a message on the starboard. Which stars don't count: those of the message's author, of bots, and of members who joined less than a day ago."
+  },
+  "settings.ignored_channels.label": "Ignored channels",
+  "@settings.ignored_channels.label": {
+    "description": "Settings form: label of the channels whose messages are never shown on the starboard."
+  },
+  "settings.ignored_channels.help": "Nothing from here, nor from their threads.",
+  "@settings.ignored_channels.help": {
+    "description": "Settings form: help under the channels whose messages are never shown on the starboard."
+  },
+  "settings.ignored_channels.search": "excluded, exempt, blacklist channels",
+  "@settings.ignored_channels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Ignored channels, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "stars": "⭐ **{stars, number}** · {channel} · {date}",
+  "@stars": {
+    "description": "First line of a post on the starboard: how many stars the message has, the channel it is in and the day it was sent. Keep the asterisks around the number, they make it bold.",
+    "placeholders": {
+      "stars": {
+        "type": "int"
+      },
+      "channel": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "stars_more": "⭐ **{stars, number}+** · {channel} · {date}",
+  "@stars_more": {
+    "description": "First line of a post on the starboard whose message has more stars than are counted, 1,000: that number, the message's channel and the day it was sent. Keep the asterisks around the number, they make it bold.",
+    "placeholders": {
+      "stars": {
+        "type": "int"
+      },
+      "channel": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "button_open": "Open",
+  "@button_open": {
+    "description": "Button on a post on the starboard: a link to the original message.",
+    "x-max": 80
+  },
+  "health.no_channel": "No channel",
+  "@health.no_channel": {
+    "description": "Health problem: the setting for the channel of the starboard is empty."
+  },
+  "health.channel_deleted": "Channel deleted",
+  "@health.channel_deleted": {
+    "description": "Health problem: the channel of the starboard no longer exists."
+  },
+  "health.refused": "Last post refused",
+  "@health.refused": {
+    "description": "Health problem of the channel named before it: Discord refused the last starboard post there."
+  },
+  "health.limit": "{n, plural, one {Limit reached: # post an hour} other {Limit reached: # posts an hour}}",
+  "@health.limit": {
+    "description": "Health problem: more messages got enough stars within an hour than the bot posts. Those left out are posted at their next star.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.up": "On the starboard",
+  "@health.up": {
+    "description": "Health: label of the number of messages that are shown on the starboard now."
+  },
+  "health.dropped": "Stars skipped",
+  "@health.dropped": {
+    "description": "Health: label of the number of stars the bot didn't look at because too many messages got one at once."
+  },
+  "health.queue": "Posts",
+  "@health.queue": {
+    "description": "Health: label of the queue of starred messages waiting to be counted, posted or updated."
+  },
+  "privacy.reads": "Star reactions, to count them. Who reacted isn't kept.",
+  "@privacy.reads": {
+    "description": "Privacy page, under what the bot reads: what the feature Starboard reads. A star reaction is the emoji ⭐ on a message."
+  },
+  "privacy.shows": "Messages with enough stars, in the starboard channel.",
+  "@privacy.shows": {
+    "description": "Privacy page, under what others can see: what the feature Starboard shows."
+  },
+  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars",
+  "@privacy.posts_what": {
+    "description": "Privacy page, under what the bot keeps: what the feature Starboard keeps."
+  },
+  "privacy.posts_why": "To update and remove them",
+  "@privacy.posts_why": {
+    "description": "Privacy page: what the bot keeps the list of messages on the starboard for. The column's heading is what it is for."
+  },
+  "privacy.posts_until": "While they are up; one taken off, until the message is {days, plural, one {# day} other {# days}} old",
+  "@privacy.posts_until": {
+    "description": "Privacy page: how long the bot keeps which messages are on the starboard. Days: 30.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  }
+}

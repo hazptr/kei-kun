@@ -187,13 +187,13 @@ func TestEveryRouteGated(t *testing.T) {
 		wantOpen []string
 		silent   []string // modules with no command or component
 	}{
-		{core.ModeOn, allOpen, []string{"autoresp", "sticky", "welcome"}},
+		{core.ModeOn, allOpen, []string{"autoresp", "sticky", "welcome", "starboard"}},
 		{core.ModeShadow, []string{
 			"command /ext", "component /extlookup/post/{caller}/{embeds}", "component /extlookup/changes/{row}", "component /extlookup/changes/{row}/more",
 			"command /report", "command /suggest-emoji", "command /emojis", "component /emoji/post/{caller}/{embeds}", "command /Report to staff", "component /reports/send/{token}",
 			"command /quotes", "command /Quote", "component /quotes/remove/{message}/{author}/{by}", "component /quotes/refuse", "component /quotes/allow",
-		}, []string{"antispam", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce"}},
-		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports", "quotes"}},
+		}, []string{"antispam", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce", "starboard"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports", "quotes", "starboard"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {
 			t.Parallel()

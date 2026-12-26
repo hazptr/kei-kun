@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/quotes"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/starboard"
 )
 
 // memberData deletes what the bot keeps about a member (ADR 0013 §18). Each
@@ -56,7 +57,7 @@ func (d *memberData) Delete(ctx context.Context, member snowflake.ID, moderation
 	err := db.InTx(ctx, d.pool, func(tx pgx.Tx) error {
 		steps := []func(context.Context, db.DBTX, snowflake.ID) error{
 			levels.DeleteMember, shadowlog.DeleteMember, mod.DeleteMember, github.DeleteMember, dashboard.DeleteMember,
-			emoji.DeleteMember, quotes.DeleteMember,
+			emoji.DeleteMember, quotes.DeleteMember, starboard.DeleteMember,
 			func(ctx context.Context, q db.DBTX, member snowflake.ID) error {
 				return filing.DeleteMember(ctx, q, member, moderation)
 			},

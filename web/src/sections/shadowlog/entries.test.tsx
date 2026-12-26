@@ -55,6 +55,15 @@ describe("the shadow log", () => {
     expect(late?.textContent).toMatch(/!faq pleaseDelete$/);
   });
 
+  it("shows the stars of a message for the starboard", async () => {
+    const { api } = entriesApi({
+      [entriesUrl]: entries([row({ kind: "starboard", label: "Starboard", detail: { stars: 5 } })]),
+    });
+    render(api);
+    const [post] = await foundRows();
+    expect(post?.textContent).toMatch(/Starboard⭐ 5/);
+  });
+
   it("shows a member's text as text", async () => {
     const { api } = entriesApi({ [entriesUrl]: entries(everything) });
     render(api);

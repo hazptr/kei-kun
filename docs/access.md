@@ -214,6 +214,7 @@ that may change who is in it.
 | `settings.emoji` | settings | Edit settings: Emoji | staff | – | – |
 | `settings.reports` | settings | Edit settings: Reports | staff | – | – |
 | `settings.quotes` | settings | Edit settings: Quotes | staff | – | – |
+| `settings.starboard` | settings | Edit settings: Starboard | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |
 

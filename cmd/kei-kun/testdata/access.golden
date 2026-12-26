@@ -1726,6 +1726,42 @@
       "scopes": []
     },
     {
+      "name": "starboard",
+      "title": "Starboard",
+      "caps": [
+        {
+          "id": "settings.starboard",
+          "label": "Edit settings: Starboard",
+          "help": "Change the settings under Starboard, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "settings",
       "title": "Settings",
       "caps": [

@@ -28,7 +28,7 @@ On start, `cmd/kei-kun/main.go`:
      and the start goes on with the same client and gateway. If it doesn't shut down in time the start fails, so
      two hosts are never live;
    logs `binding: server` with its `guild_id`, then registers the [settings](#settings) groups
-   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`, `reports`, `quotes`) with the registry for the bound server, storing the
+   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`, `reports`, `quotes`, `starboard`) with the registry for the bound server, storing the
    defaults of a group that has no row yet;
 5. builds the shared services and the modules, each with its settings and the parts of the Discord client it uses. A
    feature that is Off, or whose settings are invalid in the database, is replaced by a stand-in ([Module
@@ -121,6 +121,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `modlog` | Caches messages and logs what happens in the server ([logging.md](logging.md)). |
 | `quotes` | Posts members' messages as pictures ([quotes.md](quotes.md)). |
 | `reports` | Posts members' reports to staff ([reports.md](reports.md)). |
+| `starboard` | Shows the messages with enough stars in one channel ([starboard.md](starboard.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
 | `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |
@@ -416,7 +417,7 @@ default and applies at start; the dashboard offers the restart
 - **Shadow**: the module does everything except write to Discord. Its Discord clients come from `modes`: reads pass, writes
   are refused, and only posts to the mod log go out. The host registers none of its commands and components, and its step in the
   message chain never claims or drops a message. What it would have done goes to the
-  [shadow log](shadowlog.md). `core.Shadowable` modules have this mode: anti-spam, tags, auto responses, sticky messages, welcome, levels, GitHub and extension
+  [shadow log](shadowlog.md). `core.Shadowable` modules have this mode: anti-spam, tags, auto responses, sticky messages, welcome, levels, starboard, GitHub and extension
   announcements.
 - **On**: the module runs.
 
@@ -440,7 +441,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | Host: `modlog`'s shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the chain's shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the shard queues of `botmsg`, `cmdsync`, `levels` and `quotes` | 10,000 events, 4 MiB each | 4.5 MiB each |
-| Host: the shard queue of `emoji` (reactions) | 10,000 events, 2 MiB | 2.2 MiB |
+| Host: the shard queues of `emoji` and `starboard` (reactions) | 10,000 events, 2 MiB each | 2.2 MiB each |
 | Host: `shadowlog`'s shard queues | 10,000 events, 4 MiB | ~0, its handlers wait for nothing |
 | Host: interactions in progress | one goroutine each, under the command's time limit | 5 MiB |
 | `antispam`: the action queue | 1000 items, 512 MiB; half of each for delete batches | 569 MiB |
@@ -484,6 +485,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
 | `emoji`: who used which emoji today, and the uses not yet saved | 200,000 pairs | 7 MiB, measured |
 | `quotes`: the cooldowns | 2000 members and channels | 0.3 MiB |
+| `starboard`: messages waiting for a look or at rest, and the queue | 4000 messages, 2000 items | 2 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |
 | `tags`: cooldowns and paused channels | 1000 channels each | 1 MiB |
@@ -503,7 +505,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `card`, `avatars`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
 | `levels`: a card background being decoded | one, 4 MiB and 4 megapixels | 120 MiB, measured, usually under a second |
 | `imagetext`: the image being read, and those waiting | one of 8 MiB; 20 waiting | 24 MiB |
-| `shadowlog`: entries waiting to be written | 500 for each of 7 features | 15 MiB |
+| `shadowlog`: entries waiting to be written | 500 for each of 9 features | 19 MiB |
 | `shadowlog`: deleted messages and channels to blank | 10,000 IDs each | 1 MiB |
 | `people`: looked-up users | 5000 | 1 MiB |
 | `people`: member names for the search | 8 MiB | 8 MiB |

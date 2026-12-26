@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
+	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/welcome"
@@ -45,7 +46,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 	part := func(running bool, declare func() core.Privacy) privacy.Part {
 		return privacy.Part{Running: running, Declare: declare}
 	}
-	// What Levels and filing show and send away they do only On.
+	// What Levels, filing and the starboard show and send away they do only On.
 	onlyOn := func(name string, declare func() core.Privacy) func() core.Privacy {
 		return func() core.Privacy {
 			p := declare()
@@ -75,6 +76,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),
 		part(fb.built[reports.Name], reports.Privacy),
 		part(fb.built[quotes.Name], quotes.Privacy),
+		part(fb.built[starboard.Name], onlyOn(starboard.Name, starboard.Privacy)),
 		part(true, func() core.Privacy { return shadowlog.Privacy(shadow) }),
 		part(true, dashboard.Privacy),
 		part(true, settings.Privacy),

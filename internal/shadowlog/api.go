@@ -71,6 +71,8 @@ type Detail struct {
 	Deletes bool `json:"deletes,omitzero" tstype:",optional"`
 	// Messages is how many messages would have been deleted.
 	Messages int `json:"messages,omitzero" tstype:",optional"`
+	// Stars is how many stars the message had.
+	Stars int `json:"stars,omitzero" tstype:",optional"`
 	// Duration is a timeout's length, as text.
 	Duration string `json:"duration,omitzero" tstype:",optional"`
 	// Image: the message's image led to it, not its text.
