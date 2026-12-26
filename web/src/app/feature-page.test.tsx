@@ -108,6 +108,7 @@ describe("old addresses", () => {
     ["/m/tags?q=faq", "/m/tags/list?q=faq"],
     ["/m/autoresp?q=log", "/m/autoresp/rules?q=log"],
     ["/m/sticky", "/m/sticky/list"],
+    ["/m/botmsg", "/m/botmsg/sent"],
     ["/m/emoji", "/m/emoji/list"],
     ["/m/mod", "/m/mod/cases"],
     ["/m/modlog?user=1", "/m/modlog/messages?user=1"],
@@ -143,8 +144,8 @@ describe("a feature that is Off or down", () => {
   /** Where `path` of a feature without its section ends: Filing stays, and Anti-spam's hits while it
    * is Off. */
   const end = (name: string, path: string, off: boolean) => {
-    if (name === "sticky") {
-      return "/m/sticky";
+    if (name === "sticky" || name === "botmsg") {
+      return `/m/${name}`;
     }
     if (name === "github" && ["filing", "setup"].includes(path)) {
       return "/m/github/filing";

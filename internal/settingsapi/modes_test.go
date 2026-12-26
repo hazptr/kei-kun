@@ -40,6 +40,7 @@ func modulesGroup(t *testing.T) *fakeGroup {
 		{Name: "tags"},
 		{Name: "autoresp"},
 		{Name: "sticky"},
+		{Name: "botmsg"},
 		{Name: "welcome"},
 		{Name: "extannounce"},
 		{Name: "extlookup"},

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import * as autoresp from "@/sections/autoresp/fixtures";
 import { capManage as capRules, rulesPath } from "@/sections/autoresp/model";
 import { section as autorespSection } from "@/sections/autoresp/routes";
+import * as botmsg from "@/sections/botmsg/fixtures";
+import { section as botmsgSection } from "@/sections/botmsg/routes";
 import * as sticky from "@/sections/sticky/fixtures";
 import { capManage as capStickies } from "@/sections/sticky/model";
 import { section as stickySection } from "@/sections/sticky/routes";
@@ -23,7 +25,7 @@ import { ApiError, CodeNetwork } from "./api";
 import { meKey } from "./query";
 import type { Section } from "./sections";
 
-// What the pages of a tag, an auto response and a sticky message have in common: loading, not found, deletion,
+// What the pages of a tag, an auto response, a sticky and a bot message have in common: loading, not found, deletion,
 // what was typed when a save fails or the record is gone, and what a change does to the list and the page seen
 // before. Each one's own fields are tested in its section.
 
@@ -59,12 +61,15 @@ interface Kind {
   /** The record with another value in its field, and its row, which shows that too. */
   readonly as: (value: string, updatedAt: string) => unknown;
   readonly row: (value: string) => unknown;
+  /** What its page says once it is deleted elsewhere; "Deleted" for none. */
+  readonly gone?: string;
   /** Its switch in the list, the record and the row once that is off. */
   readonly off?: { readonly name: string; readonly record: unknown; readonly row: unknown };
 }
 
 const rule = autoresp.rule();
 const post = sticky.sticky();
+const message = botmsg.message();
 const kinds: Record<string, Kind> = {
   "a tag": {
     section: tagsSection,
@@ -143,6 +148,32 @@ const kinds: Record<string, Kind> = {
       row: sticky.row({ enabled: false, updatedAt: later }),
     },
   },
+  "a bot message": {
+    section: botmsgSection,
+    title: "#rules",
+    asks: "Delete message in #rules?",
+    back: "Bot messages",
+    list: "/m/botmsg/sent",
+    page: botmsg.page,
+    bad: "/m/botmsg/x",
+    path: botmsg.one,
+    stored: message,
+    field: "Title",
+    value: "Read first",
+    refused: "embed",
+    sent: {
+      message: { content: "", embed: { ...message.input.embed, title: "Read first!" } },
+      baseUpdatedAt: message.updatedAt,
+    },
+    rows: botmsg.list,
+    as: (title, updatedAt) =>
+      botmsg.message({
+        input: { content: "", embed: { ...message.input.embed, title } },
+        updatedAt,
+      }),
+    row: (title) => botmsg.row({ title }),
+    gone: "Deleted in Discord.",
+  },
 };
 
 /** Opens a record's page, or `path`: `gets` answers the record's path and its list's, `answer` every
@@ -159,6 +190,7 @@ function open(
     [`${autoresp.base}/roles`]: autoresp.roles,
     [`${autoresp.base}/image-reader`]: { state: "running" },
     [`${sticky.base}/channels`]: sticky.channels,
+    [`${botmsg.base}/channels`]: botmsg.channels,
     "/api/m/tags/roles": { roles: [] },
   };
   const viewer = me({
@@ -257,7 +289,7 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
     await typed(kind, app);
     app.gets.stored = apiError(404, "not_found");
     await refetched(app.queryClient);
-    expect((await screen.findByRole("alert")).textContent).toBe("Deleted");
+    expect((await screen.findByRole("alert")).textContent).toBe(kind.gone ?? "Deleted");
     expect(box(kind).value).toBe(`${kind.value}!`);
     expect(save().disabled).toBe(true);
   });
@@ -314,7 +346,7 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
     });
     await typed(kind, app);
     await app.user.click(save());
-    await screen.findByText("Deleted");
+    await screen.findByText(kind.gone ?? "Deleted");
     expect(box(kind).value).toBe(`${kind.value}!`);
     expect(save().disabled).toBe(true);
   });
@@ -508,7 +540,7 @@ describe.each(Object.entries(kinds))("the page of %s", (_, kind) => {
       app.gets.stored = answer;
       await app.user.click(save());
       first.resolve(answer);
-      const notice = await screen.findByText("Deleted");
+      const notice = await screen.findByText(kind.gone ?? "Deleted");
       await waitFor(() => expect(document.activeElement).toBe(notice.closest("[role=alert]")));
     });
 
@@ -823,6 +855,7 @@ describe.each([
   ["tag", kinds["a tag"], "/m/tags/new", "Name"],
   ["auto response", kinds["an auto response"], "/m/autoresp/new", "Name"],
   ["sticky message", kinds["a sticky message"], "/m/sticky/new", "Title"],
+  ["bot message", kinds["a bot message"], "/m/botmsg/new", "Title"],
 ] as const)("leaving a new %s", (_, kind, path, field) => {
   if (kind === undefined) {
     throw new Error("no such kind");

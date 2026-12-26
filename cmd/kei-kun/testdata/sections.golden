@@ -2,6 +2,7 @@ modlog: Messages
 mod: Moderation
 autoresp: Auto responses
 sticky: Sticky messages
+botmsg: Bot messages
 levels: Levels
 antispam: Anti-spam
 shadowlog: Shadow log

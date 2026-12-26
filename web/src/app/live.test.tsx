@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/api/gen/dashboard";
 import * as antispam from "@/sections/antispam/fixtures";
 import * as autoresp from "@/sections/autoresp/fixtures";
+import * as botmsg from "@/sections/botmsg/fixtures";
 import * as emoji from "@/sections/emoji/fixtures";
 import * as github from "@/sections/github/fixtures";
 import * as levels from "@/sections/levels/fixtures";
@@ -115,6 +116,9 @@ function answers(): Record<string, unknown> {
     "/api/m/sticky/stickies": sticky.stickies(sticky.row()),
     [`/api/m/sticky/stickies/${sticky.rules}`]: sticky.sticky(),
     "/api/m/sticky/channels": sticky.channels,
+    [botmsg.list]: botmsg.sentMessages(botmsg.row()),
+    [botmsg.one]: botmsg.message(),
+    [`${botmsg.base}/channels`]: botmsg.channels,
     "/api/m/emoji/emoji": emoji.managedList(),
     "/api/m/emoji/emoji/search": emoji.hotResults(),
     "/api/m/emoji/emoji/roles": emoji.roles(),
@@ -138,6 +142,7 @@ const allCaps = [
   "access.manage",
   "antispam.hits",
   "autoresp.manage",
+  "botmsg.send",
   "dashboard.audit",
   "dashboard.features",
   "dashboard.health",
@@ -283,6 +288,9 @@ describe("a minute of each page", () => {
     ["/m/sticky/list", { "/api/m/sticky/stickies": 6 }],
     [`/m/sticky/${sticky.rules}`, { [`/api/m/sticky/stickies/${sticky.rules}`]: 6 }],
     ["/m/sticky/new", { "/api/m/sticky/channels": 1 }],
+    ["/m/botmsg/sent", { [botmsg.list]: 6 }],
+    [botmsg.page, { [botmsg.one]: 6 }],
+    ["/m/botmsg/new", { [`${botmsg.base}/channels`]: 1 }],
     ["/m/emoji/list", { "/api/m/emoji/emoji": 1 }],
     ["/m/emoji/vote", { "/api/m/emoji/suggestions": 6 }],
     ["/m/github/issues", { "/api/m/github/filings": 6 }],

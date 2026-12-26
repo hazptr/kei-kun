@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -62,14 +63,18 @@ func (b Body) Update() discord.MessageUpdate {
 	return discord.MessageUpdate{Content: &content, Embeds: &embeds, AllowedMentions: &discord.AllowedMentions{}}
 }
 
+// customEmoji matches a custom emoji in a text.
+var customEmoji = regexp.MustCompile(`<a?:(\w+):\d+>`)
+
 // Match identifies a posted body by what Discord gives back: a text by itself, as its embeds are
 // its links' previews, some of them of the type rich; an embed by its texts and its pictures'
 // links without their query, which Discord signs anew. White space, which Discord trims, is left
-// out.
+// out, and a custom emoji is its name: one the bot can't use comes back as ":name:".
 func Match(content string, embeds []discord.Embed) string {
 	var parts []string
 	add := func(s ...string) {
 		for _, s := range s {
+			s = customEmoji.ReplaceAllString(s, ":$1:")
 			parts = append(parts, strings.Join(strings.Fields(s), ""))
 		}
 	}

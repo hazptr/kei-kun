@@ -62,7 +62,8 @@ func TestHealthGoldens(t *testing.T) {
 			t.Errorf("%s has %d queues, its health shows %d", mod.Name(), queues, len(shown))
 		}
 	}
-	want := map[string]bool{"status": true, "healthcheck": true}
+	// Bot messages does nothing on its own: whoever presses Send gets its answer.
+	want := map[string]bool{"status": true, "healthcheck": true, "botmsg": true}
 	if !reflect.DeepEqual(silent, want) {
 		t.Errorf("modules that report no health = %v, want %v", silent, want)
 	}

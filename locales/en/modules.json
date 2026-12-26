@@ -125,6 +125,26 @@
   "@settings.sticky.on": {
     "description": "Settings form: the sticky module's mode: running."
   },
+  "settings.botmsg.label": "Bot messages",
+  "@settings.botmsg.label": {
+    "description": "Settings form: label of the bot messages module's mode (on the feature's page, in the menu and the settings history)."
+  },
+  "settings.botmsg.help": "Messages and embeds staff send as the bot.",
+  "@settings.botmsg.help": {
+    "description": "Settings form: help under the bot messages module's mode: what the module does."
+  },
+  "settings.botmsg.search": "embed, embed builder, announcement, announce, post, say, speak as the bot, send a message",
+  "@settings.botmsg.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Bot messages, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.botmsg.off": "Off",
+  "@settings.botmsg.off": {
+    "description": "Settings form: the bot messages module's mode: not running; its pages are hidden."
+  },
+  "settings.botmsg.on": "On",
+  "@settings.botmsg.on": {
+    "description": "Settings form: the bot messages module's mode: running."
+  },
   "settings.welcome.label": "Welcome",
   "@settings.welcome.label": {
     "description": "Settings form: label of the welcome module's mode (on the feature's page, in the menu and the settings history)."

@@ -1,0 +1,120 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/botmsg",
+  "section_title": "Bot messages",
+  "@section_title": {
+    "description": "Dashboard: the Bot messages section's navigation heading. Staff write a message there and the bot posts it."
+  },
+  "cap_send": "Send bot messages",
+  "@cap_send": {
+    "description": "Access page: the capability to send messages as the bot."
+  },
+  "cap_send_help": "Send, edit and delete messages of the bot where they can write.",
+  "@cap_send_help": {
+    "description": "Access page: what the capability to send bot messages allows. They are those who have the capability."
+  },
+  "off_note": "Off leaves the messages up.",
+  "@off_note": {
+    "description": "Note under the bot messages module's mode control: switched Off, the messages the bot sent stay in their channels."
+  },
+  "channel_invalid": "Channel not available.",
+  "@channel_invalid": {
+    "description": "Refusal: the chosen channel was deleted, isn't a text or announcement channel, or the viewer can't write there."
+  },
+  "nothing": "Text or embed missing.",
+  "@nothing": {
+    "description": "Refusal: a message with neither a text nor an embed."
+  },
+  "content_long": "Text over {max, number} characters.",
+  "@content_long": {
+    "description": "Refusal: the message's text is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "missing": "Missing: {permissions}.",
+  "@missing": {
+    "description": "Refusal: Discord permissions the bot lacks in the channel, by their Discord names.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "refused": "Discord: {reason}",
+  "@refused": {
+    "description": "Refusal: Discord's own English message, which may end in a full stop, so none follows.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "no_answer": "No answer from Discord.",
+  "@no_answer": {
+    "description": "Error: whether Discord did what was asked isn't known."
+  },
+  "already_sent": "Already sent to {channel}.",
+  "@already_sent": {
+    "description": "Refusal: the message was sent before its text or channel was changed; the first answer got lost. A link to it follows, and what was typed stays.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "already_tried": "Already tried in {channel}. It may have been posted.",
+  "@already_tried": {
+    "description": "Refusal, as already_sent, when Discord gave no answer to the first try.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "edit_stale": "Message changed since you opened it.",
+  "@edit_stale": {
+    "description": "Refusal: someone else changed the message after the editor loaded it; the page offers to reload it."
+  },
+  "audit_sent": "bot message {channel}: send",
+  "@audit_sent": {
+    "description": "Dashboard audit trail: a message was sent through the bot.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_edited": "bot message {channel}: edit",
+  "@audit_edited": {
+    "description": "Dashboard audit trail: a message sent through the bot was edited.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_deleted": "bot message {channel}: delete",
+  "@audit_deleted": {
+    "description": "Dashboard audit trail: a message sent through the bot was deleted.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "privacy.messages.what": "Messages staff send through the bot, and who sent and edited them",
+  "@privacy.messages.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.messages.why": "To edit and delete them",
+  "@privacy.messages.why": {
+    "description": "Public privacy page, table of what is kept, column Why: messages staff send through the bot."
+  },
+  "privacy.messages.until": "Until the message is deleted",
+  "@privacy.messages.until": {
+    "description": "Public privacy page, table of what is kept, column How long."
+  }
+}

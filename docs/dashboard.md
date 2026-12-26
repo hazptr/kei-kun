@@ -304,6 +304,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 | Tags | Tags, Import |
 | Auto responses | Rules, Import |
 | Sticky messages | Stickies |
+| Bot messages | Sent |
 | Levels | Leaderboard, Rewards, Cards, Import |
 | Emoji | Emoji, Vote |
 | Welcome, Extension lookup, Extension announcements, Reports, Quotes | none |
@@ -346,7 +347,7 @@ about. The form is generated from the settings themselves, so the app has no rul
 
 ## Unsaved changes
 
-Settings pages, the pages of a tag, an auto response and a sticky message, new ones included, and the level cards ask before they are
+Settings pages, the pages of a tag, an auto response, a sticky and a bot message, new ones included, and the level cards ask before they are
 left with unsaved changes: by a link (**Cancel** of a page is one), the browser's Back or signing out. **Save** goes on once everything is
 saved, **Discard** without the changes, **Stay** keeps both. Closing or reloading the tab gets the browser's own question. A change taken
 back by hand is none.
@@ -444,7 +445,7 @@ ones included**, to every holder of `modlog.messages`.
 
 What each page shows, who may use it and its errors are on the feature's page: [anti-spam](antispam.md#hits-on-the-dashboard),
 [shadow log](shadowlog.md), [tags](tags.md#dashboard), [auto responses](autoresp.md#dashboard), [sticky messages](sticky.md#dashboard),
-[levels](levels.md#dashboard), [emoji](emoji.md#dashboard), [issue filing](filing.md), [filed issues](filing.md#staff)
+[bot messages](botmsg.md#dashboard), [levels](levels.md#dashboard), [emoji](emoji.md#dashboard), [issue filing](filing.md), [filed issues](filing.md#staff)
 and [fixes](github.md#fixed-replies).
 
 ### Text fields
@@ -460,7 +461,7 @@ Every field whose text the bot posts works the same way.
 
 ### Embeds
 
-Tags and sticky messages share an embed editor and a preview. The parts that are empty are folded. What a save would drop
+Tags, sticky messages and bot messages share an embed editor and a preview. The parts that are empty are folded. What a save would drop
 can't be saved: an icon without its text, or a title link without a title. The preview is drawn from parsed text, never as HTML,
 and its links are `http` or `https` only.
 

@@ -16,7 +16,7 @@ import type { Section } from "@/app/sections";
 const staffCaps = ["dashboard.audit", "dashboard.health", "dashboard.use"];
 
 /** The features without a settings group. */
-const plain: ReadonlySet<string> = new Set(["autoresp", "sticky"]);
+const plain: ReadonlySet<string> = new Set(["autoresp", "botmsg", "sticky"]);
 
 /** A feature that is On, with a settings group of its name unless it has none. */
 export function feature(over: Partial<Feature> & { readonly name: string }): Feature {

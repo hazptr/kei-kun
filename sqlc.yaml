@@ -171,3 +171,10 @@ sql:
       go:
         <<: *go
         out: internal/quotes/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/botmsg/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/botmsg/internal/queries

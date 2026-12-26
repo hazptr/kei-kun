@@ -114,6 +114,8 @@ func staffRows() []memberRow {
 		staff("tag_names", `(guild_id, name, tag_id, is_primary, created_by) VALUES ({g}, 't{k}', {k}, true, {id})`, "created_by"),
 		staff("autoresponses", `(guild_id, name, match_type, pattern, response_text, created_by, updated_by) VALUES ({g}, 'a{k}', 'word', 'x', 'x', {id}, {id})`, "created_by", "updated_by"),
 		staff("stickies", `(guild_id, channel_id, content, created_by, updated_by) VALUES ({g}, {k}, 'x', {id}, {id})`, "created_by", "updated_by"),
+		staff("bot_messages", `(id, guild_id, channel_id, content, created_by, updated_by) VALUES ('00000000-0000-4000-8000-00000000000{k}', {g}, 5, 'x', {id}, {id})`,
+			"created_by", "updated_by"),
 		staff("secrets", `(guild_id, name, key_id, nonce, ciphertext, set_by) VALUES ({g}, 's{k}', '\x0011223344556677', '\x001122334455667788990011', '\x00', {id})`, "set_by"),
 		staff("github_filing_account", `(guild_id, account_id, login, avatar, state, connected_by, connected_at, checked_at) VALUES ({k}, 1, 'l', '', 'ok', {id}, now(), now())`, "connected_by"),
 		staff("github_filing_blocks", `(guild_id, user_id, reason, blocked_by, blocked_at) VALUES ({g}, 7{k}, '', {id}, now())`, "blocked_by"),

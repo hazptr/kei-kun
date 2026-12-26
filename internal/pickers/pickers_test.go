@@ -110,6 +110,42 @@ func TestSeesThreads(t *testing.T) {
 	}
 }
 
+// TestWrites: a channel takes both View Channel and Send Messages; the owner has all, nobody a thread.
+func TestWrites(t *testing.T) {
+	t.Parallel()
+	const viewer, writer, blind = snowflake.ID(30), snowflake.ID(31), snowflake.ID(32)
+	g := discordtest.GuildID
+	c := discordtest.Caches()
+	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: g}})
+	c.AddRole(discord.Role{ID: g, GuildID: g})
+	c.AddRole(discord.Role{ID: viewer, GuildID: g, Permissions: discord.PermissionViewChannel})
+	c.AddRole(discord.Role{ID: writer, GuildID: g, Permissions: discord.PermissionViewChannel | discord.PermissionSendMessages})
+	c.AddRole(discord.Role{ID: blind, GuildID: g, Permissions: discord.PermissionSendMessages})
+	var text discord.GuildTextChannel
+	var thread discord.GuildThread
+	for v, raw := range map[json.Unmarshaler]string{&text: `{"id":"1","type":0,"guild_id":"%d","name":"c"}`, &thread: `{"id":"2","type":11,"guild_id":"%d","parent_id":"1","name":"t"}`} {
+		if err := v.UnmarshalJSON(fmt.Appendf(nil, raw, g)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.AddChannel(text)
+	for name, tt := range map[string]struct {
+		mem  core.Member
+		want bool
+	}{
+		"nobody":        {core.Member{}, false},
+		"viewer":        {core.Member{RoleIDs: []snowflake.ID{viewer}}, false},
+		"writer":        {core.Member{RoleIDs: []snowflake.ID{writer}}, true},
+		"blind writer":  {core.Member{RoleIDs: []snowflake.ID{blind}}, false},
+		"administrator": {core.Member{Permissions: discord.PermissionAdministrator}, true},
+	} {
+		writes := Writes(c, g, webapi.Viewer{UserID: 9, Member: tt.mem})
+		if writes(text) != tt.want || writes(thread) {
+			t.Errorf("%s writes %v, in a thread %v", name, writes(text), writes(thread))
+		}
+	}
+}
+
 // TestPlacesFor: the channels a viewer sees, and those whose private threads they do; no threads.
 func TestPlacesFor(t *testing.T) {
 	t.Parallel()

@@ -84,6 +84,34 @@ func TestBodyMatch(t *testing.T) {
 	}
 }
 
+// TestMatchReturned: texts as sent and as Discord was seen to give them back.
+func TestMatchReturned(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, sent, back string
+		differ           bool
+	}{
+		{name: "an emoji the bot can't use", sent: "Hi <:wave:1188000000000000001>!", back: "Hi :wave:!"},
+		{name: "an animated one", sent: "<a:wave:1188000000000000001>", back: ":wave:"},
+		{name: "one of the bot's servers", sent: "<:wave:1188000000000000001>", back: "<:wave:1188000000000000001>"},
+		{name: "space at the end", sent: "Hello \n\n", back: "Hello"},
+		{name: "two spaces within", sent: "a  b", back: "a  b"},
+		{name: "standard emoji and mentions", sent: ":smile: 😄 <#1> <@&1> @everyone", back: ":smile: 😄 <#1> <@&1> @everyone"},
+		{name: "another emoji", sent: "<:wave:1188000000000000001>", back: ":smile:", differ: true},
+		{name: "another channel", sent: "<#1>", back: "<#2>", differ: true},
+	} {
+		if got := (Body{Content: tt.sent}).Match() != Match(tt.back, nil); got != tt.differ {
+			t.Errorf("%s, in the text: differs %v", tt.name, got)
+		}
+		// Color 0 comes back as none.
+		e := Body{Embed: &Embed{Title: tt.sent, Description: tt.sent}}
+		back := []discord.Embed{{Type: discord.EmbedTypeRich, Title: tt.back, Description: tt.back}}
+		if got := e.Match() != Match("", back); got != tt.differ {
+			t.Errorf("%s, in the embed: differs %v", tt.name, got)
+		}
+	}
+}
+
 func TestBodyPreview(t *testing.T) {
 	t.Parallel()
 	for want, b := range map[string]Body{

@@ -12,6 +12,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/botmsg"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -44,10 +45,10 @@ type permissionUse struct {
 func permissionUses() []permissionUse {
 	return []permissionUse{
 		{discord.PermissionViewChannel, "seeing the channels it logs, watches and posts in; channel actions"},
-		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; tags, auto responses, sticky messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
+		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; tags, auto responses, sticky and bot messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
 		{discord.PermissionEmbedLinks, "the embeds of those messages"},
 		{discord.PermissionAttachFiles, "transcripts of bulk deletes; the honeypot notice's card; answers with files; quotes; long announcements"},
-		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, and the message of a quote; the honeypot notice; the result of a vote on emoji"},
+		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, the message of a quote and a bot message whose sending had no answer; the honeypot notice; the result of a vote on emoji"},
 		{discord.PermissionSendMessagesInThreads, "answers, quotes, tags, auto responses and announcements in threads; `/lock`"},
 		{discord.PermissionCreatePublicThreads, "`/lock`: a bot can only change the permissions it has"},
 		{discord.PermissionCreatePrivateThreads, "`/lock`, the same"},
@@ -136,6 +137,7 @@ func TestModulePermissions(t *testing.T) {
 	modules := map[string]core.Permissioned{
 		"mod": (*mod.Module)(nil), "modlog": (*modlog.Module)(nil), "antispam": (*antispam.Module)(nil),
 		"tags": (*tags.Module)(nil), autoresp.Name: (*autoresp.Module)(nil), sticky.Name: (*sticky.Module)(nil),
+		botmsg.Name:  (*botmsg.Module)(nil),
 		welcome.Name: (*welcome.Module)(nil), "levels": (*levels.Module)(nil), "github": (*github.Module)(nil),
 		extannounce.Name: (*extannounce.Module)(nil), extlookup.Name: (*extlookup.Module)(nil), emoji.Name: (*emoji.Module)(nil),
 		reports.Name: (*reports.Module)(nil), quotes.Name: (*quotes.Module)(nil),

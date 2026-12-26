@@ -188,6 +188,7 @@ that may change who is in it.
 | `autoresp.manage` | autoresp | Manage auto responses | staff, hand | Manage Messages | – |
 | `autoresp.import` | autoresp | Import auto responses | – | – | dangerous |
 | `sticky.manage` | sticky | Manage sticky messages | staff, hand | Manage Messages | – |
+| `botmsg.send` | botmsg | Send bot messages | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `levels.cards` | levels | Edit level cards | staff | – | – |

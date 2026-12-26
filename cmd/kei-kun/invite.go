@@ -11,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/botmsg"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -33,7 +34,7 @@ import (
 // it against the host's.
 func requiredPermissions() discord.Permissions {
 	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extannounce.Permissions | extlookup.Permissions |
-		github.Permissions | mod.Permissions | tags.Permissions | autoresp.Permissions | sticky.Permissions | welcome.Permissions | levels.Permissions | emoji.Permissions |
+		github.Permissions | mod.Permissions | tags.Permissions | autoresp.Permissions | sticky.Permissions | botmsg.Permissions | welcome.Permissions | levels.Permissions | emoji.Permissions |
 		reports.Permissions | quotes.Permissions
 }
 

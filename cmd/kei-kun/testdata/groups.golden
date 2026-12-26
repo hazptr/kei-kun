@@ -499,6 +499,38 @@
               "when": null
             },
             {
+              "key": "botmsg",
+              "kind": "enum",
+              "label": "Bot messages",
+              "help": "Messages and embeds staff send as the bot.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "embed, embed builder, announcement, announce, post, say, speak as the bot, send a message",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": true,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
               "key": "welcome",
               "kind": "enum",
               "label": "Welcome",

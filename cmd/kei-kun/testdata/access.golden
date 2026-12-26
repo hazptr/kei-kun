@@ -994,6 +994,42 @@
       "scopes": []
     },
     {
+      "name": "botmsg",
+      "title": "Bot messages",
+      "caps": [
+        {
+          "id": "botmsg.send",
+          "label": "Send bot messages",
+          "help": "Send, edit and delete messages of the bot where they can write.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": false
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "welcome",
       "title": "Welcome",
       "caps": [

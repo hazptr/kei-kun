@@ -56,6 +56,7 @@ Who connected the bot's GitHub account | To show whose doing it was | While it i
 Auto responses: who made them | To show whose they are | Until the auto response is deleted
 Tags: who made them | To show whose they are | Until the tag is deleted
 Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
+Messages staff send through the bot, and who sent and edited them | To edit and delete them | Until the message is deleted
 Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
 What you did on the dashboard, and when | To check what was done | No end
 Settings: who changed them, and when | To check what was done | No end
@@ -124,6 +125,7 @@ Who connected the bot's GitHub account | To show whose doing it was | While it i
 Auto responses: who made them | To show whose they are | Until the auto response is deleted
 Tags: who made them | To show whose they are | Until the tag is deleted
 Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
+Messages staff send through the bot, and who sent and edited them | To edit and delete them | Until the message is deleted
 Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
 What you did on the dashboard, and when | To check what was done | No end
 Settings: who changed them, and when | To check what was done | No end

@@ -40,6 +40,7 @@ export function Problem({
 export function ConflictNotice<T>({
   conflict,
   title = t("form.changedElsewhere"),
+  goneTitle = t("form.deleted"),
   detail,
   action = t("form.discardReload"),
   onReload,
@@ -49,6 +50,8 @@ export function ConflictNotice<T>({
   readonly ref?: Ref<HTMLDivElement>;
   readonly conflict: Conflict<T> | null;
   readonly title?: string;
+  /** What it says of one deleted. */
+  readonly goneTitle?: string;
   readonly detail?: (theirs: T) => ReactNode;
   /** The button's label: what becomes of the edits. */
   readonly action?: string;
@@ -67,7 +70,7 @@ export function ConflictNotice<T>({
       className="border-amber-500/40 bg-amber-500/10"
     >
       <TriangleAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
-      <AlertTitle>{gone ? t("form.deleted") : title}</AlertTitle>
+      <AlertTitle>{gone ? goneTitle : title}</AlertTitle>
       {failed && <AlertDescription>{t("form.reloadFailed")}</AlertDescription>}
       {theirs !== undefined && detail !== undefined && (
         <AlertDescription>{detail(theirs)}</AlertDescription>

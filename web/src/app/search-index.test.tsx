@@ -109,6 +109,9 @@ describe("search", () => {
     ["trigger words", "Auto responses"],
     ["sticky note", "Sticky messages"],
     ["pinned message", "Sticky messages"],
+    ["embed", "Bot messages"],
+    ["post", "Bot messages"],
+    ["say", "Bot messages"],
     ["username change", "Logging › Settings › Member updates"],
     ["staff role", "Access › Groups › Staff"],
     ["moderator permissions", "Access › Groups › Moderators"],
@@ -128,6 +131,11 @@ describe("search", () => {
     ["can't be banned", "Moderation › Settings › No mod actions on"],
   ])("finds for %j first %s", (q, first) => {
     expect(path(find(all, q)[0])).toBe(first);
+  });
+
+  it("finds both kinds of announcement", () => {
+    const found = find(all, "announcement").map(path);
+    expect(found).toEqual(expect.arrayContaining(["Extension announcements", "Bot messages"]));
   });
 
   it("finds an entry by every word, case, accents and punctuation aside", () => {

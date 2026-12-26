@@ -482,6 +482,7 @@ is ignored; both are logged at start and listed on the Overview, and never stop 
 | `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; On answers prefix commands and `/tag` right after the restart; Shadow logs prefix commands without answering and registers no commands ([tags.md](tags.md#modes)). |
 | `modules` `autoresp` | `off` | `off`, `shadow`, `on` | Auto responses; Shadow logs each message a rule would answer and sends nothing ([autoresp.md](autoresp.md#modes)). The rules are made on the dashboard; the module has no other settings. |
 | `modules` `sticky` | `off` | `off`, `shadow`, `on` | Sticky messages; Shadow logs each post that is due and sends nothing; Off leaves the posted copies ([sticky.md](sticky.md#modes)). The stickies are made on the dashboard; the module has no other settings. |
+| `modules` `botmsg` | `off` | `off`, `on` | Bot messages: staff send texts and embeds as the bot ([botmsg.md](botmsg.md)). Off leaves them up. They are written on the dashboard; the module has no other settings. |
 | `modules` `welcome` | `off` | `off`, `shadow`, `on` | Welcome; Shadow logs each welcome and sends nothing ([welcome.md](welcome.md#modes)). |
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |

@@ -7,6 +7,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/autoresp"
+	"github.com/hazptr/kei-kun/internal/botmsg"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -67,6 +68,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		part(fb.built[autoresp.Name], autoresp.Privacy),
 		part(fb.built["tags"], tags.Privacy),
 		part(fb.built[sticky.Name], sticky.Privacy),
+		part(fb.built[botmsg.Name], botmsg.Privacy),
 		part(fb.built[welcome.Name], welcome.Privacy),
 		// It reads images for these two only.
 		part(cfg.OCRSocket != "" && (fb.built[autoresp.Name] || fb.built["github"]), imagetext.Privacy),

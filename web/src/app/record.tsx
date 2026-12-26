@@ -24,7 +24,7 @@ import { useSubmit } from "./refused-focus";
 import { ErrorState, Loading } from "./states";
 import { t } from "./strings";
 
-// What the pages of one record share (a tag, an auto response, a sticky message, a case, a filing): the
+// What the pages of one record share (a tag, an auto response, a sticky message, a bot message, a case, a filing): the
 // frame, loading and Not found, its details, and for the first three the form, which asks before it is left
 // unsaved, the change's way into the cache, deletion and the list's switch.
 

@@ -50,6 +50,16 @@ func toRead(t discord.ChannelType) discord.Permissions {
 	return need
 }
 
+// Writes reports for each channel of the server guild whether v may write messages in it: View Channel
+// and Send Messages, everywhere for the owner and Administrators. Never a thread, whose own permission and
+// state it doesn't judge.
+func Writes(c ChannelCache, guild snowflake.ID, v webapi.Viewer) func(ch discord.GuildChannel) bool {
+	writes := may(c, guild, v, func(discord.ChannelType) discord.Permissions {
+		return discord.PermissionViewChannel | discord.PermissionSendMessages
+	})
+	return func(ch discord.GuildChannel) bool { return !core.IsThread(ch.Type()) && writes(ch) }
+}
+
 // may reports for each channel of guild whether v has there what takes says for its type.
 func may(c ChannelCache, guild snowflake.ID, v webapi.Viewer, takes func(discord.ChannelType) discord.Permissions) func(ch discord.GuildChannel) bool {
 	if v.Member.OwnerOrAdmin() {

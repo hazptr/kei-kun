@@ -107,6 +107,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 |---|---|
 | `antispam` | Acts on posts in the honeypot channel and on the same message posted in several channels or several times ([antispam.md](antispam.md)). |
 | `autoresp` | Answers messages that match a rule ([autoresp.md](autoresp.md)). |
+| `botmsg` | Posts what staff write on the dashboard, and edits and deletes it ([botmsg.md](botmsg.md)). |
 | `cmdsync` | Registers the slash and message commands with Discord. |
 | `emoji` | Adds and manages the server's emoji, takes members' suggestions, runs the votes on them, counts how often each emoji is used, and lists the most used ([emoji.md](emoji.md)). |
 | `extannounce` | Posts updates of extensions to channels ([extannounce.md](extannounce.md)). |
@@ -180,10 +181,10 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `msgfmt` | Parses and renders the ICU message format. |
 | `msgtext` | Reads a message's text as Discord shows it, spoilers covered ([cards.md](cards.md#quotes)). |
 | `outbound` | Builds the HTTP clients for fetching from the web. |
-| `pickers` | Lists the channels a dashboard viewer may see, and the server's roles. |
+| `pickers` | Lists the channels a dashboard viewer may see, says which they may write in, and lists the server's roles. |
 | `readback` | Reads back once whether a ban, a timeout or their end without a clear answer was done, for `mod` and `antispam`. |
 | `redact` | Removes secrets from the log. |
-| `reply` | What modules that answer messages share: cooldowns, pauses, names after a prefix. |
+| `reply` | What modules that post messages share: texts and embeds as Discord takes them, cooldowns, pauses, names after a prefix. |
 | `tagtext` | How other features read the tags. |
 | `webapi` | The contract between the dashboard and the sections that add pages to it. |
 | `locales` (repository root) | The message catalogs, embedded in the binary. |
@@ -438,7 +439,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 |---|---|---|
 | Host: `modlog`'s shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the chain's shard queues | 10,000 events, 24 MiB | 26.7 MiB |
-| Host: the shard queues of `cmdsync`, `levels` and `quotes` | 10,000 events, 4 MiB each | 4.5 MiB each |
+| Host: the shard queues of `botmsg`, `cmdsync`, `levels` and `quotes` | 10,000 events, 4 MiB each | 4.5 MiB each |
 | Host: the shard queue of `emoji` (reactions) | 10,000 events, 2 MiB | 2.2 MiB |
 | Host: `shadowlog`'s shard queues | 10,000 events, 4 MiB | ~0, its handlers wait for nothing |
 | Host: interactions in progress | one goroutine each, under the command's time limit | 5 MiB |

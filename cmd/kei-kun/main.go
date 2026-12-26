@@ -39,6 +39,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/avatars"
 	"github.com/hazptr/kei-kun/internal/banlock"
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/botmsg"
 	"github.com/hazptr/kei-kun/internal/botprofile"
 	"github.com/hazptr/kei-kun/internal/card"
 	"github.com/hazptr/kei-kun/internal/cardlook"
@@ -501,6 +502,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	texts := tagTexts(tag)
 	auto := autorespModule(fb, d, texts)
 	stick := stickyModule(fb, d)
+	botMsg := botmsgModule(fb, d)
 	greet := welcomeModule(fb, d, texts)
 	announce := extannounceModule(fb, d)
 	lookup := extlookupModule(fb, d)
@@ -511,7 +513,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	quote := quotesModule(fb, d)
 
 	for _, f := range []built{
-		logging, spam, tag, auto, stick, greet,
+		logging, spam, tag, auto, stick, botMsg, greet,
 		{module: d.idx}, // a shared service, ahead of its consumers (ADR 0017 §3)
 		announce, lookup, gh, level, moderation, emo, report, quote,
 	} {
@@ -532,7 +534,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 			chain = append(chain, f.step)
 		}
 	}
-	for _, f := range []built{logging, moderation, tag, auto, stick, gh, level, emo} {
+	for _, f := range []built{logging, moderation, tag, auto, stick, botMsg, gh, level, emo} {
 		if f.page != nil {
 			pages = append(pages, f.page)
 		}
@@ -640,6 +642,17 @@ func stickyModule(fb *featureBuild, d featureDeps) built {
 		return sticky.New(sticky.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
 			People: d.ppl, Global: d.global, Would: d.shadow.For(sticky.Name), Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// botmsgModule is the bot messages module. It has no Shadow, since staff press Send, and Off its page is the
+// switch alone.
+func botmsgModule(fb *featureBuild, d featureDeps) built {
+	return fb.feature(botmsg.Name, nil, func(out discordOut) core.Module {
+		return botmsg.New(botmsg.Deps{
+			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
+			People: d.ppl, Now: time.Now, Log: d.log,
 		})
 	})
 }
@@ -860,6 +873,9 @@ func staticModules() []staticModule {
 		}},
 		{name: sticky.Name, feature: true, shadow: true, offNote: sticky.OffNote(), st: settings.Static{
 			Permissions: sticky.Permissions, Capabilities: sticky.Capabilities(),
+		}},
+		{name: botmsg.Name, feature: true, offNote: botmsg.OffNote(), st: settings.Static{
+			Permissions: botmsg.Permissions, Capabilities: botmsg.Capabilities(),
 		}},
 		{name: welcome.Name, feature: true, shadow: true, st: settings.Static{Permissions: welcome.Permissions}},
 		{name: "levels", feature: true, shadow: true, st: settings.Static{

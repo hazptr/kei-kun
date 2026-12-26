@@ -113,6 +113,18 @@ packages:
     frontmatter: |
       import type * as people from "./people";
       import type * as reply from "./reply";
+  - path: github.com/hazptr/kei-kun/internal/botmsg
+    include_files: [api.go]
+    output_path: web/src/api/gen/botmsg.ts
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+      reply.Embed: reply.Embed
+      pickers.Channel: pickers.Channel
+    frontmatter: |
+      import type * as people from "./people";
+      import type * as pickers from "./pickers";
+      import type * as reply from "./reply";
   - path: github.com/hazptr/kei-kun/internal/levels
     include_files: [api.go]
     output_path: web/src/api/gen/levels.ts

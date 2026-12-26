@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "welcome", "levels", "extindex", "emoji", "reports", "quotes",
+		"github", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "extindex", "emoji", "reports", "quotes",
 	}
 }
 
@@ -35,6 +35,7 @@ func accessReadExceptions() []string {
 		"tags/tags.go:Permissions: discord.Permission",
 		"autoresp/autoresp.go:Permissions: discord.Permission",
 		"sticky/sticky.go:Permissions: discord.Permission",
+		"botmsg/botmsg.go:Permissions: discord.Permission",
 		"welcome/welcome.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
@@ -45,7 +46,10 @@ func accessReadExceptions() []string {
 		"reports/reports.go:pingPermission: discord.Permission", // the bot's, named when it's missing
 		"sticky/item.go:missing: discord.Permission",            // what it lacks in a channel, found before a call
 		"welcome/welcome.go:placeProblem: discord.Permission",   // the same
-		"github/references.go:mayReply: discord.Permission",     // the bot's in a channel, before a reply
+		"botmsg/send.go:toSend: discord.Permission",             // the same
+		"botmsg/send.go:toEdit: discord.Permission",
+		"botmsg/send.go:toFind: discord.Permission",
+		"github/references.go:mayReply: discord.Permission", // the bot's in a channel, before a reply
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		"mod/native.go:nativeHealth: discord.Permission",           // the bot's, named when it's missing
@@ -55,6 +59,7 @@ func accessReadExceptions() []string {
 		"tags/access.go:Capabilities: discord.Permission",
 		"autoresp/access.go:Capabilities: discord.Permission",
 		"sticky/access.go:Capabilities: discord.Permission",
+		"botmsg/access.go:Capabilities: discord.Permission",
 		"levels/access.go:Capabilities: discord.Permission",
 		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role

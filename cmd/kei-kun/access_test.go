@@ -193,7 +193,7 @@ func TestEveryRouteGated(t *testing.T) {
 			"command /report", "command /suggest-emoji", "command /emojis", "component /emoji/post/{caller}/{embeds}", "command /Report to staff", "component /reports/send/{token}",
 			"command /quotes", "command /Quote", "component /quotes/remove/{message}/{author}/{by}", "component /quotes/refuse", "component /quotes/allow",
 		}, []string{"antispam", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce"}},
-		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports", "quotes"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "github", "extannounce", "extlookup", "mod", "emoji", "reports", "quotes"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {
 			t.Parallel()
