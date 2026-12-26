@@ -478,9 +478,9 @@ func TestFailedSaveReloads(t *testing.T) {
 	}
 }
 
-// serverIn is testLocales with another language for the server than for the viewer.
+// serverIn is i18ntest.Fixed with another language for the server than for the viewer.
 type serverIn struct {
-	testLocales
+	i18ntest.Fixed
 	server *i18n.Printer
 }
 
@@ -506,7 +506,7 @@ func TestAuditLanguage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			e.m.locales = serverIn{testLocales{i18ntest.Fixed{Printer: english}}, tt.server}
+			e.m.locales = serverIn{i18ntest.Fixed{Printer: english}, tt.server}
 			rec, summary := e.serveAudited(http.MethodPost, PathTags, nil, "", CreateTag{Name: "CF", Content: "x"}, staffID)
 			made, got := decode[Tag](t, rec, http.StatusOK), append(make([]string, 0, len(tt.want)), summary)
 			for _, c := range []struct {

@@ -546,9 +546,9 @@ func TestManageRoutes(t *testing.T) {
 	}
 }
 
-// serverIn is testLocales with another language for the server than for the viewer.
+// serverIn is i18ntest.Fixed with another language for the server than for the viewer.
 type serverIn struct {
-	testLocales
+	i18ntest.Fixed
 	server *i18n.Printer
 }
 
@@ -576,7 +576,7 @@ func TestAuditLanguage(t *testing.T) {
 			e := newEnv(t)
 			e.server()
 			e.cachedRoles()
-			e.m.locales = serverIn{testLocales{i18ntest.Fixed{Printer: english}}, tt.server}
+			e.m.locales = serverIn{i18ntest.Fixed{Printer: english}, tt.server}
 			e.http.serve(bttvFileURL("3x.webp"), served{body: webpImage(true, 500)})
 			got := make([]string, 0, len(tt.want))
 			for _, c := range []struct{ method, route, path, body string }{

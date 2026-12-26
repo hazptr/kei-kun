@@ -637,7 +637,7 @@ func TestFlowPseudo(t *testing.T) {
 	e.ready()
 	e.set.Forms[0].ClosedWithin = duration.Day
 	e.index.searched, e.index.found = false, []Duplicate{{Number: 7, Title: "9"}, {Number: 8, Title: "9", Closed: true}}
-	e.s.Locales = testLocales{i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}}
+	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
 	m := e.command(alice, "new", "").modal
 	m.Title = ""
 	found := e.interact(5, alice, fmt.Sprintf(`{"custom_id":%q,"components":[{"type":18,"id":1,"component":{"type":4,"id":2,"custom_id":"title","value":"1"}}]}`, m.CustomID), false)

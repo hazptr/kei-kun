@@ -490,11 +490,6 @@ func (p *posts) texts() []string {
 	return out
 }
 
-// testLocales is i18ntest.Fixed with command descriptions (none: English only).
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
-
 // fakeIndex is the github module's index.
 type fakeIndex struct {
 	found    []Duplicate
@@ -627,7 +622,7 @@ func (e *env) service(discordToken string) *Service {
 		Pool: e.pool, GuildID: testGuild, Settings: settingsOf{e}, Shared: core.Fixed(shared), Secrets: store,
 		Client:  newClient(noRedirects(), base, "test", e.clk.Now),
 		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
-		Locales: testLocales{i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}}, People: noPeople{}, Now: e.clk.Now,
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: noPeople{}, Now: e.clk.Now,
 		Access: e.acc, Caches: e.disc.Caches, DMs: e.dms, REST: e.rest, Index: e.index,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

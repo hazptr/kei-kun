@@ -928,7 +928,7 @@ func TestStaffPseudo(t *testing.T) {
 	e := newEnv(t)
 	e.ready()
 	n := e.failed("Broken")
-	e.s.Locales = testLocales{i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}}
+	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
 	f, _ := call[Filing](e, "GET "+at(PathFiling, n), nil)
 	i18ntest.NoEnglish(t, f.Problem)
 	_, _, texts := e.refused("POST "+at(PathClose, n), CloseFiling{})

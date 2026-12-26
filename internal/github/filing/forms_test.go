@@ -350,7 +350,7 @@ func TestPseudo(t *testing.T) {
 	e.connect(tokenA, "example/app", "example/docs")
 	e.gh.edit(func() { e.gh.repos[1].archived = true; e.gh.repos[0].files["x.yml"] = "name: [" })
 	call[Checked](e, "POST "+PathTest, map[string]any{})
-	e.s.Locales = testLocales{i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}}
+	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
 	a, summary := call[Account](e, "POST "+PathTargets, map[string]any{"targets": []string{"example/app"}, "accountId": botAccount})
 	i18ntest.NoEnglish(t, strings.NewReplacer("project-bot", "", "Example/App", "").Replace(summary))
 	if len(a.Targets) != 1 {

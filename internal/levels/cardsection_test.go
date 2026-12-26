@@ -253,7 +253,7 @@ func TestCardsPseudo(t *testing.T) {
 	h := newSectionHarness(t)
 	h.people.set(people.Person{ID: staffUser, Name: "1234"})
 	p := i18ntest.Pseudo(t)
-	h.m.locales = fixedLocales(p)
+	h.m.locales = i18ntest.Fixed{Printer: p}
 	var texts []string
 	refused := func(c sectionCall) {
 		c.printer = p

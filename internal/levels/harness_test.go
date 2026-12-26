@@ -568,14 +568,6 @@ func (p *fakePosts) all() []sentPost {
 	return slices.Clone(p.posts)
 }
 
-// testLocales is i18ntest.Fixed with no command description localisations.
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
-
-// fixedLocales gives every output p.
-func fixedLocales(p *i18n.Printer) testLocales { return testLocales{i18ntest.Fixed{Printer: p}} }
-
 // rank is rankDB over the fake's stored XP: every member in the server, ranked as the query does.
 func (f *fakeDB) rank(_ context.Context, user snowflake.ID, w week) (storedRank, bool, error) {
 	f.mu.Lock()
@@ -813,9 +805,9 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.m = newModule(deps{
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
-			GuildID: discordtest.GuildID, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts, Locales: fixedLocales(p),
+			GuildID: discordtest.GuildID, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts, Locales: i18ntest.Fixed{Printer: p},
 			Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: h.cards, Fixed: h.reports.count,
-			PostHere: postheretest.With(t, h.client, fixedLocales(p), &h.files, now), Now: now, Log: slog.New(h.logs),
+			PostHere: postheretest.With(t, h.client, i18ntest.Fixed{Printer: p}, &h.files, now), Now: now, Log: slog.New(h.logs),
 		},
 		db: h.db, members: h.members, roles: h.roles, rank: h.db, board: h.db, styles: h.db, imports: noImports{},
 		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,

@@ -48,11 +48,6 @@ func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 }
 
-// testLocales is i18ntest.Fixed with command descriptions (none: English only).
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
-
 // fakePeople names every ID "user <id>" and records the calls.
 type fakePeople struct {
 	mu    sync.Mutex
@@ -127,8 +122,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	e.m = New(Deps{
 		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
 		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
-		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Would: &e.would, Now: e.clk.Now,
-		PostHere: postheretest.With(t, c, testLocales{i18ntest.Fixed{Printer: o.printer}}, nil, e.clk.Now),
+		Locales: i18ntest.Fixed{Printer: o.printer}, People: e.people, Would: &e.would, Now: e.clk.Now,
+		PostHere: postheretest.With(t, c, i18ntest.Fixed{Printer: o.printer}, nil, e.clk.Now),
 		Taken:    o.taken, TakenFix: core.FixSetting("other", "names"),
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})

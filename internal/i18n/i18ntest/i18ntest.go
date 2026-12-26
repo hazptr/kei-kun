@@ -98,6 +98,9 @@ func (f Fixed) ForInteraction(discord.Interaction) *i18n.Printer { return f.Prin
 // ForServer is f.Printer.
 func (f Fixed) ForServer() *i18n.Printer { return f.Printer }
 
+// Descriptions is nil: commands without localized descriptions.
+func (Fixed) Descriptions(core.Msg) map[discord.Locale]string { return nil }
+
 // LocaleChoices are c's locales as shared.locale's choices (settings.LiteralChoice, given as
 // C so this package needn't import settings): each locale's tag and its own name.
 func LocaleChoices[C ~struct{ Value, Label string }](c *i18n.Catalog) []C {

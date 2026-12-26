@@ -63,11 +63,6 @@ var errTest = errors.New("test failure")
 // start is when the tests' clock starts.
 func start() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
 
-// testLocales is i18ntest.Fixed with no command localizations.
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
-
 // fakeCards draws quotes and fetches pictures.
 type fakeCards struct {
 	mu       sync.Mutex
@@ -148,7 +143,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	for _, id := range []snowflake.ID{original1, original2} {
 		e.rest.SetMessage(discord.Message{ID: id, ChannelID: general})
 	}
-	log, loc := slog.New(slog.DiscardHandler), testLocales{i18ntest.Fixed{Printer: p}}
+	log, loc := slog.New(slog.DiscardHandler), i18ntest.Fixed{Printer: p}
 	e.m = New(Deps{
 		Settings: e.set, Pool: e.pool, GuildID: guild, REST: r, Caches: e.client.Caches, Locales: loc,
 		Draw: e.cards, Pictures: e.cards, Look: e.cards, Now: e.clk.Now, Log: log,

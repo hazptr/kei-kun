@@ -175,7 +175,7 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clockte
 		Deps: Deps{
 			Settings: h.set, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), Access: noXPAccess(t),
 			GuildID: guild, Caches: h.client.Caches, Members: &h.listing, REST: h.rest, Self: h.client, Posts: h.posts,
-			Locales: fixedLocales(i18ntest.Catalog(t).Printer()), Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: cardlook.New(pool, guild), Fixed: h.reports.count,
+			Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, Global: h.global, Would: &h.would, People: h.people, Draw: h.draw, Avatars: h.avatars, Look: cardlook.New(pool, guild), Fixed: h.reports.count,
 			PostHere: postheretest.New(t, h.client, &h.files, clk.Now), Now: clk.Now, Log: slog.New(h.logs),
 		},
 		db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild}, imports: pgImport{pool: pool, guild: guild},

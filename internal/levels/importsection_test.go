@@ -75,7 +75,7 @@ func (h *harness) upload(t *testing.T, pattern string, body []byte, contentType 
 	if p == nil {
 		p = i18ntest.Catalog(t).Printer()
 	}
-	h.m.locales = fixedLocales(p)
+	h.m.locales = i18ntest.Fixed{Printer: p}
 	if err := ep.Serve(rec, r); err != nil {
 		we, ok := errors.AsType[*webapi.Error](err)
 		if !ok {
@@ -348,7 +348,7 @@ func importEndsWithJobs(t *testing.T, off bool) {
 	h := newSectionHarness(t)
 	b := &blockedImport{started: make(chan struct{}), release: make(chan struct{})}
 	h.m.imports = b
-	h.m.locales = fixedLocales(i18ntest.Catalog(t).Printer())
+	h.m.locales = i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}
 	jobs, stop := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
 	if off {
@@ -453,7 +453,7 @@ func TestImportOutlivesItsRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(webapi.WithViewer(t.Context(), ownerViewer()))
 	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/x", bytes.NewReader(body))
 	r.Header.Set("Content-Type", ct)
-	h.m.locales = fixedLocales(i18ntest.Catalog(t).Printer())
+	h.m.locales = i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}
 	done := make(chan error, 1)
 	ep := endpoint(t, h.m, http.MethodPost, PathImport)
 	go func() { done <- ep.Serve(httptest.NewRecorder(), r) }()

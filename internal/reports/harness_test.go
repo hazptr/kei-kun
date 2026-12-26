@@ -17,7 +17,6 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/clocktest"
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -52,11 +51,6 @@ const (
 	reported = snowflake.ID(1215000000000000900)
 	page     = "https://bot.example.org"
 )
-
-// testLocales is i18ntest.Fixed with no command localizations.
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
 
 // env is the module on an inline host over a fake Discord.
 type env struct {
@@ -132,7 +126,7 @@ func newEnvIn(t *testing.T, p *i18n.Printer) *env {
 	}
 	cacheServer(t, e.client)
 	log := slog.New(slog.NewTextHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	loc := testLocales{i18ntest.Fixed{Printer: p}}
+	loc := i18ntest.Fixed{Printer: p}
 	e.m = New(Deps{
 		GuildID: guild, Settings: e.set, REST: e.client.Rest, Caches: e.client.Caches, Self: e.client, Locales: loc,
 		Dashboard: page, Now: e.clk.Now, Log: log,

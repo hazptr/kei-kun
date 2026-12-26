@@ -244,11 +244,6 @@ func (p *fakePoster) all() []post {
 	return append([]post(nil), p.posts...)
 }
 
-// testLocales is i18ntest.Fixed with no command localizations.
-type testLocales struct{ i18ntest.Fixed }
-
-func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
-
 // self is the bot's identity.
 type self struct{}
 
@@ -328,7 +323,7 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: who, AppID: discordtest.SelfID, Posts: e.posts,
 		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Settings: e.set,
-		Locales:  testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: fakePeople{},
+		Locales:  i18ntest.Fixed{Printer: p}, HTTP: e.http, Version: "test", Now: now, Pool: o.pool, People: fakePeople{},
 		Log: slog.New(slog.DiscardHandler),
 	})
 	return e

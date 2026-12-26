@@ -310,7 +310,7 @@ func TestRewardsAdd(t *testing.T) {
 func TestRewardsRefusalPseudo(t *testing.T) {
 	t.Parallel()
 	h := newSectionHarness(t)
-	h.m.locales = fixedLocales(i18ntest.Pseudo(t))
+	h.m.locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
 	for _, req := range []AddReward{{Level: 0, Role: rFree}, {Level: 3, Role: rHigh}, {Level: 3, Role: rLow}} {
 		rec, _ := h.serve(t, sectionCall{
 			method: http.MethodPost, pattern: PathRewards, body: req, viewer: staffViewer(), printer: i18ntest.Pseudo(t),
