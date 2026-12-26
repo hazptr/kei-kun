@@ -1,3 +1,4 @@
+import { PathLabels } from "@/api/gen/github";
 import type {
   Channel,
   Field,
@@ -55,6 +56,9 @@ export const modulesGroup = "modules";
 export const groupsKey = ["settings", "groups"] as const;
 export const channelsKey = ["settings", "channels"] as const;
 export const rolesKey = ["settings", "roles"] as const;
+
+export const labelsPath = `/api/m/github${PathLabels}`;
+export const labelsKey = ["settings", "labels"] as const;
 
 /** An item field's value as its input holds it: text for enums, durations and strings, an ID or null
  * for a channel, a list of IDs for roles. */
@@ -134,6 +138,23 @@ const itemTexts: ReadonlySet<string> = new Set(["saved_commands.reason", "saved_
 
 export function isItemText(key: string, it: Item): boolean {
   return itemTexts.has(`${key}.${it.key}`);
+}
+
+/** The records' texts that are names with "|" between them, by setting and item field, shown as a list:
+ * issue labels, which the repository's own are offered for, or the headings of its issue form. */
+const itemNames: ReadonlyMap<string, "labels" | "fields"> = new Map([
+  ["repositories.form_fields", "fields"],
+  ["repositories.skip_labels", "labels"],
+  ["repositories.site_labels", "labels"],
+]);
+
+export function itemNamesOf(key: string, it: Item): "labels" | "fields" | undefined {
+  return itemNames.get(`${key}.${it.key}`);
+}
+
+/** Whether an item field has the line below the item's others. */
+export function isItemLine(key: string, it: Item): boolean {
+  return isItemText(key, it) || itemNamesOf(key, it) !== undefined;
 }
 
 const intPattern = /^[+-]?\d+$/;

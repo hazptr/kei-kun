@@ -52,7 +52,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	if !ok {
 		return nil
 	}
-	named := open.Find(text)
+	named := namedIn(open, text)
 	if len(named) == 0 || len(named) > maxHintExtensions {
 		return nil
 	}
@@ -61,7 +61,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 }
 
 // TakeImage implements imagetext.Taker: the image of a message that may get a hint is wanted when its
-// text names no extension. A text that names some decides alone, whatever kept its hint back. No limit
+// text names no extension. A text that names some decides alone (decides), whatever kept its hint back. No limit
 // is checked before the image is read.
 func (m *Module) TakeImage(msg *core.Message) func(context.Context, imagetext.Text) bool {
 	s := m.settings.Current()
@@ -70,7 +70,7 @@ func (m *Module) TakeImage(msg *core.Message) func(context.Context, imagetext.Te
 		return nil
 	}
 	text, thread, ok := m.hintable(&s, msg)
-	if !ok || len(open.Find(text)) > 0 {
+	if !ok || decides(open, text) {
 		return nil
 	}
 	a := askedBy(&msg.Event.Message, thread)
@@ -95,7 +95,7 @@ func (m *Module) onImage(ctx context.Context, a hintAsk, lines []imagetext.Line)
 		texts[i] = lines[i].Text
 	}
 	open := m.issues.Current()
-	named := open.Screen(texts)
+	named := screenedIn(open, texts)
 	if len(named) != 1 {
 		return false
 	}
@@ -219,18 +219,27 @@ func issueNames(issues []hintIssue) string {
 	return strings.Join(names, " ")
 }
 
-// issueName is h as `owner/name#123`, a fixed one with ` (fixed: Example Scans 1.6.33)` after it, in
+// issueName is h as `owner/name#123`, a fixed one with ` (fixed: Example Scans 1.6.33)` after it, one of a
+// removed extension with ` (removed: Example Scans)` and another site problem with ` (site problem)`, in
 // English as every text kept of what Shadow would have sent.
 func issueName(h *hintIssue) string {
 	name := h.issue.Repo + "#" + strconv.Itoa(h.issue.Number)
-	if !h.fixed() {
-		return name
-	}
 	exts := make([]string, len(h.names))
 	for i := range h.names {
-		exts[i] = shownName(h.names[i]) + " " + discordfmt.Truncate(discordfmt.Plain(h.versions[i]), maxVersion)
+		exts[i] = shownName(h.names[i])
+		if h.versions != nil {
+			exts[i] += " " + discordfmt.Truncate(discordfmt.Plain(h.versions[i]), maxVersion)
+		}
 	}
-	return msgWouldFixed(name, strings.Join(exts, ", ")).English()
+	switch all := strings.Join(exts, ", "); {
+	case h.versions != nil:
+		return msgWouldFixed(name, all).English()
+	case h.removed != nil:
+		return msgWouldRemoved(name, all).English()
+	case h.issue.Site:
+		return msgWouldSite(name).English()
+	}
+	return name
 }
 
 // queueHint queues j's hint, keyed by its channel, so a thread's hints run one at a time and
@@ -287,7 +296,7 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	}
 	shown := make([]HintIssue, len(issues))
 	for i := range issues {
-		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names, Versions: issues[i].versions}
+		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names, Versions: issues[i].versions, Removed: issues[i].removed}
 	}
 	sent, err := m.send(ctx, j.channel, HintReply(j.message, shown, j.image))
 	if err != nil {

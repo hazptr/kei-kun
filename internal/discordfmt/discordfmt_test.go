@@ -156,6 +156,9 @@ func TestTimestamps(t *testing.T) {
 	if got := Full(at); got != "<t:1750000000:f>" {
 		t.Errorf("Full = %q", got)
 	}
+	if got := Date(at); got != "<t:1750000000:D>" {
+		t.Errorf("Date = %q", got)
+	}
 }
 
 func TestPlain(t *testing.T) {

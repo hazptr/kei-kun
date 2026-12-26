@@ -24,6 +24,8 @@ import (
 // while the extensions settings are invalid.
 type Catalog interface {
 	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
+	// Removed is extindex.Service's: the extensions removed after since that no repository lists.
+	Removed(ctx context.Context, since time.Time) (exts []extmatch.Extension, at map[string]time.Time, err error)
 	Configured() (n int, valid bool)
 	// Changes, HeadAt, Listed and Interval are extindex.Service's: the change log fixed replies
 	// follow (ADR 0027 §1).
@@ -70,12 +72,14 @@ type matchRepo struct {
 	indexed   bool   // its backfill listed a page
 	// skip are its skip_labels, folded: an issue with one is left out of the map.
 	skip []string
+	// site are its site_labels, folded: an issue with one is about the site.
+	site []string
 }
 
 // catalogRun is one run of the catalog job (every catalogTick), under catalogBudget. The map is
 // rebuilt, the catalog read again, when none was built yet, catalogEvery has passed since the
 // last read, or hint_ignore changed; it is rebuilt from the published matcher when the match
-// repositories changed (their rows' use, names, backfill started, skip_labels) or hint_fixed_days
+// repositories changed (their rows' use, names, backfill started, skip_labels, site_labels) or hint_fixed_days
 // did, or when an item write changed an open issue and the floor (catalogFloor, or 3× the last
 // build's time) has passed since the last build. Only the database's and the catalog's errors are returned; the
 // published map stays meanwhile.
@@ -125,18 +129,19 @@ func matchRepos(confs []Repository, rows []repoRow) []matchRepo {
 		if r == nil || !r.inUse() {
 			continue
 		}
-		out = append(out, matchRepo{key: r.Repo, name: displayName(r.Repo, r.FullName), indexed: r.Since != nil, skip: c.SkippedLabels()})
+		out = append(out, matchRepo{key: r.Repo, name: displayName(r.Repo, r.FullName), indexed: r.Since != nil, skip: c.SkippedLabels(), site: c.SiteProblemLabels()})
 	}
 	return out
 }
 
 // catalogKey is the match repositories a map's issues are read from, with their names,
-// progress and skipped labels, and how many days back fixed ones are.
+// progress and labels, and how many days back fixed ones are.
 func catalogKey(repos []matchRepo, fixedDays int) string {
 	var b strings.Builder
 	b.WriteString(strconv.Itoa(fixedDays) + "\x01")
 	for _, r := range repos {
-		b.WriteString(r.key + "\x00" + r.name + "\x00" + strconv.FormatBool(r.indexed) + "\x00" + strings.Join(r.skip, labelSep) + "\x01")
+		b.WriteString(r.key + "\x00" + r.name + "\x00" + strconv.FormatBool(r.indexed) + "\x00" + strings.Join(r.skip, labelSep) +
+			"\x00" + strings.Join(r.site, labelSep) + "\x01")
 	}
 	return b.String()
 }
@@ -161,7 +166,7 @@ func catalogSum(exts []extmatch.Extension, cut bool) [sha256.Size]byte {
 // buildCatalog builds a map: with read, the catalog read and, unless it and hint_ignore are
 // those of cur, new extissues.Catalog; otherwise cur's. Then every open issue of repos, read in
 // pages, is listed under each extension its title or form value names, but those with a skipped label;
-// then the fixed ones (mapFixed).
+// then the fixed ones (mapFixed) and the site problems (mapSite).
 func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool, repos []matchRepo, s *Settings) (
 	*catalogBuild, error,
 ) {
@@ -195,6 +200,9 @@ func (m *Module) buildCatalog(ctx context.Context, cur *catalogBuild, read bool,
 	if err != nil {
 		return nil, err
 	}
+	if err := m.mapSite(ctx, c.snapshot, repos, s.IgnoreNames()); err != nil {
+		return nil, err
+	}
 	c.took = m.now().Sub(start)
 	m.log.DebugContext(ctx, "catalog built", slog.Int("extensions", c.exts.Len()), slog.Int("issues", issues), slog.Int("fixed", fixed),
 		slog.Bool("read", read), slog.Duration("took", c.took))
@@ -215,7 +223,9 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 			if r.skipped(it.Labels) {
 				continue
 			}
-			if s.Add(&extissues.Issue{Key: r.key, Repo: r.name, Number: int(it.Number), Title: it.Title, Updated: it.UpdatedAt}, it.FormValue) {
+			if s.Add(&extissues.Issue{
+				Key: r.key, Repo: r.name, Number: int(it.Number), Title: it.Title, Updated: it.UpdatedAt, Site: len(among(it.Labels, r.site)) > 0,
+			}, it.FormValue) {
 				n++
 			}
 		}
@@ -226,7 +236,7 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 	}
 }
 
-// namedIssue is a fixed issue and the packages it is about (named).
+// namedIssue is a closed issue and the packages it is about (named).
 type namedIssue struct {
 	issue extissues.Issue
 	pkgs  []string

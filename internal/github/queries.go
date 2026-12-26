@@ -286,6 +286,46 @@ func fixedIssues(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo s
 	return rows, nil
 }
 
+// siteIssue is an issue with a site problem label. closed is zero while it is open.
+type siteIssue struct {
+	number                   int
+	title, form, reason      string
+	labels                   []string
+	created, updated, closed time.Time
+}
+
+// siteIssues are repo's issues with one of labels, spelled as stored, open or closed after cutoff other than
+// as a duplicate: open ones first, then the newest closings, at most limit.
+func siteIssues(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, labels []string, cutoff time.Time, limit int) ([]siteIssue, error) {
+	rows, err := queries.New().SiteIssues(ctx, q, queries.SiteIssuesParams{
+		GuildID: db.ID64(guild), Repo: repo, Labels: labels, Cutoff: cutoff, MaxRows: clamp32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list site problems of %s: %w", repo, err)
+	}
+	out := make([]siteIssue, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		out[i] = siteIssue{
+			number: int(r.Number), title: r.Title, form: r.FormValue, reason: r.StateReason, labels: r.Labels,
+			created: r.CreatedAt, updated: r.UpdatedAt,
+		}
+		if r.ClosedAt != nil {
+			out[i].closed = *r.ClosedAt
+		}
+	}
+	return out, nil
+}
+
+// issueLabels are the labels on repo's issues as spelled there, most used first, at most maxStoredLabels.
+func issueLabels(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string) ([]string, error) {
+	out, err := queries.New().IssueLabels(ctx, q, queries.IssueLabelsParams{GuildID: db.ID64(guild), Repo: repo, MaxRows: maxStoredLabels})
+	if err != nil {
+		return nil, fmt.Errorf("list labels of %s: %w", repo, err)
+	}
+	return out, nil
+}
+
 // deleteItem deletes item number of repo: an open resync's confirmation found it gone.
 func deleteItem(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, number int) error {
 	err := queries.New().DeleteItem(ctx, q, queries.DeleteItemParams{GuildID: db.ID64(guild), Repo: repo, Number: clamp32(number)})

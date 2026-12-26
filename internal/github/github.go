@@ -222,9 +222,10 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider.
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
-// API implements webapi.Provider: the Fixes page (ADR 0027 §6) and the filing half's routes (ADR 0026 §13).
+// API implements webapi.Provider: the Fixes page (ADR 0027 §6), the labels its settings offer and the filing half's routes (ADR 0026 §13).
 func (m *Module) API(r *webapi.Router) {
 	webapi.Get(r.Need(capSettingsView), PathFixes, m.listFixes)
+	webapi.Get(r.Need(capSettingsView), PathLabels, m.listLabels)
 	if m.filing != nil {
 		m.filing.API(r)
 	}

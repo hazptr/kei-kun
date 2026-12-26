@@ -53,38 +53,94 @@ func hintText(content, threadName string) string {
 }
 
 // hintIssue is an issue a hint shows, with the named extensions it is listed under: their
-// packages and, in the same order, their display names and, for a fixed issue, their versions.
+// packages and, in the same order, their display names and, for a fixed issue, their versions, or for
+// removed extensions, when they were.
 type hintIssue struct {
 	issue    extissues.Issue
 	pkgs     []string
 	names    []string
-	versions []string // nil for an open issue
+	versions []string    // nil but for a fixed issue
+	removed  []time.Time // nil but for removed extensions
 }
 
-// fixed reports whether h is a fixed issue, not an open one.
-func (h *hintIssue) fixed() bool { return h.versions != nil }
+// open reports whether h is an open issue of a listed extension: one someone may still fix.
+func (h *hintIssue) open() bool { return h.issue.Closed.IsZero() && h.removed == nil }
 
-// pickIssues are the issues s lists under pkgs (§9 step 3), each once: the open ones, newest updated
-// first, then the fixed ones, newest closing first (a tie keeps the order of pkgs, then of each
-// extension's top), at most maxHintIssues in all. So an extension with an open issue is never shown
-// with fixed ones alone. Pure.
+// namedIn are the packages text names in s: the listed ones, else the removed ones.
+func namedIn(s *extissues.Snapshot, text string) []string {
+	if pkgs := s.Find(text); len(pkgs) > 0 {
+		return pkgs
+	}
+	return s.Gone().Find(text)
+}
+
+// decides reports whether text alone decides on a hint, its image left unread: it names a listed extension,
+// or a removed one with an issue to show.
+func decides(s *extissues.Snapshot, text string) bool {
+	return len(s.Find(text)) > 0 || len(aboutPkgs(s, s.Gone().Find(text))) > 0
+}
+
+// screenedIn is namedIn for the lines of a screen.
+func screenedIn(s *extissues.Snapshot, lines []string) []string {
+	if pkgs := s.Screen(lines); len(pkgs) > 0 {
+		return pkgs
+	}
+	return s.Gone().Screen(lines)
+}
+
+// pickIssues are the issues s lists under pkgs (§9 step 3), each once: the open ones, then the site
+// problems, then the fixed ones, or those of removed extensions, which are never named beside listed ones;
+// of each group the open first, newest updated, then the newest closing (a tie keeps the order of pkgs, then
+// of each extension's top), at most maxHintIssues in all. So an extension with an open issue is never shown
+// with closed ones alone. Pure.
 func pickIssues(s *extissues.Snapshot, pkgs []string) []hintIssue {
-	open, fixed := make([]hintIssue, 0, 2*maxHintIssues), make([]hintIssue, 0, 2*maxHintIssues)
+	var open, site, fixed, removed []hintIssue
+	add := func(list *[]hintIssue, it *extissues.Issue, pkg, name string) *hintIssue {
+		h := listIssue(list, it)
+		h.pkgs, h.names = append(h.pkgs, pkg), append(h.names, name)
+		return h
+	}
 	for _, p := range pkgs {
 		e, _ := s.Extension(p) // one it doesn't hold has no issues
 		for i := range e.Issues.Top {
-			h := listIssue(&open, &e.Issues.Top[i])
-			h.pkgs, h.names = append(h.pkgs, p), append(h.names, e.Name)
+			list := &open
+			if e.Issues.Top[i].Site {
+				list = &site
+			}
+			add(list, &e.Issues.Top[i], p, e.Name)
+		}
+		for i := range e.Site {
+			add(&site, &e.Site[i], p, e.Name)
 		}
 		for i := range e.Fixed {
-			h := listIssue(&fixed, &e.Fixed[i])
-			h.pkgs, h.names, h.versions = append(h.pkgs, p), append(h.names, e.Name), append(h.versions, e.Version)
+			h := add(&fixed, &e.Fixed[i], p, e.Name)
+			h.versions = append(h.versions, e.Version)
+		}
+		r, _ := s.Removed(p)
+		for i := range r.Issues {
+			h := add(&removed, &r.Issues[i], p, r.Name)
+			h.removed = append(h.removed, r.At)
 		}
 	}
-	slices.SortStableFunc(open, func(a, b hintIssue) int { return b.issue.Updated.Compare(a.issue.Updated) })
-	slices.SortStableFunc(fixed, func(a, b hintIssue) int { return b.issue.Closed.Compare(a.issue.Closed) })
-	out := slices.Concat(open, fixed)
+	for _, list := range [][]hintIssue{open, site, fixed, removed} {
+		slices.SortStableFunc(list, newestFirst)
+	}
+	out := slices.Concat(open, site, fixed, removed)
 	return out[:min(len(out), maxHintIssues)]
+}
+
+// newestFirst orders open issues by their update, then closed ones by their closing.
+func newestFirst(a, b hintIssue) int {
+	x, y := &a.issue, &b.issue
+	switch {
+	case x.Closed.IsZero() && y.Closed.IsZero():
+		return y.Updated.Compare(x.Updated)
+	case x.Closed.IsZero():
+		return -1
+	case y.Closed.IsZero():
+		return 1
+	}
+	return y.Closed.Compare(x.Closed)
 }
 
 // listIssue is it's entry in list, added when it has none.
@@ -97,8 +153,8 @@ func listIssue(list *[]hintIssue, it *extissues.Issue) *hintIssue {
 	return &(*list)[i]
 }
 
-// hintPkg is an extension a hint is about, and whether with an open issue: one with only fixed issues
-// holds back only its like.
+// hintPkg is an extension a hint is about, and whether with an open issue: one with only closed issues, or
+// removed, holds back only its like.
 type hintPkg struct {
 	pkg  string
 	open bool
@@ -108,7 +164,9 @@ type hintPkg struct {
 func aboutPkgs(s *extissues.Snapshot, pkgs []string) []hintPkg {
 	out := make([]hintPkg, 0, len(pkgs))
 	for _, p := range pkgs {
-		if e, _ := s.Extension(p); len(e.Issues.Top)+len(e.Fixed) > 0 {
+		e, _ := s.Extension(p)
+		r, _ := s.Removed(p)
+		if len(e.Issues.Top)+len(e.Site)+len(e.Fixed)+len(r.Issues) > 0 {
 			out = append(out, hintPkg{p, len(e.Issues.Top) > 0})
 		}
 	}
@@ -131,7 +189,7 @@ func hintedPkgs(issues []hintIssue) (pkgs []hintPkg, repos []string) {
 	for i := range issues {
 		for _, p := range issues[i].pkgs {
 			if !slices.ContainsFunc(pkgs, func(h hintPkg) bool { return h.pkg == p }) {
-				pkgs, repos = append(pkgs, hintPkg{p, !issues[i].fixed()}), append(repos, issues[i].issue.Key)
+				pkgs, repos = append(pkgs, hintPkg{p, issues[i].open()}), append(repos, issues[i].issue.Key)
 			}
 		}
 	}

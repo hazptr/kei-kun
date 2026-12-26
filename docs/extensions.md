@@ -128,6 +128,7 @@ What features read, each taking a `db.DBTX` where a caller may want its own tran
 | `Interval()` | how often a repository is polled; 0 while the group is invalid |
 | `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
 | `Extensions()` | the [catalog](#catalog) |
+| `Removed(since)` | the extensions removed after a time that no repository lists now, with the names the catalog would give them and the latest removal; read and bounded like it |
 
 ## Catalog
 
@@ -192,7 +193,7 @@ joined, or whose `pkg` is the text ignoring case:
 |---|---|
 | one listed package | its embed (below) |
 | several | `N extensions`, up to 10 lines `<name> · <lang> · <repository>`, and `and N more` |
-| none listed, a removed one | `<name> <version>: removed <date>.` (the newest removal), its repository as author line |
+| none listed, a removed one | `<name> <version>: removed <date>.` (the newest removal) and up to 3 [site problems](github.md#site-problems) it was removed with, its repository as author line |
 | none, or only packages the filters hide | `Not found.` |
 
 The embed: the repository's name as author line; the name as title, linking to what the repository's

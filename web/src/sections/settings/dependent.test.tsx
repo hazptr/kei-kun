@@ -6,7 +6,7 @@ import { answering, me, refetched, renderApp, sectionOf, settled } from "@/test/
 import { channels, roles } from "@/test/settings";
 import golden from "../../../../cmd/kei-kun/testdata/groups.golden?raw";
 import { descriptionPath } from "./bot-description";
-import { channelsPath, groupsPath, historyPath, rolesPath } from "./model";
+import { channelsPath, groupsPath, historyPath, labelsPath, rolesPath } from "./model";
 import { section } from "./routes";
 
 // Settings that depend on another one (Field.when), on every group as the server describes it.
@@ -52,6 +52,7 @@ async function open(g: Group, path = `/m/settings/${g.name}`, history?: History)
           [groupsPath]: { groups: [now] },
           [channelsPath]: { channels },
           [rolesPath]: { roles },
+          [labelsPath]: { repositories: [] },
           [`/api/m/antispam${PathNotice}`]: notice,
           [descriptionPath]: { description: "" },
         }[path];
@@ -344,15 +345,14 @@ describe("a repository's fields", () => {
     match: "on",
     form_fields: "",
     skip_labels: "",
+    site_labels: "",
     ...over,
   });
+  const all = ["form_fields", "skip_labels", "site_labels"];
   const cells = (n: number) =>
-    ["form_fields", "skip_labels"].filter(
-      (s) => document.getElementById(`setting-repositories-${n}-${s}`) !== null,
-    );
+    all.filter((s) => document.getElementById(`setting-repositories-${n}-${s}`) !== null);
   const cell = (n: number, s: string) =>
     document.getElementById(`setting-repositories-${n}-${s}`) as HTMLInputElement;
-  const both = ["form_fields", "skip_labels"];
 
   it("follow its own Match, and stay with a change", async () => {
     const { user, sent } = await open(
@@ -363,7 +363,7 @@ describe("a repository's fields", () => {
         ],
       }),
     );
-    expect(cells(1)).toEqual(both);
+    expect(cells(1)).toEqual(all);
     expect(cells(2)).toEqual([]);
     await user.selectOptions(cell(1, "match"), "off");
     expect(cells(1)).toEqual([]);
@@ -374,11 +374,12 @@ describe("a repository's fields", () => {
     expect(cells(1)).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Move item 2 up" }));
     await user.selectOptions(cell(1, "match"), "on");
-    await user.type(cell(1, "form_fields"), "App");
+    await user.click(cell(1, "form_fields"));
+    await user.keyboard("App{Enter}{Escape}");
     await user.selectOptions(cell(1, "match"), "off");
     expect(cells(1)).toEqual(["form_fields"]);
     // Back to what is stored, it stays while someone is in it.
-    await user.clear(cell(1, "form_fields"));
+    await user.click(screen.getByRole("button", { name: "Remove App" }));
     expect(cells(1)).toEqual(["form_fields"]);
     await user.click(save());
     await waitFor(() => expect(cells(1)).toEqual([]));

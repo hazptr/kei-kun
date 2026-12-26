@@ -9,6 +9,24 @@
  */
 export const PathFixes = "/fixes";
 /**
+ * PathLabels is GET: the labels on the repositories' stored issues, a Labels.
+ */
+export const PathLabels = "/labels";
+/**
+ * Labels are the labels each stored repository's issues have.
+ */
+export interface Labels {
+  repositories: RepositoryLabels[];
+}
+/**
+ * RepositoryLabels are the labels on a repository's issues that a label setting can hold, as the most used
+ * spelling has them: the most used first, at most 200.
+ */
+export interface RepositoryLabels {
+  repo: string; // as the settings name it
+  labels: string[];
+}
+/**
  * FixStatus is what came of a closed issue.
  */
 export const FixStatusWaiting = "waiting";

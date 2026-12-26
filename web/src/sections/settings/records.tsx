@@ -17,13 +17,15 @@ import {
   channelsKey,
   channelsPath,
   ids,
+  isItemLine,
   isItemText,
+  itemNamesOf,
   newRow,
   type Problems,
   type RecordRow,
   type RowsChange,
 } from "./model";
-import { ChannelPicker, RolesPicker } from "./pickers";
+import { ChannelPicker, FormFieldsPicker, LabelsPicker, RolesPicker } from "./pickers";
 import type { Pickers } from "./queries";
 
 interface RecordsEditorProps {
@@ -74,8 +76,8 @@ function positions(n: number): (number | null)[] {
  * A records value: one row per item in order with move up, move down and remove, and Add item
  * below, up to maxItems. With room (the editor's own width, not the screen's) the rows line up under a header naming each item field
  * (with its help, "Unique" for a natural key, "Optional" and a length limit); on narrow ones each
- * row stacks its inputs under their own labels. An item's text (isItemText) has the line below the others.
- * An item field without effect (Item.when) leaves its place empty, unless it holds a change or a problem. Focus stays with the moved row, goes to the next
+ * row stacks its inputs under their own labels. An item's text or list of names (isItemLine) has a line below the others.
+ * An item field without effect (Item.when) leaves its column empty, unless it holds a change or a problem. Focus stays with the moved row, goes to the next
  * row (or Add item) after a removal and to a new row's first input.
  */
 export function RecordsEditor(p: RecordsEditorProps) {
@@ -156,7 +158,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
     .filter(([path]) => path.startsWith(`${key}.`) && Number(path.split(".")[1]) > rows.length)
     .flatMap(([, msgs]) => msgs);
 
-  const columns = field.items.filter((it) => !isItemText(key, it));
+  const columns = field.items.filter((it) => !isItemLine(key, it));
   // The last column is the three buttons' width, so the header, which has none, lines up.
   const cols = { "--record-cols": `1.25rem ${columns.map(column).join(" ")} 6.25rem` };
   return (
@@ -200,6 +202,7 @@ export function RecordsEditor(p: RecordsEditorProps) {
                         fieldKey={key}
                         n={n}
                         value={row[it.key] ?? null}
+                        repo={String(row.repo ?? "")}
                         onChange={(v) => setCell(i, it.key, v)}
                         problems={p.problems}
                         rowInvalid={rowInvalid}
@@ -208,7 +211,9 @@ export function RecordsEditor(p: RecordsEditorProps) {
                       />
                     ) : (
                       // Its column in a wide editor.
-                      <span key={it.key} className="hidden @[51rem]:block" />
+                      !isItemLine(key, it) && (
+                        <span key={it.key} className="hidden @[51rem]:block" />
+                      )
                     ),
                   )}
                 </div>
@@ -299,7 +304,7 @@ function itemNotes(key: string, it: Item): ReactNode[] {
   if (it.kind === "string" && it.optional && !isItemText(key, it)) {
     notes.push(<span key="optional">{t("settings.optional")}</span>);
   }
-  if (it.kind === "string" && it.maxLen > 0) {
+  if (it.kind === "string" && it.maxLen > 0 && itemNamesOf(key, it) === undefined) {
     notes.push(<span key="max">{t("settings.maxLen", { count: it.maxLen })}</span>);
   }
   return notes;
@@ -318,7 +323,7 @@ function ItemHeader({ field }: { readonly field: Field }) {
             key={it.key}
             className={cn(
               "flex min-w-0 flex-col gap-0.5",
-              isItemText(field.key, it) && belowOthers,
+              isItemLine(field.key, it) && belowOthers,
             )}
           >
             <span className="font-medium">{it.label}</span>
@@ -343,6 +348,8 @@ interface ItemInputProps {
   readonly fieldKey: string;
   readonly n: number;
   readonly value: CellValue;
+  /** The item's repository, whose labels are offered. */
+  readonly repo: string;
   readonly onChange: (v: CellValue) => void;
   readonly problems: Problems;
   readonly rowInvalid: boolean;
@@ -371,6 +378,8 @@ function ItemInput(p: ItemInputProps) {
     p.rowInvalid && p.rowErrorId,
   );
   const text = isItemText(p.fieldKey, item);
+  const names = itemNamesOf(p.fieldKey, item);
+  const line = isItemLine(p.fieldKey, item);
   const aria = { "aria-invalid": invalid || undefined, "aria-describedby": described } as const;
   const value = typeof p.value === "string" ? p.value : "";
   let input: ReactNode;
@@ -440,6 +449,25 @@ function ItemInput(p: ItemInputProps) {
       );
       break;
     default:
+      if (names !== undefined) {
+        const picker = {
+          id,
+          labelId,
+          label: name,
+          value,
+          onChange: p.onChange,
+          pickers: p.pickers,
+          invalid,
+          describedBy: described,
+        };
+        input =
+          names === "labels" ? (
+            <LabelsPicker {...picker} repo={p.repo} />
+          ) : (
+            <FormFieldsPicker {...picker} />
+          );
+        break;
+      }
       input = text ? (
         <PostText
           id={id}
@@ -465,12 +493,12 @@ function ItemInput(p: ItemInputProps) {
   }
   const notes = itemNotes(p.fieldKey, item);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1", text && ["sm:col-span-2", belowOthers])}>
-      {/* The label shows in a narrow editor; a wide one shows the header, and a text's label too: it
+    <div className={cn("flex min-w-0 flex-col gap-1", line && ["sm:col-span-2", belowOthers])}>
+      {/* The label shows in a narrow editor; a wide one shows the header, and the label too of what
           stands under other columns. */}
       <span
         id={labelId}
-        className={cn("flex flex-wrap items-center gap-1.5 text-xs", !text && "@[51rem]:sr-only")}
+        className={cn("flex flex-wrap items-center gap-1.5 text-xs", !line && "@[51rem]:sr-only")}
       >
         <span className="sr-only">{name}</span>
         <span aria-hidden className="text-muted-foreground">

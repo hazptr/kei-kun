@@ -216,6 +216,44 @@
       }
     }
   },
+  "hint_site_only": "Site problem: {names}",
+  "@hint_site_only": {
+    "description": "Support hint: title when its first issues are about the extension's website, not the extension: one extension's name, or two (hint_both).",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hint_site": "**Site problem**",
+  "@hint_site": {
+    "description": "Support hint: heading, in bold, between the open issues and those about the extension's website; keep the markdown as it is."
+  },
+  "hint_site_note": "Reported as a problem with the site, not the extension. No need to report it again.",
+  "@hint_site_note": {
+    "description": "Support hint: below the issues about the extension's website. They were reported as such, which may be wrong, so it doesn't say the site is down."
+  },
+  "hint_removed": "Removed: {names}",
+  "@hint_removed": {
+    "description": "Support hint: title above up to 3 issues about the website of an extension that was removed: one extension's name, or two (hint_both).",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hint_removed_note": "**{extension}** was removed on {date} because its site is down or broken.",
+  "@hint_removed_note": {
+    "description": "Support hint: below the issues of a removed extension, once per extension: its name, in bold, and the day it was removed, as Discord shows a date.",
+    "placeholders": {
+      "extension": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "hint_fixed_only": "Recently fixed: {names}",
   "@hint_fixed_only": {
     "description": "Support hint: title when none of its issues is open, above up to 3 issues closed lately: one extension's name, or two (hint_both).",
@@ -227,7 +265,7 @@
   },
   "hint_fixed": "**Recently fixed**",
   "@hint_fixed": {
-    "description": "Support hint: heading, in bold, between the open issues and those closed lately; keep the markdown as it is."
+    "description": "Support hint: heading, in bold, between the issues still open and those closed lately; keep the markdown as it is."
   },
   "would_fixed": "{issue} (fixed: {extensions})",
   "@would_fixed": {
@@ -240,6 +278,30 @@
       "extensions": {
         "type": "String",
         "example": "Example Scans 1.6.33"
+      }
+    }
+  },
+  "would_site": "{issue} (site problem)",
+  "@would_site": {
+    "description": "Shadow log, health and logs: an issue about an extension's website that a support hint would have named.",
+    "placeholders": {
+      "issue": {
+        "type": "String",
+        "example": "example-org/app#3"
+      }
+    }
+  },
+  "would_removed": "{issue} (removed: {extensions})",
+  "@would_removed": {
+    "description": "Shadow log, health and logs: an issue that a support hint would have named, then the extension that was removed with it.",
+    "placeholders": {
+      "issue": {
+        "type": "String",
+        "example": "example-org/app#3"
+      },
+      "extensions": {
+        "type": "String",
+        "example": "Example Scans"
       }
     }
   },
@@ -363,7 +425,7 @@
   "@settings.repositories.form_fields.label": {
     "description": "Settings form: label of the issue-form field labels hints match on."
   },
-  "settings.repositories.form_fields.help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
+  "settings.repositories.form_fields.help": "Issue form fields that name the extension. Empty: only the title is read.",
   "@settings.repositories.form_fields.help": {
     "description": "Settings form: help under a repository's form fields."
   },
@@ -371,9 +433,17 @@
   "@settings.repositories.skip_labels.label": {
     "description": "Settings form: label of the GitHub issue labels whose issues aren't tied to an extension."
   },
-  "settings.repositories.skip_labels.help": "Issues with one of these labels aren't used, separated by |.",
+  "settings.repositories.skip_labels.help": "Issues with one of these labels aren't used.",
   "@settings.repositories.skip_labels.help": {
     "description": "Settings form: help under a repository's ignored labels. Issues with one of the labels are not shown or counted as an extension's open issues."
+  },
+  "settings.repositories.site_labels.label": "Site problem labels",
+  "@settings.repositories.site_labels.label": {
+    "description": "Settings form: label of the GitHub issue labels that say an extension's website is down or broken."
+  },
+  "settings.repositories.site_labels.help": "The site has the problem, not the extension.",
+  "@settings.repositories.site_labels.help": {
+    "description": "Settings form: help under a repository's site problem labels: what an issue with one of them is about."
   },
   "settings.references.label": "Issue links",
   "@settings.references.label": {

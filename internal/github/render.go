@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -85,14 +86,37 @@ func SearchReply(repo string, items []githubapi.Item, total int) discord.Message
 
 // HintIssue is an issue a hint shows and the names of the extensions it is about: one, or
 // two when the message named both. For a fixed issue Versions are the ones to be on, in the same order;
-// an open one has none.
+// for one of removed extensions Removed is when each was. Other issues have neither.
 type HintIssue struct {
 	Issue      extissues.Issue
 	Extensions []string
 	Versions   []string
+	Removed    []time.Time
 }
 
-// HintReply is a support hint (§9): up to 3 issues, open ones before fixed ones, as a reply to replyTo that
+// hintGroup is what a hint shows an issue as.
+type hintGroup int
+
+const (
+	groupOpen hintGroup = iota
+	groupSite
+	groupFixed
+	groupRemoved
+)
+
+func (h *HintIssue) group() hintGroup {
+	switch {
+	case len(h.Removed) > 0:
+		return groupRemoved
+	case len(h.Versions) > 0:
+		return groupFixed
+	case h.Issue.Site:
+		return groupSite
+	}
+	return groupOpen
+}
+
+// HintReply is a support hint (§9): up to 3 issues, each group (hintGroup) together, as a reply to replyTo that
 // pings nobody. With fromImage the extension was read in replyTo's image: the embed's footer says so, and
 // the hint isn't sent when replyTo is gone, since nothing would show what it is about.
 func HintReply(replyTo snowflake.ID, issues []HintIssue, fromImage bool) discord.MessageCreate {
@@ -206,31 +230,79 @@ func (r *renderer) listLines(items []githubapi.Item) []string {
 	return lines
 }
 
-// hint is the hint's embed: the extensions the open issues are about as title, then a line per issue,
-// at most 3: `[owner/name#123](url) <title>`, titles cut to 100 runes. With two extensions that
-// don't share a name, each line starts with the name of its own. The fixed issues follow under a heading
-// of their own, or make the title when there is no open one; after them a line per extension says which
-// version to be on.
+// hint is the hint's embed: a line per issue, at most 3: `[owner/name#123](url) <title>`, titles cut to 100
+// runes. The first group of issues makes the title, with the extensions it is about; another follows under
+// a heading of its own. With two extensions that don't share a name, each line starts with the name of its
+// own. After a group comes what it means (groupNotes), set off when the group made the title but for the
+// fixed one.
 func (r *renderer) hint(issues []HintIssue) discord.Embed {
 	issues = issues[:min(len(issues), maxHintIssues)]
-	fixed := slices.IndexFunc(issues, func(h HintIssue) bool { return len(h.Versions) > 0 })
-	if fixed < 0 {
-		fixed = len(issues)
-	}
 	named := len(extensionNames(issues)) > 1
-	lines := make([]string, 0, 2*len(issues)+3)
-	for i := range issues {
-		if i == fixed && i > 0 {
-			lines = append(lines, "", r.text(msgHintFixed()))
+	var title string
+	lines := make([]string, 0, 2*len(issues)+4)
+	for rest := issues; len(rest) > 0; {
+		g := rest[0].group()
+		n := slices.IndexFunc(rest, func(h HintIssue) bool { return h.group() != g })
+		if n < 0 {
+			n = len(rest)
 		}
-		lines = append(lines, r.hintLine(&issues[i], named))
-	}
-	lines = append(lines, r.versionLines(issues[fixed:])...)
-	title := r.hintTitle(msgHint, extensionNames(issues[:fixed]))
-	if fixed == 0 {
-		title = r.hintTitle(msgHintFixedOnly, extensionNames(issues))
+		part, first := rest[:n], len(rest) == len(issues)
+		rest = rest[n:]
+		if first {
+			title = r.hintTitle(groupTitle(g), extensionNames(part))
+		} else {
+			lines = append(lines, "", r.text(groupHeading(g)))
+		}
+		for i := range part {
+			lines = append(lines, r.hintLine(&part[i], named))
+		}
+		if first && (g == groupSite || g == groupRemoved) {
+			lines = append(lines, "")
+		}
+		lines = append(lines, r.groupNotes(g, part)...)
 	}
 	return discord.Embed{Title: title, Description: strings.Join(lines, "\n"), Color: discordfmt.ColorBlue}
+}
+
+// groupTitle is the title of a hint that starts with a group.
+func groupTitle(g hintGroup) func(names string) core.Msg {
+	switch g {
+	case groupSite:
+		return msgHintSiteOnly
+	case groupFixed:
+		return msgHintFixedOnly
+	case groupRemoved:
+		return msgHintRemoved
+	default:
+		return msgHint
+	}
+}
+
+// groupHeading is the heading of a group after another: the open issues and removed extensions' never are.
+func groupHeading(g hintGroup) core.Msg {
+	if g == groupFixed {
+		return msgHintFixed()
+	}
+	return msgHintSite()
+}
+
+// groupNotes are the lines after a group's issues: that a site problem needs no report, the versions to be
+// on, or when the extensions were removed.
+func (r *renderer) groupNotes(g hintGroup, issues []HintIssue) []string {
+	switch g {
+	case groupSite:
+		return []string{r.text(msgHintSiteNote())}
+	case groupFixed:
+		return r.extensionLines(issues, func(h *HintIssue, i int) core.Msg {
+			return msgHintVersion(r.text(msgFixedExtension(short(h.Extensions[i], maxHintName), short(h.Versions[i], maxVersion))))
+		})
+	case groupRemoved:
+		return r.extensionLines(issues, func(h *HintIssue, i int) core.Msg {
+			return msgHintRemovedNote(short(h.Extensions[i], maxHintName), discordfmt.Date(h.Removed[i]))
+		})
+	default:
+		return nil
+	}
 }
 
 // extensionNames are the names of the extensions issues are about, each once.
@@ -266,14 +338,14 @@ func (r *renderer) hintLine(h *HintIssue, named bool) string {
 	}), line))
 }
 
-// versionLines are the versions to be on, a line per extension of the fixed issues.
-func (r *renderer) versionLines(fixed []HintIssue) []string {
+// extensionLines are a line per extension of issues, of its first issue there.
+func (r *renderer) extensionLines(issues []HintIssue, line func(h *HintIssue, i int) core.Msg) []string {
 	var names, lines []string
-	for i := range fixed {
-		for j, n := range fixed[i].Extensions {
+	for i := range issues {
+		for j, n := range issues[i].Extensions {
 			if all := distinctNames(append(names, n)); len(all) > len(names) {
 				names = all
-				lines = append(lines, r.text(msgHintVersion(r.text(msgFixedExtension(short(n, maxHintName), short(fixed[i].Versions[j], maxVersion))))))
+				lines = append(lines, r.text(line(&issues[i], j)))
 			}
 		}
 	}

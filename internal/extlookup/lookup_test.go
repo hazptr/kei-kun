@@ -833,7 +833,7 @@ func TestAnswerPseudo(t *testing.T) {
 	for _, c := range []extindex.Content{extindex.ContentSafe, extindex.ContentNSFW} {
 		texts = append(texts, p.Text(msgContent(string(c))))
 	}
-	rm := removedEmbed(p.Text, &f)
+	rm := removedEmbed(p.Text, &f, nil)
 	list := listEmbed(p.Text, []extindex.Found{f, f}, 12)
 	texts = append(texts, rm.Description, list.Title, list.Description,
 		answerMessage(p.Text, &answer{}).Content,

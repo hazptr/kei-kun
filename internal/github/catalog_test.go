@@ -40,6 +40,25 @@ type fakeCatalog struct {
 	listed map[string][]extindex.Listing
 	every  time.Duration
 	logErr error
+
+	// gone are the removed extensions Removed finds, each removed at goneAt, and goneReads its calls.
+	gone      []extmatch.Extension
+	goneAt    map[string]time.Time
+	goneReads int
+	goneErr   error
+}
+
+func (f *fakeCatalog) Removed(_ context.Context, since time.Time) ([]extmatch.Extension, map[string]time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.goneReads++
+	var out []extmatch.Extension
+	for _, e := range f.gone {
+		if f.goneAt[e.Pkg].After(since) {
+			out = append(out, e)
+		}
+	}
+	return out, f.goneAt, f.goneErr
 }
 
 func (f *fakeCatalog) Changes(_ context.Context, _ db.DBTX, after int64, limit int) ([]extindex.ChangeSet, int64, error) {
@@ -186,8 +205,8 @@ func issuesText(is extissues.Issues, ok bool) string {
 		return "not ok"
 	}
 	parts := []string{fmt.Sprint(is.Count) + ":"}
-	for _, t := range is.Top {
-		parts = append(parts, fmt.Sprintf("%s#%d", t.Repo, t.Number))
+	for i := range is.Top {
+		parts = append(parts, fmt.Sprintf("%s#%d", is.Top[i].Repo, is.Top[i].Number))
 	}
 	return strings.Join(parts, " ")
 }

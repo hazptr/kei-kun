@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { Labels } from "@/api/gen/github";
 import type { Channels, Group, Index, Revision, Roles } from "@/api/gen/settingsapi";
 import { type Api, useApi } from "@/app/api";
 import { useInstall, useReread } from "@/app/form-base";
@@ -8,6 +9,8 @@ import {
   channelsPath,
   groupsKey,
   groupsPath,
+  labelsKey,
+  labelsPath,
   type Names,
   revisionPath,
   rolesKey,
@@ -53,8 +56,8 @@ export function useRereadGroup(name: string): () => Promise<Group | undefined> {
   return useReread<Index, Group>(groupsKey, (i) => i.groups.find((g) => g.name === name));
 }
 
-/** The pickers' channels and roles, loaded only when a form has such a field. */
-export function usePickers(needChannels: boolean, needRoles: boolean) {
+/** The pickers' channels, roles and issue labels, loaded only when a form has such a field. */
+export function usePickers(needChannels: boolean, needRoles: boolean, needLabels = false) {
   const api = useApi();
   const channels = useQuery({
     queryKey: channelsKey,
@@ -68,11 +71,17 @@ export function usePickers(needChannels: boolean, needRoles: boolean) {
     enabled: needRoles,
     refetchInterval: pollEvery(slowPollMs),
   });
+  const labels = useQuery({
+    queryKey: labelsKey,
+    queryFn: ({ signal }) => api.get<Labels>(labelsPath, signal),
+    enabled: needLabels,
+    refetchInterval: pollEvery(slowPollMs),
+  });
   const names: Names = {
     channels: channels.data?.channels ?? [],
     roles: roles.data?.roles ?? [],
   };
-  return { names, channels, roles };
+  return { names, channels, roles, labels };
 }
 
 export type Pickers = ReturnType<typeof usePickers>;

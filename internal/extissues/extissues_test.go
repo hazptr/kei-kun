@@ -37,11 +37,7 @@ func text(s *extissues.Snapshot, pkg string) string {
 	if !ok {
 		return "not held"
 	}
-	out := fmt.Sprintf("%s %d:", e.Name, e.Issues.Count)
-	for _, i := range e.Issues.Top {
-		out += fmt.Sprintf(" #%d", i.Number)
-	}
-	return out
+	return strings.TrimSuffix(fmt.Sprintf("%s %d: %s", e.Name, e.Issues.Count, numbers(e.Issues.Top)), " ")
 }
 
 // The top keeps the newest 3 of an extension's issues, a tie keeping the one met first; the count
@@ -210,5 +206,112 @@ func TestService(t *testing.T) {
 	}
 	if _, ok := svc.OpenIssues("example.unknown"); ok {
 		t.Error("a package the snapshot doesn't hold is ok")
+	}
+}
+
+// numbers are issues as "#n #n …".
+func numbers(issues []extissues.Issue) string {
+	out := make([]string, len(issues))
+	for i := range issues {
+		out[i] = fmt.Sprintf("#%d", issues[i].Number)
+	}
+	return strings.Join(out, " ")
+}
+
+// The newest 3 closed site problems are kept by closing, apart from the open and fixed issues; of packages
+// that share a name none is listed unless all are about it.
+func TestSnapshotSite(t *testing.T) {
+	t.Parallel()
+	const twin = "example.twin"
+	s := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{
+		{Pkg: scans, Names: []string{"Example Scans"}},
+		{Pkg: reader, Names: []string{"Other Reader"}},
+		{Pkg: twin, Names: []string{"example scans"}},
+	}, nil), true)
+	for _, tt := range []struct {
+		n      int
+		closed time.Time
+		pkgs   []string
+		listed bool
+	}{
+		{1, at(1), []string{reader}, true},
+		{2, at(4), []string{reader}, true},
+		{3, at(2), []string{reader, scans}, true}, // its twin is not in it
+		{4, at(3), []string{reader, scans, twin}, true},
+		{5, at(9), []string{scans}, false},
+		{6, at(9), nil, false},
+	} {
+		it := extissues.Issue{Key: "example-org/app", Repo: "Example-Org/App", Number: tt.n, Title: "T", Closed: tt.closed, Site: true}
+		if got := s.AddSite(&it, tt.pkgs); got != tt.listed {
+			t.Errorf("AddSite(#%d) = %v, want %v", tt.n, got, tt.listed)
+		}
+	}
+	for pkg, want := range map[string]string{reader: "#2 #4 #3", scans: "#4", twin: "#4"} {
+		e, _ := s.Extension(pkg)
+		if got := numbers(e.Site); got != want || e.Issues.Count != 0 || len(e.Fixed) != 0 {
+			t.Errorf("%s = %q, %d open, %d fixed; want %q alone", pkg, got, e.Issues.Count, len(e.Fixed), want)
+		}
+	}
+	e, _ := s.Extension(scans)
+	want := extissues.Issue{
+		Key: "example-org/app", Repo: "Example-Org/App", Number: 4, Title: "T", Site: true,
+		URL: "https://github.com/Example-Org/App/issues/4", Closed: at(3),
+	}
+	if e.Site[0] != want {
+		t.Errorf("issue = %+v, want %+v", e.Site[0], want)
+	}
+}
+
+// A removed extension is found by its own names alone: a name a listed one has, or that contains one, is
+// left out, and the whole extension when it is its display name.
+func TestSnapshotRemoved(t *testing.T) {
+	t.Parallel()
+	exts := make([]extmatch.Extension, 0, extmatch.MaxShared+3)
+	exts = append(exts, extmatch.Extension{Pkg: scans, Names: []string{"Example Scans"}}, extmatch.Extension{Pkg: reader, Names: []string{"Other Reader"}})
+	for i := range extmatch.MaxShared + 1 { // a name so many share finds nothing
+		exts = append(exts, extmatch.Extension{Pkg: fmt.Sprintf("example.shared%d", i), Names: []string{"Shared Name"}})
+	}
+	s := extissues.NewSnapshot(extissues.NewCatalog(exts, nil), true)
+	if s.Gone() != nil || s.Gone().Find("Gone Comics") != nil || s.Gone().Screen([]string{"Gone Comics"}) != nil {
+		t.Error("removed extensions before SetRemoved")
+	}
+	pkgs, dates := map[string][]string{
+		"example.gone":   {"Gone Comics", "Gone Mirror", "Example Scans"},
+		"example.moved":  {"example scans", "Moved Source"},
+		"example.inside": {"Example Scans Plus"},
+		"example.shared": {"shared name", "Side Source"},
+		"example.quiet":  {"Quiet Comics"},
+		"example.none":   nil,
+		reader:           {"Older Reader"},
+	}, map[string]time.Time{}
+	gone := make([]extmatch.Extension, 0, len(pkgs))
+	for pkg, names := range pkgs {
+		gone, dates[pkg] = append(gone, extmatch.Extension{Pkg: pkg, Names: names}), at(1)
+	}
+	s.SetRemoved(gone, dates, []string{"quiet comics"})
+	for text, want := range map[string][]string{
+		"Gone Comics": {"example.gone"}, "gone mirror": {"example.gone"}, "Example Scans": nil, "Moved Source": nil,
+		"Example Scans Plus": nil, "Side Source": nil, "Quiet Comics": nil, "Older Reader": nil,
+	} {
+		if got := s.Gone().Find(text); !slices.Equal(got, want) {
+			t.Errorf("Find(%q) = %v, want %v", text, got, want)
+		}
+	}
+	for n := 1; n <= 4; n++ {
+		s.AddRemoved(&extissues.Issue{Key: "example-org/app", Repo: "Example-Org/App", Number: n, Title: "T", Closed: at(n), Site: true}, []string{"example.gone"})
+	}
+	svc := extissues.New()
+	if got := svc.RemovedWith("example.gone"); got != nil {
+		t.Errorf("before the first snapshot: %v", got)
+	}
+	svc.Publish(s)
+	if got := numbers(svc.RemovedWith("example.gone")); got != "#4 #3 #2" {
+		t.Errorf("RemovedWith = %q", got)
+	}
+	if r, ok := s.Removed("example.gone"); !ok || r.Name != "Gone Comics" || !r.At.Equal(at(1)) {
+		t.Errorf("Removed = %+v, %v", r, ok)
+	}
+	if _, ok := s.Removed(scans); ok || len(svc.RemovedWith("example.quiet")) != 0 {
+		t.Errorf("a listed one %v, one without issues %v", ok, svc.RemovedWith("example.quiet"))
 	}
 }

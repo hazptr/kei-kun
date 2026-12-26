@@ -176,14 +176,14 @@ func (m *Module) storeMentions(ctx context.Context, j *mentionJob) error {
 }
 
 // hintedMentions stores the open issues of a hint sent in a thread under fixed_channels: the thread
-// waits for them, nobody is pinged. A fixed one's version is out, and the hint said so.
+// waits for them, nobody is pinged. Of the others, and of removed extensions, the hint said what there is.
 func (m *Module) hintedMentions(ctx context.Context, s *Settings, j *hintJob, hint snowflake.ID, issues []hintIssue) error {
 	if _, ok := m.under(s.FixedChannels, j.channel); !ok || !m.fixing(s) {
 		return nil
 	}
 	refs := make([]refKey, 0, len(issues))
 	for i := range issues {
-		if !issues[i].fixed() {
+		if issues[i].open() {
 			refs = append(refs, refKey{issues[i].issue.Key, issues[i].issue.Number})
 		}
 	}

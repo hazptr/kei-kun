@@ -32,11 +32,7 @@ func listing(url string, code int64, at time.Time) extindex.Listing {
 // fixedText is what the published snapshot holds of pkg's fixed issues, as "version #n #n …"; "" for none.
 func (h *hintsHarness) fixedText(pkg string) string {
 	e, _ := h.m.issues.Current().Extension(pkg)
-	out := e.Version
-	for _, i := range e.Fixed {
-		out += fmt.Sprintf(" #%d", i.Number)
-	}
-	return out
+	return strings.TrimSpace(e.Version + " " + numbers(e.Fixed))
 }
 
 // newerCase is a package's listings and what they say of an issue closed at the test's time.

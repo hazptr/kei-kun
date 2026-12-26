@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex/internal/queries"
@@ -42,6 +43,36 @@ func (s *Service) Extensions(ctx context.Context) (exts []extmatch.Extension, cu
 		}
 		if len(rows) < catalogPage {
 			return r.exts, false, nil
+		}
+		afterURL, afterPkg = rows[len(rows)-1].Url, rows[len(rows)-1].Pkg
+	}
+}
+
+// Removed are the extensions removed after since that no stored repository lists now, with their names as
+// Extensions gives them, and when each was removed: the latest time when several repositories did. The read
+// has Extensions' order and bounds, and stops at one without a word.
+func (s *Service) Removed(ctx context.Context, since time.Time) (exts []extmatch.Extension, at map[string]time.Time, err error) {
+	r := catalogReader{budget: extmatch.NewBudget(), at: map[string]int{}, seen: map[string]struct{}{}}
+	at = map[string]time.Time{}
+	var afterURL, afterPkg string
+	for {
+		rows, err := queries.New().RemovedPage(ctx, s.pool, queries.RemovedPageParams{
+			GuildID: db.ID64(s.guild), Since: since, AfterUrl: afterURL, AfterPkg: afterPkg, MaxRows: catalogPage,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("list removed packages: %w", err)
+		}
+		for i := range rows {
+			p := &rows[i]
+			if !r.add(p.Pkg, extmatch.Names(p.Name, p.SourceNames)) {
+				return r.exts, at, nil
+			}
+			if p.RemovedAt.After(at[p.Pkg]) {
+				at[p.Pkg] = p.RemovedAt
+			}
+		}
+		if len(rows) < catalogPage {
+			return r.exts, at, nil
 		}
 		afterURL, afterPkg = rows[len(rows)-1].Url, rows[len(rows)-1].Pkg
 	}

@@ -22,7 +22,10 @@ type fakeFinder struct {
 	mu     sync.Mutex
 	issues map[string]extissues.Issues // a package missing: ok false
 	asked  []string
+	with   map[string][]extissues.Issue // of removed packages
 }
+
+func (f *fakeFinder) RemovedWith(pkg string) []extissues.Issue { return f.with[pkg] }
 
 func (f *fakeFinder) OpenIssues(pkg string) (extissues.Issues, bool) {
 	f.mu.Lock()
@@ -228,6 +231,41 @@ func TestExtOpenIssues(t *testing.T) {
 	}
 }
 
+// TestExtRemovedWith: a removed package's answer has the site problems it was removed with below its line,
+// at most three, within Discord's limits.
+func TestExtRemovedWith(t *testing.T) {
+	t.Parallel()
+	const old = "org.test.en.oldexample"
+	f := &fakeFinder{}
+	e := newExtEnvWith(t, f)
+	e.seedExt()
+	const line = "**Old Example** 1.3.0: removed <t:1765000000:D>."
+	for _, tt := range []struct {
+		name string
+		with []extissues.Issue
+		want string
+	}{
+		{"none", nil, line},
+		{
+			"two",
+			[]extissues.Issue{issue(2, "Old Example 502"), issue(1, "Old Example is down")},
+			line + "\n[example-org/app#2](https://github.com/example-org/app/issues/2) Old Example 502" +
+				"\n[example-org/app#1](https://github.com/example-org/app/issues/1) Old Example is down",
+		},
+	} {
+		f.with = map[string][]extissues.Issue{old: tt.with}
+		mc := e.ext(extOpts{name: "old example"})
+		if len(mc.Embeds) != 1 || mc.Embeds[0].Description != tt.want {
+			t.Errorf("%s: %+v, want %q", tt.name, mc.Embeds, tt.want)
+		}
+	}
+	w, worst := worstPackage(), worstIssues()
+	w.RemovedAt = &time.Time{}
+	if em := removedEmbed(core.Msg.English, &w, worst.Top); discordfmt.Units(em.Description) > 4096 || strings.Count(em.Description, "\n") > maxIssues {
+		t.Errorf("worst: %d units:\n%s", discordfmt.Units(em.Description), em.Description)
+	}
+}
+
 // index makes f the GitHub module's map in small (ADR 0011 §8) over one fixture: each issue
 // (newest first) listed under every package the catalog's matcher finds in its title, as hints
 // find them; ok for every package the catalog holds.
@@ -239,12 +277,12 @@ func (f *fakeFinder) index(exts []extmatch.Extension, issues []extissues.Issue) 
 	for _, e := range exts {
 		f.issues[e.Pkg] = extissues.Issues{}
 	}
-	for _, is := range issues {
-		for _, p := range m.Find(is.Title) {
+	for i := range issues {
+		for _, p := range m.Find(issues[i].Title) {
 			e := f.issues[p]
 			e.Count++
 			if len(e.Top) < maxIssues {
-				e.Top = append(e.Top, is)
+				e.Top = append(e.Top, issues[i])
 			}
 			f.issues[p] = e
 		}

@@ -464,6 +464,49 @@ func msgHintFixedOnly(names string) core.Msg {
 	}
 }
 
+// msgHintRemoved: "Removed: {names}"
+func msgHintRemoved(names string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_removed",
+		Args:    []core.Arg{{Name: "names", Value: names}},
+		Pattern: "Removed: {names}",
+	}
+}
+
+// msgHintRemovedNote: "**{extension}** was removed on {date} because its site is down or broken."
+func msgHintRemovedNote(extension, date string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_removed_note",
+		Args:    []core.Arg{{Name: "extension", Value: extension}, {Name: "date", Value: date}},
+		Pattern: "**{extension}** was removed on {date} because its site is down or broken.",
+	}
+}
+
+// msgHintSite: "**Site problem**"
+func msgHintSite() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_site",
+		Pattern: "**Site problem**",
+	}
+}
+
+// msgHintSiteNote: "Reported as a problem with the site, not the extension. No need to report it again."
+func msgHintSiteNote() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_site_note",
+		Pattern: "Reported as a problem with the site, not the extension. No need to report it again.",
+	}
+}
+
+// msgHintSiteOnly: "Site problem: {names}"
+func msgHintSiteOnly(names string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_site_only",
+		Args:    []core.Arg{{Name: "names", Value: names}},
+		Pattern: "Site problem: {names}",
+	}
+}
+
 // msgHintVersion: "Make sure you're on {extension} or newer."
 func msgHintVersion(extension string) core.Msg {
 	return core.Msg{
@@ -751,5 +794,23 @@ func msgWouldFixed(issue, extensions string) core.Msg {
 		ID:      "github.would_fixed",
 		Args:    []core.Arg{{Name: "issue", Value: issue}, {Name: "extensions", Value: extensions}},
 		Pattern: "{issue} (fixed: {extensions})",
+	}
+}
+
+// msgWouldRemoved: "{issue} (removed: {extensions})"
+func msgWouldRemoved(issue, extensions string) core.Msg {
+	return core.Msg{
+		ID:      "github.would_removed",
+		Args:    []core.Arg{{Name: "issue", Value: issue}, {Name: "extensions", Value: extensions}},
+		Pattern: "{issue} (removed: {extensions})",
+	}
+}
+
+// msgWouldSite: "{issue} (site problem)"
+func msgWouldSite(issue string) core.Msg {
+	return core.Msg{
+		ID:      "github.would_site",
+		Args:    []core.Arg{{Name: "issue", Value: issue}},
+		Pattern: "{issue} (site problem)",
 	}
 }

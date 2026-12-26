@@ -687,6 +687,67 @@ func (q *Queries) PurgedThrough(ctx context.Context, db DBTX, guildID int64) (in
 	return column_1, err
 }
 
+const removedPage = `-- name: RemovedPage :many
+SELECT p.url, p.pkg, p.name, p.removed_at::timestamptz AS removed_at,
+       ARRAY(SELECT DISTINCT s ->> 'name' FROM jsonb_array_elements(p.sources) AS s
+             WHERE s ->> 'name' IS NOT NULL ORDER BY 1)::text[] AS source_names
+FROM extindex_packages p
+WHERE p.guild_id = $1 AND p.removed_at > $2::timestamptz
+  AND (p.url, p.pkg) > ($3::text, $4::text)
+  AND NOT EXISTS (SELECT 1 FROM extindex_packages l WHERE l.guild_id = p.guild_id AND l.pkg = p.pkg AND l.removed_at IS NULL)
+ORDER BY p.url, p.pkg
+LIMIT $5
+`
+
+type RemovedPageParams struct {
+	GuildID  int64
+	Since    time.Time
+	AfterUrl string
+	AfterPkg string
+	MaxRows  int32
+}
+
+type RemovedPageRow struct {
+	Url         string
+	Pkg         string
+	Name        string
+	RemovedAt   time.Time
+	SourceNames []string
+}
+
+// CatalogPage of the packages removed after since that no repository lists.
+func (q *Queries) RemovedPage(ctx context.Context, db DBTX, arg RemovedPageParams) ([]RemovedPageRow, error) {
+	rows, err := db.Query(ctx, removedPage,
+		arg.GuildID,
+		arg.Since,
+		arg.AfterUrl,
+		arg.AfterPkg,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RemovedPageRow
+	for rows.Next() {
+		var i RemovedPageRow
+		if err := rows.Scan(
+			&i.Url,
+			&i.Pkg,
+			&i.Name,
+			&i.RemovedAt,
+			&i.SourceNames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchPackages = `-- name: SearchPackages :many
 SELECT p.id, p.url, p.pkg, p.name, p.version, p.code, p.langs, f.repo_name,
        (CASE

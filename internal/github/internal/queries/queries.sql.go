@@ -889,6 +889,42 @@ func (q *Queries) HintThread(ctx context.Context, db DBTX, arg HintThreadParams)
 	return i, err
 }
 
+const issueLabels = `-- name: IssueLabels :many
+SELECT l.label::text AS label
+FROM github_items i, unnest(i.labels) AS l (label)
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
+GROUP BY l.label
+ORDER BY count(*) DESC, l.label
+LIMIT $3
+`
+
+type IssueLabelsParams struct {
+	GuildID int64
+	Repo    string
+	MaxRows int32
+}
+
+// The labels on the issues (not pull requests) of repo as spelled there, most used first.
+func (q *Queries) IssueLabels(ctx context.Context, db DBTX, arg IssueLabelsParams) ([]string, error) {
+	rows, err := db.Query(ctx, issueLabels, arg.GuildID, arg.Repo, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var label string
+		if err := rows.Scan(&label); err != nil {
+			return nil, err
+		}
+		items = append(items, label)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAsks = `-- name: ListAsks :many
 SELECT a.repo, a.number, a.message_id, a.hint, a.asker_id, a.asked_at
 FROM github_asks a
@@ -1627,6 +1663,73 @@ func (q *Queries) SimilarItems(ctx context.Context, db DBTX, arg SimilarItemsPar
 			&i.Title,
 			&i.State,
 			&i.StateReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const siteIssues = `-- name: SiteIssues :many
+SELECT number, title, form_value, labels, state_reason, created_at, updated_at, closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND NOT is_pr AND labels && $3::text[]
+  AND (state = 'open' OR state_reason <> 'duplicate' AND closed_at > $4::timestamptz
+                         AND updated_at > $4::timestamptz)
+ORDER BY closed_at DESC NULLS FIRST, number DESC
+LIMIT $5
+`
+
+type SiteIssuesParams struct {
+	GuildID int64
+	Repo    string
+	Labels  []string
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+type SiteIssuesRow struct {
+	Number      int32
+	Title       string
+	FormValue   string
+	Labels      []string
+	StateReason string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ClosedAt    *time.Time
+}
+
+// The issues (not pull requests) of repo with one of labels, spelled as stored, that are open or were
+// closed after cutoff other than as a duplicate: open ones first, then the newest closing, at most max_rows.
+// updated_at only lets the index narrow them, as in FixedIssues.
+func (q *Queries) SiteIssues(ctx context.Context, db DBTX, arg SiteIssuesParams) ([]SiteIssuesRow, error) {
+	rows, err := db.Query(ctx, siteIssues,
+		arg.GuildID,
+		arg.Repo,
+		arg.Labels,
+		arg.Cutoff,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SiteIssuesRow
+	for rows.Next() {
+		var i SiteIssuesRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.FormValue,
+			&i.Labels,
+			&i.StateReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -383,7 +383,7 @@ fails the run, and the host restarts the job with its backoff).
   extensions, names and cut) or `hint_ignore` differs from the published map's; otherwise it is
   reused. A change in the extension repositories shows at the next read.
 - **From the published matcher**, without reading the catalog: when the `match` `on` repositories,
-  their rows' use, their names, whether their backfill listed a page, their `skip_labels` or `hint_fixed_days` changed
+  their rows' use, their names, whether their backfill listed a page, their `skip_labels`, `site_labels` or `hint_fixed_days` changed
   (the labels are stored: nothing is fetched); and when an item
   write changed an open issue (one that is open or was: the sync job's upsert counts them, a live
   lookup's too, a resync's deletion and rows dropped with their repository count as such), no sooner
@@ -396,7 +396,8 @@ the deadline) keeps the published map and the reason to rebuild.
 
 **Readers** (`extissues.Service`) take `Current`, one snapshot for all their calls: `Find` (the packages
 a text names), `Screen` (those the lines read in an image name), `Extension` (a package's name, count,
-up to 3 open issues, up to 3 fixed ones and their version), `Open` (the numbers of all its open issues in a repository, for
+up to 3 open issues, up to 3 fixed ones and their version, up to 3 closed [site problems](#site-problems)), `Gone` and
+`Removed` (the [removed extensions](#site-problems): their matcher, and one's name, date and up to 3 issues), `Open` (the numbers of all its open issues in a repository, for
 [likely duplicates](filing.md#duplicates)) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
 them so. `/ext` uses
 `OpenIssues(pkg)`, the count and up to 3 issues, `ok` false when there is nothing to count: nothing
@@ -433,6 +434,33 @@ two checks at most three polls (15 minutes if longer) apart. No line for:
 Per extension the map keeps the version and the newest 3 closings. Closed by hand counts as completed: only fixed
 replies ask GitHub what closed an issue. A new version, a rollback, a removal or a changed label shows at the next
 catalog read, at most 10 minutes later, and so does an issue's end after `hint_fixed_days`.
+
+### Site problems
+
+An issue, not a pull request, with one of its repository's `site_labels` (*Site problem labels*) and none of its
+`skip_labels` is a problem with the site, not the extension (`siteproblems.go`). Labels compare as ignored ones do. Hints show
+them apart. Without `site_labels` nothing is read for this.
+
+| | Extension listed, issue open | Extension listed, issue closed | Extension removed |
+|---|---|---|---|
+| Matched | as any open issue | as [fixed ones](#fixed-issues) | as fixed ones, against removed names alone; not when the form answer names one listed extension |
+| Which | all | closed as not planned | open, or closed other than as a duplicate; opened before the removal, closed at most 7 days before it |
+| Until | closed | 7 days after the closing, or a version first listed after it | 90 days after the removal, or listed again |
+| Shown in | hints; `/ext`, auto responses and filing as any open issue | hints | hints, `/ext` |
+
+- **Removed** is what `extindex` says (`Removed`, [extensions.md](extensions.md#calls)): in none of the extension
+  repositories, since the latest date one removed it. A name that finds a listed extension is left out, and the whole
+  extension when it is its display name. A longer listed name that holds a removed one isn't it. Names in `hint_ignore` are left out too.
+- **A closed one** isn't listed under an extension that shares its display name with another, unless the issue is about both.
+- **Its label** decides at the next build: a change on an open issue shows within a minute, on a closed one at the next
+  catalog read, at most 10 minutes later. That holds for removals and the ends in the table too. A label renamed on
+  GitHub keeps its old name on the stored issues until GitHub updates them: both belong in the setting.
+- **Bounds**: per repository the open ones, then the newest closings, 1000 in all; the spellings of a label are found
+  among the 10 000 most used. Measured (`TestScaleCatalogSite`): over 22 000 items, 2200 of them site problems, with 600
+  removed extensions, the build takes about 60 ms more and the map 0.7 MiB.
+
+**The labels to pick from**: `GET /api/m/github/labels` (`settings.view`) lists the labels on each repository's stored issues,
+most used first, at most 200, without those the setting can't hold (one with `|`).
 
 ## Replies
 
@@ -496,9 +524,14 @@ counts the items), the repository as author line, then up to 10 lines `[#123](ur
 Scans and Other Reader`) and each line starts with the name of its own, or both: `Other Reader:
 [owner/name#123](url) <title>`. Two extensions of one name show it once, in the title only. An extension
 none of the issues is about isn't named. [Fixed issues](#fixed-issues) follow the open ones, in the same 3 lines, under
-`**Recently fixed**`; after them `Make sure you're on **Example Scans 1.6.33** or newer.`, once per extension. The title
-names only the extensions with open issues; without any it is `Recently fixed: Example Scans`. The hint never says that
-it is the same problem.
+`**Recently fixed**`; after them `Make sure you're on **Example Scans 1.6.33** or newer.`, once per extension.
+[Site problems](#site-problems) stand between the two, under `**Site problem**`, open ones first, and end with `Reported as a problem
+with the site, not the extension. No need to report it again.` The title names only the extensions of the first group:
+without open issues it is `Site problem: Example Scans`, without those either `Recently fixed: Example Scans`. The hint
+never says that it is the same problem.
+
+Of removed extensions the hint is `Removed: Gone Comics`, the issues' lines, and `**Gone Comics** was removed on <date>
+because its site is down or broken.`, once per extension.
 
 **Links** are made only to `https://github.com/` URLs of at most 200 bytes of letters, digits and `-._/`
 (GitHub's `html_url` always is one), so a link can't break out of its markdown or point elsewhere; any
@@ -638,11 +671,12 @@ and hints don't make it Degraded.
 
 ## Support hints
 
-In `hint_channels` (text and forum channels) and the threads under them, a member who names one or
-two extensions that have open or recently fixed issues gets a reply pointing at them ([The hint](#replies)): `Open issues
-with Example Scans` and up to 3 links, and for fixed ones the version to be on. `hints` on (or in Shadow, below), a token, at least
-one repository and a published snapshot ([Catalog](#catalog)) are needed. Only members' text is read,
-as for references: default messages and replies, not from bots, webhooks or the system.
+In `hint_channels` (text and forum channels) and the threads under them, a member who names one or two extensions that
+have open issues, [site problems](#site-problems) or recently fixed issues, or that were removed because of one, gets a
+reply pointing at them ([The hint](#replies)): `Open issues with Example Scans` and up to 3 links, and for fixed ones
+the version to be on. `hints` on (or in Shadow, below), a token, at least one repository and a published snapshot
+([Catalog](#catalog)) are needed. Only members' text is read, as for references: default messages and replies, not from
+bots, webhooks or the system.
 
 **Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
 a guild or role the cache lacks, is in no scope, so is hinted and counted in `Member roles unknown`).
@@ -653,8 +687,13 @@ thread started from a text-channel message has no such starter, so its messages 
 
 **Which extensions**: the snapshot's matcher finds the extensions the text names. None, or three
 or more (a list, not a report), gets no hint. Their issues come from the snapshot, each once: the open ones,
-newest updated first across the extensions, then the [fixed ones](#fixed-issues), newest closing first, at most 3 in
-all. None gets no hint. What follows holds for both kinds alike, but for what one holds back (below).
+newest updated first across the extensions, then the [site problems](#site-problems), open ones first, then the [fixed
+ones](#fixed-issues), newest closing first, at most 3 in all. None gets no hint. What follows holds for all kinds alike,
+but for what one holds back (below).
+
+A text that names no listed extension is matched against the removed ones, one or two again; it gets their issues,
+newest first. A removed one without an issue doesn't keep the message's image from being read. On an image removed names
+count only when it shows no listed one.
 
 **Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
 message already points at an issue: any reference to a configured repository (the references'
@@ -677,7 +716,7 @@ a channel that is in both lists a message with a reference gets the reference re
 The three waits are settings; `0` is no such limit. A changed wait holds at once for the hints already
 given. An extension held back by a limit drops out of a message, which still gets a hint about its other one.
 
-A hint that shows only fixed issues of an extension holds back only its like: the first one with an open issue still
+A hint that shows only fixed issues of an extension, closed site problems or its removal holds back only its like: the first one with an open issue still
 goes out, in the thread (`github_hint_threads.open`; its 3 hints then count those with an open issue alone), for the
 member and in the channel, once the member's own wait is over. One with an open issue holds back both.
 
@@ -713,7 +752,7 @@ a thread's stored limits (read, never written, so in a thread nothing it would h
 later), takes the in-memory limits (forgotten at the first message naming an extension once hints are on, so
 no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and is counted in health
 (*Would hint*). A fixed issue reads `owner/name#123 (fixed: Example Scans 1.6.33)` in the log and in the
-shadow log. Nothing is queued.
+shadow log, a site problem `owner/name#123 (site problem)`, one of a removed extension `owner/name#123 (removed: Gone Comics)`. Nothing is queued.
 
 **Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent* and *From images* (those of them [from an image](#from-images)),
 since the start; in Shadow *Would hint*; the queue *Replies*;

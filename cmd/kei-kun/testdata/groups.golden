@@ -2532,7 +2532,7 @@
                   "key": "form_fields",
                   "kind": "string",
                   "label": "Extension fields",
-                  "help": "Issue form fields that name the extension, separated by |. Empty: only the title is read.",
+                  "help": "Issue form fields that name the extension. Empty: only the title is read.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 302,
@@ -2549,7 +2549,24 @@
                   "key": "skip_labels",
                   "kind": "string",
                   "label": "Ignored labels",
-                  "help": "Issues with one of these labels aren't used, separated by |.",
+                  "help": "Issues with one of these labels aren't used.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 509,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
+                },
+                {
+                  "key": "site_labels",
+                  "kind": "string",
+                  "label": "Site problem labels",
+                  "help": "The site has the problem, not the extension.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 509,

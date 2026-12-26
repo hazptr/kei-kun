@@ -46,7 +46,8 @@ The keys and limits are in [configuration.md](../configuration.md#github).
   0010](0010-extension-repository-announcements.md) §2). The first is the default for a bare `#123` and for search. Upper
   case is refused, since `Validate` can't rewrite a value; GitHub's own casing is what people see.
 - **Per repository**: `match` says whether its issues are about extensions, `form_fields` names up to 3 form labels, and an
-  issue with one of up to 10 `skip_labels` is tied to no extension.
+  issue with one of up to 10 `skip_labels` is tied to no extension. One with one of up to 10 `site_labels` is a problem
+  with the site (§9).
 - **References run in chosen channels** (`reference_scope` `selected`), since a bare `#123` is often just a number. `all` is
   for a server that wants every channel, later ones included, without listing them. Hint channels are always a list. A thread
   counts as its parent.
@@ -183,7 +184,7 @@ In `hint_channels` and their threads, a member's message gets a reply with up to
 1. **its text**, without §6's skipped text, names an extension. The first message of a forum post is read with the post's
    name. With no name in the text, its image is read ([ADR 0028](0028-text-in-images.md)).
 2. **It names one or two extensions.** Three are a list, not a report. In an image it must be exactly one.
-3. **They have issues** in the map: open ones first, newest updated first, then recently fixed ones.
+3. **They have issues** in the map: open ones first, newest updated first, then site problems, then recently fixed ones.
 4. **It doesn't already point at an issue**: a reference, or a link to any GitHub issue or pull request, quoted or not.
 
 A claimed message gets none, nor does a member of the scope `github.hint_exempt`: staff who name a known issue needn't hear
@@ -205,13 +206,25 @@ of it. The hint never says that it is the same problem.
     repositories that list different versions.
   - Who or what closed the issue isn't asked, so one closed by hand counts. A wrong line costs a member an update.
   - A hint with only fixed issues doesn't hold back one with an open issue, which is news; the reverse does.
+- **Site problems** (2026-12): many reports are about the site, down or changed, and nothing the extension's developers
+  can fix. An issue with one of the repository's `site_labels` says so under a heading of its own. Empty, nothing changes.
+  - An open one is an open issue in all else.
+  - A closed one of an extension that is still listed shows for 7 days when closed as not planned, until a new version.
+    Whether the site is back isn't known, so it can be wrong; later it mostly would be. It is in hints only: `/ext` and
+    filing state facts.
+  - **A removed extension** is told of for 90 days, with the date and the site problem it was removed with: members keep
+    asking where it went, and no listed extension has the name. The issue was opened before the removal and closed at
+    most 7 days before it, whatever the reason but as a duplicate; without one the bot stays silent, as it can't tell why.
+  - A listed extension always wins: a message naming one is about it, and a name it shares is its own.
+  - Closed ones and removals count against the limits as fixed ones do.
 - **From an image**, the card says so and is only sent as a reply: without the message nothing would show
   what it is about.
 
 ### 10. `/ext`'s open issues
 
 `/ext` shows the count of a package's open issues and up to 3 links, from the map of §8 by package, so it shows what a hint
-would. Without a map, or for a package past its bounds, the field is left out: no answer isn't "none".
+would. Without a map, or for a package past its bounds, the field is left out: no answer isn't "none". A removed package's
+answer has the site problems it was removed with (§9).
 
 ### 11. Storage, permissions, health
 

@@ -104,6 +104,18 @@ WHERE guild_id = $1 AND removed_at IS NULL
 ORDER BY url, pkg
 LIMIT sqlc.arg(max_rows);
 
+-- name: RemovedPage :many
+-- CatalogPage of the packages removed after since that no repository lists.
+SELECT p.url, p.pkg, p.name, p.removed_at::timestamptz AS removed_at,
+       ARRAY(SELECT DISTINCT s ->> 'name' FROM jsonb_array_elements(p.sources) AS s
+             WHERE s ->> 'name' IS NOT NULL ORDER BY 1)::text[] AS source_names
+FROM extindex_packages p
+WHERE p.guild_id = $1 AND p.removed_at > sqlc.arg(since)::timestamptz
+  AND (p.url, p.pkg) > (sqlc.arg(after_url)::text, sqlc.arg(after_pkg)::text)
+  AND NOT EXISTS (SELECT 1 FROM extindex_packages l WHERE l.guild_id = p.guild_id AND l.pkg = p.pkg AND l.removed_at IS NULL)
+ORDER BY p.url, p.pkg
+LIMIT sqlc.arg(max_rows);
+
 -- name: SearchPackages :many
 -- /ext autocomplete: listed packages of the given repositories passing the display filters
 -- (any_content, else content in contents; no langs, a package without languages, or one sharing

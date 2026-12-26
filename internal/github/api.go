@@ -6,7 +6,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
-// The Fixes page's API (ADR 0027 §6): paths and wire types. tygo turns this file into
+// The Fixes page's API (ADR 0027 §6) and what the repositories' label fields offer: paths and wire types. tygo turns this file into
 // web/src/api/gen/github.ts (tygo.yaml); it holds only types and constants that go on the wire.
 
 // The section's routes are under /api/m/github, with the filing half's.
@@ -14,6 +14,21 @@ import (
 // PathFixes is GET: the closed issues some channel asked about, a webapi.Page of Fix, the newest closing
 // first. Filters: status (one FixStatus), before (the cursor) and limit.
 const PathFixes = "/fixes"
+
+// PathLabels is GET: the labels on the repositories' stored issues, a Labels.
+const PathLabels = "/labels"
+
+// Labels are the labels each stored repository's issues have.
+type Labels struct {
+	Repositories []RepositoryLabels `json:"repositories"`
+}
+
+// RepositoryLabels are the labels on a repository's issues that a label setting can hold, as the most used
+// spelling has them: the most used first, at most 200.
+type RepositoryLabels struct {
+	Repo   string   `json:"repo"` // as the settings name it
+	Labels []string `json:"labels"`
+}
 
 // FixStatus is what came of a closed issue.
 type FixStatus string

@@ -189,6 +189,27 @@ WHERE guild_id = $1 AND repo = $2 AND state = 'closed' AND state_reason = 'compl
 ORDER BY closed_at DESC, number DESC
 LIMIT sqlc.arg(max_rows);
 
+-- name: SiteIssues :many
+-- The issues (not pull requests) of repo with one of labels, spelled as stored, that are open or were
+-- closed after cutoff other than as a duplicate: open ones first, then the newest closing, at most max_rows.
+-- updated_at only lets the index narrow them, as in FixedIssues.
+SELECT number, title, form_value, labels, state_reason, created_at, updated_at, closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND NOT is_pr AND labels && sqlc.arg(labels)::text[]
+  AND (state = 'open' OR state_reason <> 'duplicate' AND closed_at > sqlc.arg(cutoff)::timestamptz
+                         AND updated_at > sqlc.arg(cutoff)::timestamptz)
+ORDER BY closed_at DESC NULLS FIRST, number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: IssueLabels :many
+-- The labels on the issues (not pull requests) of repo as spelled there, most used first.
+SELECT l.label::text AS label
+FROM github_items i, unnest(i.labels) AS l (label)
+WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
+GROUP BY l.label
+ORDER BY count(*) DESC, l.label
+LIMIT sqlc.arg(max_rows);
+
 -- name: HintThread :one
 -- What a thread's stored hint limits decide on (ADR 0011 §9): the extensions hinted in it, and
 -- how many hints it got; of both, those with an open issue.

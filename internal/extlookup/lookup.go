@@ -59,6 +59,7 @@ type index interface {
 // extissues.Service. ok is false when there is nothing to count.
 type IssueFinder interface {
 	OpenIssues(pkg string) (is extissues.Issues, ok bool)
+	RemovedWith(pkg string) []extissues.Issue
 }
 
 // Module answers /ext from the extension index.
@@ -306,8 +307,11 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 }
 
 // addIssues gives a found package its open issues (ADR 0011 §10): none when there is nothing to
-// count.
+// count. A removed one gets the site problems it was removed with.
 func (m *Module) addIssues(a *answer) {
+	if a.removed != nil {
+		a.removedWith = m.issues.RemovedWith(a.removed.Package.Pkg)
+	}
 	if a.found == nil {
 		return
 	}

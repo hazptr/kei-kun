@@ -44,6 +44,7 @@ const (
 	fieldMatch      = "match"
 	fieldFormFields = "form_fields"
 	fieldSkipLabels = "skip_labels"
+	fieldSiteLabels = "site_labels"
 )
 
 // Bounds of the settings (ADR 0011 §2).
@@ -53,10 +54,10 @@ const (
 	maxAlias        = 20
 	maxFormFields   = 302 // three labels of maxFormLabel and two separators
 	maxFormLabels   = 3
-	maxFormLabel    = 100 // runes of one form_fields label
-	maxSkipLabels   = 10
-	maxSkipLabel    = maxLabel                                       // runes of one skip_labels label
-	maxSkipText     = maxSkipLabels*maxSkipLabel + maxSkipLabels - 1 // the most labels and their separators
+	maxFormLabel    = 100                                               // runes of one form_fields label
+	maxIssueLabels  = 10                                                // of skip_labels, and of site_labels
+	maxIssueLabel   = maxLabel                                          // runes of one
+	maxLabelsText   = maxIssueLabels*maxIssueLabel + maxIssueLabels - 1 // the most labels and their separators
 	maxChannels     = 25
 	maxHintIgnore   = 1000
 	maxIgnoreNames  = 200
@@ -67,7 +68,7 @@ const (
 	maxHintFixedDays      = 30
 )
 
-// labelSep separates form_fields' and skip_labels' labels; ignoreSep separates hint_ignore's names.
+// labelSep separates the labels of form_fields, skip_labels and site_labels; ignoreSep separates hint_ignore's names.
 const (
 	labelSep  = "|"
 	ignoreSep = ","
@@ -142,14 +143,20 @@ type Repository struct {
 	Match      MatchMode
 	FormFields string // issue-form labels separated by "|"; "" titles only
 	SkipLabels string // issue labels separated by "|": an open issue with one is tied to no extension; "" none
+	SiteLabels string // issue labels separated by "|": an issue with one is about the extension's site; "" none
 }
 
 // Labels are FormFields' labels, trimmed, empty ones dropped.
 func (r *Repository) Labels() []string { return splitTrim(r.FormFields, labelSep) }
 
 // SkippedLabels are SkipLabels' labels, folded as labels compare (foldLabel), empty ones dropped.
-func (r *Repository) SkippedLabels() []string {
-	out := splitTrim(r.SkipLabels, labelSep)
+func (r *Repository) SkippedLabels() []string { return foldedLabels(r.SkipLabels) }
+
+// SiteProblemLabels are SiteLabels' labels as SkippedLabels gives them.
+func (r *Repository) SiteProblemLabels() []string { return foldedLabels(r.SiteLabels) }
+
+func foldedLabels(raw string) []string {
+	out := splitTrim(raw, labelSep)
 	caser := cases.Fold()
 	for i := range out {
 		out[i] = foldLabel(caser, out[i])
@@ -201,7 +208,8 @@ func SettingsSpec() settings.Spec[Settings] {
 			{Value: string(MatchOn)}, {Value: string(MatchOff)},
 		}, settings.Opts{}),
 		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields, When: matched}),
-		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxSkipText, When: matched}),
+		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxLabelsText, When: matched}),
+		settings.String(fieldSiteLabels, func(r *Repository) *string { return &r.SiteLabels }, settings.Opts{Optional: true, MaxLen: maxLabelsText, When: matched}),
 	}
 	return settings.Spec[Settings]{
 		Name:    "github",
@@ -328,7 +336,10 @@ func (s Settings) validateRepositories() []error {
 		if err := checkLabels(field(fieldFormFields), r.FormFields, maxFormLabels, maxFormLabel); err != nil {
 			errs = append(errs, err)
 		}
-		if err := checkLabels(field(fieldSkipLabels), r.SkipLabels, maxSkipLabels, maxSkipLabel); err != nil {
+		if err := checkLabels(field(fieldSkipLabels), r.SkipLabels, maxIssueLabels, maxIssueLabel); err != nil {
+			errs = append(errs, err)
+		}
+		if err := checkLabels(field(fieldSiteLabels), r.SiteLabels, maxIssueLabels, maxIssueLabel); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -374,7 +385,7 @@ func shown(r rune) string {
 	return string(r)
 }
 
-// checkLabels applies form_fields' and skip_labels' rules: at most maxItems labels, each 1 to
+// checkLabels applies the rules of form_fields, skip_labels and site_labels: at most maxItems labels, each 1 to
 // maxRunes runes once trimmed, without control or format (Cf: zero-width, bidi) characters, unique after NFKC and case folding (how §5 compares them).
 func checkLabels(key, raw string, maxItems, maxRunes int) error {
 	if raw == "" {

@@ -164,3 +164,71 @@ func TestCatalogBounds(t *testing.T) {
 func catalogOf(pool *pgxpool.Pool, guild snowflake.ID) *Service {
 	return New(nil, nil, pool, guild, nil, time.Now, slog.New(slog.DiscardHandler))
 }
+
+// TestCatalogRemoved: the packages removed after a time that no repository lists, with the names of every
+// repository that removed them and the latest time.
+func TestCatalogRemoved(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	ctx := t.Context()
+	const second = "https://mirror.example.org/index.min.json"
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := syncFeeds(ctx, pool, testGuild, []string{testURL, second}); err != nil {
+		t.Fatal(err)
+	}
+	pkg := func(name string) Package {
+		return Package{
+			Pkg: "eu.example." + strings.ToLower(name), Name: "Example App: " + name + " Comics", Code: 1, Version: "1", Content: ContentSafe,
+			Sources: []Source{{ID: 1, Name: name + " Source"}},
+		}
+	}
+	store := func(url string, pkgs ...Package) {
+		t.Helper()
+		if err := storePackages(ctx, pool, testGuild, url, pkgs, now, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(url string, ago time.Duration, names ...string) {
+		t.Helper()
+		for _, n := range names {
+			if err := markRemoved(ctx, pool, testGuild, url, []string{pkg(n).Pkg}, now.Add(-ago)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	twice := pkg("Twice")
+	twice.Name = "Twice Mirror"
+	store(testURL, pkg("Listed"), pkg("Gone"), pkg("Old"), pkg("Twice"), pkg("Moved"), pkg("Back"))
+	store(second, twice, pkg("Moved"))
+	remove(testURL, time.Hour, "Gone", "Moved", "Back")
+	remove(testURL, 24*time.Hour, "Old")
+	remove(testURL, 3*time.Hour, "Twice")
+	remove(second, 2*time.Hour, "Twice")
+	store(testURL, pkg("Back"))
+	// More than a page of packages.
+	many := make([]Package, catalogPage+1)
+	for i := range many {
+		many[i] = pkg(fmt.Sprintf("Zz%03d", i))
+	}
+	store(testURL, many...)
+
+	exts, at, err := catalogOf(pool, testGuild).Removed(ctx, now.Add(-24*time.Hour))
+	want := []extmatch.Extension{
+		{Pkg: "eu.example.twice", Names: []string{"Twice Mirror", "Twice Source", "Twice Comics"}},
+		{Pkg: "eu.example.gone", Names: []string{"Gone Comics", "Gone Source"}},
+	}
+	if err != nil || !reflect.DeepEqual(exts, want) {
+		t.Errorf("Removed = %v, %v; want %v", exts, err, want)
+	}
+	for p, ago := range map[string]time.Duration{"eu.example.twice": 2 * time.Hour, "eu.example.gone": time.Hour} {
+		if !at[p].Equal(now.Add(-ago)) {
+			t.Errorf("%s removed at %v, want %v ago", p, at[p], ago)
+		}
+	}
+	for i := range many {
+		remove(testURL, time.Hour, fmt.Sprintf("Zz%03d", i))
+	}
+	if exts, _, err = catalogOf(pool, testGuild).Removed(ctx, now.Add(-24*time.Hour)); err != nil || len(exts) != len(many)+2 {
+		t.Errorf("over a page: %d, %v; want %d", len(exts), err, len(many)+2)
+	}
+}

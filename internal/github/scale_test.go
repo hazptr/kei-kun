@@ -3,6 +3,8 @@ package github
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
 	"testing"
@@ -395,6 +397,92 @@ func TestScaleCatalogFixed(t *testing.T) { //nolint:paralleltest // measures the
 	}
 	if held > scaleFixedHeap || took > scaleFixedBudget {
 		t.Errorf("held %.2f MiB in %v; budgets %.0f MiB, %v", mib(held), took, mib(scaleFixedHeap), scaleFixedBudget)
+	}
+}
+
+// scaleSiteHeap bounds what 600 removed extensions and the site problems of 90 days add to the map, and
+// scaleSiteBudget their build; the label list is within scaleLabelsBudget.
+const (
+	scaleSiteHeap     = 2 << 20
+	scaleSiteBudget   = time.Second
+	scaleLabelsBudget = 500 * time.Millisecond
+)
+
+// TestScaleCatalogSite: the heap and time that site_labels add to the map, over 22 000 items of three labels
+// each, one in ten a site problem, and 600 extensions removed lately; then the label list's time.
+func TestScaleCatalogSite(t *testing.T) { //nolint:paralleltest // measures the heap: a parallel test's allocations would count
+	testdb.Scale(t)
+	const items, removed = 22_000, 600
+	pool := testdb.Pool(t)
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	testdb.Seed(t, pool, "github_repos", []string{"guild_id", "repo", "repo_id", "full_name", "state", "checked_at", "since"},
+		1, func(int) []any { return []any{int64(testGuild), appRepo, int64(1), appRepo, "ok", now, now} })
+	all := scaleCatalog()
+	cat := &fakeCatalog{exts: all[:7400], listed: map[string][]extindex.Listing{}, gone: all[7400 : 7400+removed], goneAt: map[string]time.Time{}}
+	for _, e := range cat.exts {
+		cat.listed[e.Pkg] = []extindex.Listing{{URL: extRepo, Version: "1", At: now.Add(-365 * 24 * time.Hour)}}
+	}
+	closing := func(item int) time.Time { return now.Add(-time.Hour - time.Duration(item)*5*time.Minute) }
+	for i, e := range cat.gone {
+		cat.goneAt[e.Pkg] = closing(20*i + 10) // each with the item about it, below
+	}
+	cols := []string{"guild_id", "repo", "number", "is_pr", "title", "state", "state_reason", "labels", "created_at", "updated_at", "closed_at"}
+	testdb.Seed(t, pool, "github_items", cols, items, func(i int) []any {
+		closed, labels := closing(i), []string{"Bug", fmt.Sprintf("Label %d", i%500), "Other"}
+		if i%10 == 0 {
+			labels[0] = "Site down"
+		}
+		ext := i / 10
+		if ext%2 == 1 {
+			ext = 7400 + ext/2%removed
+		}
+		title := all[ext].Names[0] + " " + strings.Repeat("😀", 240)
+		return []any{int64(testGuild), appRepo, int32(items - i), false, title, "closed", "not_planned", labels, closed.Add(-90 * 24 * time.Hour), closed, closed}
+	})
+	if _, err := pool.Exec(t.Context(), "VACUUM ANALYZE github_items"); err != nil {
+		t.Fatal(err)
+	}
+	s := DefaultSettings()
+	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
+	s.Hints, s.HintFixedDays = HintsOn, 0
+	set := &settingstest.Live[Settings]{}
+	set.Set(s)
+	m := New(Deps{
+		Settings: set, Pool: pool, GuildID: testGuild, Token: "tok", Catalog: cat, Issues: extissues.New(),
+		Would: &shadowlogtest.Log{}, Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler),
+	})
+	build := func(labels string) (uint64, time.Duration) {
+		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, SiteLabels: labels}}
+		set.Set(s)
+		start := time.Now()
+		if err := m.catalogRun(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		took := time.Since(start)
+		return heapAfterGC(), took
+	}
+	without, plain := build("")
+	with, took := build("site down")
+	held, n, gone := int64(with)-int64(without), 0, 0
+	for _, e := range cat.exts {
+		x, _ := m.issues.Current().Extension(e.Pkg)
+		n += len(x.Site)
+	}
+	for _, e := range cat.gone {
+		gone += min(1, len(m.issues.RemovedWith(e.Pkg)))
+	}
+	start := time.Now()
+	offered, err := m.listLabels(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/labels", http.NoBody))
+	labels := time.Since(start)
+	if err != nil || len(offered.Repositories) != 1 || len(offered.Repositories[0].Labels) != maxOfferedLabels {
+		t.Fatalf("labels %+v, %v", offered, err)
+	}
+	t.Logf("%d site problems, %d of %d removed explained: built in %v (%v without), %.2f MiB; labels in %v", n, gone, removed, took, plain, mib(held), labels)
+	if n == 0 || gone < maxSiteIssues/2 {
+		t.Error("too few listed")
+	}
+	if held > scaleSiteHeap || took > plain+scaleSiteBudget || labels > scaleLabelsBudget {
+		t.Errorf("held %.2f MiB in %v, labels in %v; budgets %.0f MiB, %v, %v", mib(held), took, labels, mib(scaleSiteHeap), scaleSiteBudget, scaleLabelsBudget)
 	}
 }
 

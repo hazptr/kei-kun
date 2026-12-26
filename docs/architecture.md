@@ -140,7 +140,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `cardlook` | Stores how the server's cards look ([cards.md](cards.md)). |
 | `cases` | Numbers and stores moderation cases, posts them and sends members their DMs ([cases.md](cases.md)). |
 | `extindex` | Polls the extension repositories and keeps their packages and changes ([extensions.md](extensions.md)). |
-| `extissues` | Holds the open and recently fixed issues of each extension, published by `github`. |
+| `extissues` | Holds the open and recently fixed issues and site problems of each extension, and the extensions removed because of one, published by `github`. |
 | `githubapi` | The client for GitHub's API with `GITHUB_TOKEN`: its queues, limits and the token's state ([github.md](github.md#fetching)). |
 | `gwwatch` | Restarts the process when the gateway stays away though Discord can be reached, and spaces out the logins. |
 | `imagetext` | Has the text in images read by the image reader ([imagetext.md](imagetext.md)). |
@@ -463,7 +463,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `githubapi`: responses being read | one REST and one GraphQL, 16 MiB unpacked each | 32 MiB |
 | `github`: the issue numbers of open resyncs | 10 repositories, 500 pages of 100 | 8 MiB |
 | `github`: issues looked up and not found | 1000 | 1 MiB |
-| `extissues`: the extensions with their open and fixed issues | 20,000 extensions, 100,000 words; 3 open and 3 fixed issues each | 82 MiB; 164 MiB while it is rebuilt. Measured with 10 × 50,000 issues: 30 MiB |
+| `extissues`: the extensions with their open and fixed issues | 20,000 extensions, 100,000 words; 3 open issues, 3 fixed ones and 3 site problems each | 82 MiB; 164 MiB while it is rebuilt. Measured with 10 × 50,000 issues: 30 MiB |
 | `github`: the reply queue | 100 items, 1 MiB; hints at most half | 1.2 MiB |
 | `github`: the limits on references | 10,000 references, 10,000 members, 1000 channels | 4 MiB |
 | `github`: the limits on mentions | 10,000 members | 3 MiB |

@@ -3,6 +3,7 @@ package github
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -578,7 +579,9 @@ func TestWorstCase(t *testing.T) {
 		if n := strings.Count(fixed.Embeds[0].Description, "Make sure"); n != 2 {
 			t.Errorf("%s: %d version lines, want 2", name, n)
 		}
-		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint, "hint with fixed": &fixed} {
+		replies := map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint, "hint with fixed": &fixed}
+		maps.Copy(replies, longestSiteHints(issues))
+		for what, m := range replies {
 			s := checkLimits(t, name+" "+what, m)
 			t.Logf("%s %s: %d embeds, title %d/%d, description %d/%d, author %d/%d, total %d/%d",
 				name, what, s.embeds, s.title, limitTitle, s.description, limitDescription, s.author, limitAuthor, s.total, limitEmbedsTotal)

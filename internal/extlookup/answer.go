@@ -53,8 +53,10 @@ type answer struct {
 	found   *extindex.Found
 	issues  *extissues.Issues // the open issues that name found (ADR 0011 §10); nil leaves the field out
 	removed *extindex.Found
-	list    []extindex.Found // at most maxListed, of total
-	total   int
+	// removedWith are the site problems removed was removed with, at most maxIssues.
+	removedWith []extissues.Issue
+	list        []extindex.Found // at most maxListed, of total
+	total       int
 }
 
 // shows reports whether the answer shows an extension: anything but nothing found.
@@ -67,7 +69,7 @@ func answerMessage(text func(core.Msg) string, a *answer) discord.MessageCreate 
 	case a.found != nil:
 		mc.Embeds = []discord.Embed{packageEmbed(text, a.found, a.issues)}
 	case a.removed != nil:
-		mc.Embeds = []discord.Embed{removedEmbed(text, a.removed)}
+		mc.Embeds = []discord.Embed{removedEmbed(text, a.removed, a.removedWith)}
 	case len(a.list) > 0:
 		mc.Embeds = []discord.Embed{listEmbed(text, a.list, a.total)}
 	default:
@@ -115,14 +117,20 @@ func packageEmbed(text func(core.Msg) string, f *extindex.Found, issues *extissu
 }
 
 // issueLines is the Open issues field (ADR 0011 §10): the count, then a line per issue of the
-// top, at most maxIssues, `[owner/name#123](url) <title>`, while they fit in maxField. Each line
-// gets an even share of what is left; a title is cut to its line's room, a link that doesn't
-// fit is left out (the reference stays), and a reference that doesn't fit ends the list.
+// top (listIssues).
 func issueLines(text func(core.Msg) string, is *extissues.Issues) string {
-	top := is.Top[:min(len(is.Top), maxIssues)]
+	return listIssues(text, text(msgIssueCount(is.Count)), is.Top)
+}
+
+// listIssues is head, then a line per issue of top, at most maxIssues, `[owner/name#123](url) <title>`,
+// while they fit in maxField. Each line gets an even share of what is left; a title is cut to its line's
+// room, a link that doesn't fit is left out (the reference stays), and a reference that doesn't fit ends
+// the list.
+func listIssues(text func(core.Msg) string, head string, top []extissues.Issue) string {
+	top = top[:min(len(top), maxIssues)]
 	lines := make([]string, 1, 1+len(top))
-	lines[0] = text(msgIssueCount(is.Count))
-	used := discordfmt.Units(lines[0])
+	lines[0] = head
+	used := discordfmt.Units(head)
 	for i := range top {
 		room := (maxField-used)/(len(top)-i) - 1 // the line break before it
 		line := issueLine(text, &top[i], room)
@@ -217,12 +225,12 @@ func linkTarget(u string) string {
 }
 
 // removedEmbed is a removed package's answer: the repository as author line and `<name>
-// <version>: removed <date>`.
-func removedEmbed(text func(core.Msg) string, rm *extindex.Found) discord.Embed {
-	date := text(msgValue("<t:" + strconv.FormatInt(rm.RemovedAt.Unix(), 10) + ":D>"))
+// <version>: removed <date>`, then the site problems it was removed with.
+func removedEmbed(text func(core.Msg) string, rm *extindex.Found, with []extissues.Issue) discord.Embed {
+	line := text(msgRemoved(discordfmt.EscapeInline(extindex.ShownName(&rm.Package)), versionText(&rm.Package), text(msgValue(discordfmt.Date(*rm.RemovedAt)))))
 	return discord.Embed{
 		Author:      author(extindex.ShownRepo(rm.Repo)),
-		Description: text(msgRemoved(discordfmt.EscapeInline(extindex.ShownName(&rm.Package)), versionText(&rm.Package), date)),
+		Description: listIssues(text, line, with),
 		Color:       discordfmt.ColorGrey,
 	}
 }

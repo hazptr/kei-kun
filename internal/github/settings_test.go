@@ -42,11 +42,14 @@ func TestSettingsSpec(t *testing.T) {
 	if got := info.Items[4]; got.Key != fieldSkipLabels || !got.Optional || got.MaxLen != 10*50+9 {
 		t.Errorf("skip_labels = %+v", got)
 	}
+	if got := info.Items[5]; got.Key != fieldSiteLabels || !got.Optional || got.MaxLen != 10*50+9 {
+		t.Errorf("site_labels = %+v", got)
+	}
 	// The ADR's text form parses, and formats back with every field written.
 	const text = "'example-org/app' alias=app match=off; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question'"
-	const want = "'example-org/app' alias=app match=off form_fields='' skip_labels=''; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question'"
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question' site_labels='Site down'"
+	const want = "'example-org/app' alias=app match=off form_fields='' skip_labels='' site_labels=''; " +
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question' site_labels='Site down'"
 	raw, err := settings.ParseText(info, text)
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +171,11 @@ func TestSettingsValidate(t *testing.T) {
 		{"skip_labels empty label", func(s *Settings) { repo(s).SkipLabels = "A||C" }, r2 + fieldSkipLabels},
 		{"skip_labels zero-width space", func(s *Settings) { repo(s).SkipLabels = "Ques\u200btion" }, r2 + fieldSkipLabels},
 		{"skip_labels same ignoring case", func(s *Settings) { repo(s).SkipLabels = "Question|QUESTION" }, r2 + fieldSkipLabels},
+		{"site_labels ten, one ignored too", func(s *Settings) {
+			repo(s).SiteLabels, repo(s).SkipLabels = "A|B|C|D|E|F|G|H|I|J", "A"
+		}, ""},
+		{"site_labels eleven", func(s *Settings) { repo(s).SiteLabels = "A|B|C|D|E|F|G|H|I|J|K" }, r2 + fieldSiteLabels},
+		{"site_labels 51 runes", func(s *Settings) { repo(s).SiteLabels = strings.Repeat("é", 51) }, r2 + fieldSiteLabels},
 		{"references without channels", func(s *Settings) { s.References = true }, keyReferenceChannels},
 		{"references with channels", func(s *Settings) { s.References, s.ReferenceChannels = true, ids(1) }, ""},
 		{"references everywhere without channels", func(s *Settings) { s.References, s.ReferenceScope = true, ReferencesAll }, ""},

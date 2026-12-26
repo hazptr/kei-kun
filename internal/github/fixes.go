@@ -83,12 +83,21 @@ func (m *Module) runFixes(ctx context.Context) error {
 }
 
 // skipped reports whether labels hold one of the repository's skip_labels.
-func (r *matchRepo) skipped(labels []string) bool {
-	if len(r.skip) == 0 {
-		return false
+func (r *matchRepo) skipped(labels []string) bool { return len(among(labels, r.skip)) > 0 }
+
+// among are those of labels that are one of folded, labels as foldLabel gives them.
+func among(labels, folded []string) []string {
+	if len(folded) == 0 {
+		return nil
 	}
 	caser := cases.Fold()
-	return slices.ContainsFunc(labels, func(l string) bool { return slices.Contains(r.skip, foldLabel(caser, l)) })
+	var out []string
+	for _, l := range labels {
+		if slices.Contains(folded, foldLabel(caser, l)) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // watched reports whether the issue ref with labels is one fixed replies are about: of one of repos,

@@ -38,6 +38,7 @@ import {
   groupFromData,
   groupPath,
   ids,
+  itemNamesOf,
   mapProblems,
   type Problems,
   type RecordRow,
@@ -278,6 +279,7 @@ export function GroupForm({
   const pickers = usePickers(
     kinds.has("channel") || kinds.has("channels"),
     kinds.has("role") || kinds.has("roles"),
+    fields.some((f) => f.items.some((it) => itemNamesOf(f.key, it) === "labels")),
   );
   // Until a save or an edit, the stored document's own problems show.
   const stored = mapProblems(group, group.problems);
