@@ -464,6 +464,14 @@ func msgHintFixedOnly(names string) core.Msg {
 	}
 }
 
+// msgHintOpenNote: "Same problem? It's already reported, so please wait for a fix."
+func msgHintOpenNote() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_open_note",
+		Pattern: "Same problem? It's already reported, so please wait for a fix.",
+	}
+}
+
 // msgHintRemoved: "Removed: {names}"
 func msgHintRemoved(names string) core.Msg {
 	return core.Msg{

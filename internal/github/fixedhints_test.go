@@ -358,7 +358,7 @@ func TestFixedHintBoth(t *testing.T) {
 	t.Parallel()
 	h := fixedHint(t)
 	h.post(hintMsg(1, hintChan, member, "Third Source and Other Reader time out"))
-	want := "Open issues with Third Source\nThird Source: [example-org/app#4](https://github.com/example-org/app/issues/4) Third Source login\n\n" +
+	want := "Open issues with Third Source\nThird Source: [example-org/app#4](https://github.com/example-org/app/issues/4) Third Source login" + openNote + "\n\n" +
 		"**Recently fixed**\nOther Reader: [example-org/app#3](https://github.com/example-org/app/issues/3) Other Reader timeout\n" +
 		"Make sure you're on **Other Reader 1.6.9** or newer."
 	if got := h.texts(hintChan); !slices.Equal(got, []string{want}) {

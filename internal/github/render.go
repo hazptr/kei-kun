@@ -256,7 +256,7 @@ func (r *renderer) hint(issues []HintIssue) discord.Embed {
 		for i := range part {
 			lines = append(lines, r.hintLine(&part[i], named))
 		}
-		if first && (g == groupSite || g == groupRemoved) {
+		if first && g != groupFixed {
 			lines = append(lines, "")
 		}
 		lines = append(lines, r.groupNotes(g, part)...)
@@ -286,8 +286,8 @@ func groupHeading(g hintGroup) core.Msg {
 	return msgHintSite()
 }
 
-// groupNotes are the lines after a group's issues: that a site problem needs no report, the versions to be
-// on, or when the extensions were removed.
+// groupNotes are the lines after a group's issues: to wait for the fix of open ones, that a site problem
+// needs no report, the versions to be on, or when the extensions were removed.
 func (r *renderer) groupNotes(g hintGroup, issues []HintIssue) []string {
 	switch g {
 	case groupSite:
@@ -301,7 +301,7 @@ func (r *renderer) groupNotes(g hintGroup, issues []HintIssue) []string {
 			return msgHintRemovedNote(short(h.Extensions[i], maxHintName), discordfmt.Date(h.Removed[i]))
 		})
 	default:
-		return nil
+		return []string{r.text(msgHintOpenNote())}
 	}
 }
 

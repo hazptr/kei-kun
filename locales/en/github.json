@@ -192,6 +192,10 @@
       }
     }
   },
+  "hint_open_note": "Same problem? It's already reported, so please wait for a fix.",
+  "@hint_open_note": {
+    "description": "Support hint: below the open issues, one or several. The member's problem may be another one, hence the question."
+  },
   "hint_both": "{first} and {second}",
   "@hint_both": {
     "description": "Support hint: the names of two extensions, in the title and before an issue about both.",

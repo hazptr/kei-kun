@@ -523,7 +523,8 @@ counts the items), the repository as author line, then up to 10 lines `[#123](ur
 <title>`. When the issues are about two extensions the title holds both names (`Open issues with Example
 Scans and Other Reader`) and each line starts with the name of its own, or both: `Other Reader:
 [owner/name#123](url) <title>`. Two extensions of one name show it once, in the title only. An extension
-none of the issues is about isn't named. [Fixed issues](#fixed-issues) follow the open ones, in the same 3 lines, under
+none of the issues is about isn't named. Below the open issues stands `Same problem? It's already reported, so
+please wait for a fix.` [Fixed issues](#fixed-issues) follow the open ones, in the same 3 lines, under
 `**Recently fixed**`; after them `Make sure you're on **Example Scans 1.6.33** or newer.`, once per extension.
 [Site problems](#site-problems) stand between the two, under `**Site problem**`, open ones first, and end with `Reported as a problem
 with the site, not the extension. No need to report it again.` The title names only the extensions of the first group:
@@ -561,8 +562,8 @@ largest of each column:
 |---|---|---|---|---|
 | 3 references | 256 | 641 | 256 | 3453 |
 | Search list, 10 lines | 21 | 4019 | 256 | 4296 |
-| Hint, 3 lines | 254 | 2816 | none | 3070 |
-| Hint, 3 lines, 2 of them fixed | 254 | 3262 | none | 3516 |
+| Hint, 3 lines | 254 | 2877 | none | 3145 |
+| Hint, 3 lines, 2 of them fixed | 254 | 3323 | none | 3591 |
 
 `TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
 

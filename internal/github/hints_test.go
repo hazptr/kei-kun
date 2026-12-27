@@ -232,7 +232,7 @@ func hintLines(mc *discord.MessageCreate) []string {
 		return nil
 	}
 	var out []string
-	for l := range strings.SplitSeq(mc.Embeds[0].Description, "\n") {
+	for l := range strings.SplitSeq(strings.TrimSuffix(mc.Embeds[0].Description, openNote), "\n") {
 		_, ref, _ := strings.Cut(l, "[") // after the extension's name, with two
 		ref, _, _ = strings.Cut(ref, "]")
 		out = append(out, strings.ReplaceAll(ref, `\`, ""))
@@ -1028,8 +1028,8 @@ func TestHintsNameExtensions(t *testing.T) {
 		if len(c) != 1 || len(c[0].Message.Embeds) != 1 {
 			t.Fatalf("%q: %d messages", tt.text, len(c))
 		}
-		if e := c[0].Message.Embeds[0]; e.Title != tt.title || (tt.body != "" && e.Description != tt.body) {
-			t.Errorf("%q: title %q, body %q; want %q, %q", tt.text, e.Title, e.Description, tt.title, tt.body)
+		if e := c[0].Message.Embeds[0]; e.Title != tt.title || (tt.body != "" && e.Description != tt.body+openNote) {
+			t.Errorf("%q: title %q, body %q; want %q, %q", tt.text, e.Title, e.Description, tt.title, tt.body+openNote)
 		}
 	}
 }

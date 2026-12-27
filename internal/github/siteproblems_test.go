@@ -145,7 +145,7 @@ func TestSiteOpen(t *testing.T) {
 	h.gh.edit(appID, func(r *ghRepo) { r.items[3].labels, r.items[3].updated = []string{"bug"}, h.clk.Now() })
 	h.run(pollEvery)
 	h.catalog(catalogFloor)
-	if got, want := h.ask(hintChan, "Other Reader is broken"), "Open issues with Other Reader\n"+hintLink(3)+" Other Reader timeout"; got != want {
+	if got, want := h.ask(hintChan, "Other Reader is broken"), "Open issues with Other Reader\n"+hintLink(3)+" Other Reader timeout"+openNote; got != want {
 		t.Errorf("corrected: %q, want %q", got, want)
 	}
 }
@@ -369,7 +369,7 @@ func TestSiteRemovedHint(t *testing.T) {
 		},
 		{"three", "Gone Comics, Gone Reader, Gone Quietly", ""},
 		{"without an issue", "Gone Quietly is missing", ""},
-		{"beside a listed one", "Gone Comics and Fourth Source don't work", "Open issues with Fourth Source\n" + hintLink(6) + " Fourth Source search"},
+		{"beside a listed one", "Gone Comics and Fourth Source don't work", "Open issues with Fourth Source\n" + hintLink(6) + " Fourth Source search" + openNote},
 	} {
 		if got := h.ask(hintChan, tt.content); got != tt.want {
 			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
@@ -511,10 +511,10 @@ func TestSiteLabelsEmpty(t *testing.T) {
 	if n := h.cat.removedReads(); n != reads {
 		t.Errorf("removed extensions read %d times, want none", n-reads)
 	}
-	if got, want := h.ask(hintChan, "Fourth Source is broken"), "Open issues with Fourth Source\n"+hintLink(6)+" Fourth Source search"; got != want {
+	if got, want := h.ask(hintChan, "Fourth Source is broken"), "Open issues with Fourth Source\n"+hintLink(6)+" Fourth Source search"+openNote; got != want {
 		t.Errorf("open = %q, want %q", got, want)
 	}
-	if got, want := h.ask(hintChan, "Other Reader is broken"), "Open issues with Other Reader\n"+hintLink(3)+" Other Reader timeout"; got != want {
+	if got, want := h.ask(hintChan, "Other Reader is broken"), "Open issues with Other Reader\n"+hintLink(3)+" Other Reader timeout"+openNote; got != want {
 		t.Errorf("closed = %q, want %q", got, want)
 	}
 	if got := h.ask(hintChan, "Gone Comics is gone"); got != "" {
@@ -661,7 +661,7 @@ func TestHintGroups(t *testing.T) {
 			"every group",
 			[]HintIssue{about(1, false, "Example Scans"), about(2, true, "Example Scans"), fixed},
 			"Open issues with Example Scans",
-			"r/r#1 T\n\n**Site problem**\nr/r#2 T\n" + note + "\n\n**Recently fixed**\nr/r#3 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
+			"r/r#1 T" + openNote + "\n\n**Site problem**\nr/r#2 T\n" + note + "\n\n**Recently fixed**\nr/r#3 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
 		},
 		{
 			"site and fixed",

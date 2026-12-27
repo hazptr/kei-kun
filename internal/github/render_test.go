@@ -325,7 +325,7 @@ func TestHintReply(t *testing.T) {
 	}
 	want := "[example-org/extensions#5](https://github.com/example-org/extensions/issues/5) Example Scans: 403\n" +
 		`[example\_org/ext#6](https://github.com/example_org/ext/issues/6) ` + strings.Repeat("x", 99) + "…\n" +
-		"example-org/extensions#7 No link"
+		"example-org/extensions#7 No link" + openNote
 	if e.Description != want {
 		t.Errorf("description\n%s\nwant\n%s", e.Description, want)
 	}
@@ -344,18 +344,18 @@ func TestHintNames(t *testing.T) {
 		issues      []HintIssue
 		title, body string
 	}{
-		{"one", []HintIssue{about(1, "Example Scans"), about(2, "Example Scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T"},
+		{"one", []HintIssue{about(1, "Example Scans"), about(2, "Example Scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T" + openNote},
 		{
 			"two",
 			[]HintIssue{about(1, "Example Scans"), about(2, "Other Reader"), about(3, "Other Reader", "Example Scans")},
 			"Open issues with Example Scans and Other Reader",
-			"Example Scans: r/r#1 T\nOther Reader: r/r#2 T\nOther Reader and Example Scans: r/r#3 T",
+			"Example Scans: r/r#1 T\nOther Reader: r/r#2 T\nOther Reader and Example Scans: r/r#3 T" + openNote,
 		},
-		{"one name shared", []HintIssue{about(1, "Example Scans", "example scans"), about(2, "example scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T"},
+		{"one name shared", []HintIssue{about(1, "Example Scans", "example scans"), about(2, "example scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T" + openNote},
 		{
 			"markdown, a line start and a long name",
 			[]HintIssue{about(1, "# *Star*"), about(2, long)},
-			`Open issues with # \*Star\* and ` + long[:59] + "…", `\# \*Star\*: r/r#1 T` + "\n" + long[:59] + "…: r/r#2 T",
+			`Open issues with # \*Star\* and ` + long[:59] + "…", `\# \*Star\*: r/r#1 T` + "\n" + long[:59] + "…: r/r#2 T" + openNote,
 		},
 	} {
 		if e := HintReply(1, tt.issues, false).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
@@ -363,6 +363,9 @@ func TestHintNames(t *testing.T) {
 		}
 	}
 }
+
+// openNote ends the open issues of a hint.
+const openNote = "\n\nSame problem? It's already reported, so please wait for a fix."
 
 // TestHintFixed: the fixed issues follow the open ones under their own heading, or give the title
 // alone; the version to be on closes the hint, once per extension.
@@ -391,13 +394,13 @@ func TestHintFixed(t *testing.T) {
 		{
 			"open and fixed",
 			[]HintIssue{open(1, "Example Scans"), fixed(2, "1.6.33", "Example Scans")},
-			"Open issues with Example Scans", "r/r#1 T\n\n**Recently fixed**\nr/r#2 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
+			"Open issues with Example Scans", "r/r#1 T" + openNote + "\n\n**Recently fixed**\nr/r#2 T\nMake sure you're on **Example Scans 1.6.33** or newer.",
 		},
 		{
 			"open with one, fixed with another",
 			[]HintIssue{open(1, "Example Scans"), fixed(2, "1.6.9", "Other Reader")},
 			"Open issues with Example Scans",
-			"Example Scans: r/r#1 T\n\n**Recently fixed**\nOther Reader: r/r#2 T\nMake sure you're on **Other Reader 1.6.9** or newer.",
+			"Example Scans: r/r#1 T" + openNote + "\n\n**Recently fixed**\nOther Reader: r/r#2 T\nMake sure you're on **Other Reader 1.6.9** or newer.",
 		},
 		{
 			"fixed with two",
@@ -409,7 +412,7 @@ func TestHintFixed(t *testing.T) {
 		{
 			"fourth cut",
 			[]HintIssue{open(1, "A"), open(2, "A"), open(3, "A"), fixed(4, "1.6.9", "A")},
-			"Open issues with A", "r/r#1 T\nr/r#2 T\nr/r#3 T",
+			"Open issues with A", "r/r#1 T\nr/r#2 T\nr/r#3 T" + openNote,
 		},
 		{
 			"markdown",
@@ -652,7 +655,7 @@ func TestTextRule(t *testing.T) {
 	if n := strings.Count(list.Description, "\n"); n != 1 {
 		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)
 	}
-	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, hint.Title, hint.Description} {
+	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, hint.Title, strings.TrimSuffix(hint.Description, openNote)} {
 		if strings.Contains(s, "\n") {
 			t.Errorf("%q holds a line break", s)
 		}
