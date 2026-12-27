@@ -1,6 +1,7 @@
 # Starboard
 
-Package `internal/starboard` ([ADR 0042](adr/0042-starboard.md)). Messages that get enough ⭐ are shown in one channel. The
+Package `internal/starboard` ([ADR 0042](adr/0042-starboard.md)). Messages that get enough ⭐, or enough
+reactions with any emoji, are shown in one channel. The
 module is Off by default ([configuration.md](configuration.md#modules)).
 
 ## On the starboard
@@ -9,14 +10,29 @@ About 5 seconds after a message has enough stars, the bot posts in the starboard
 message's channel and date, **Open** (a link to it), the author's name, the text, and up to 10 pictures and videos. Nobody is pinged. Other
 files are named only. Text over 3,500 characters is cut.
 
-The number follows within 30 seconds, for a post older than an hour within 10 minutes. An edit of the original shows after about
+The number follows within 30 seconds, for a post older than an hour within 10 minutes, and with many emoji under the message more slowly ([below](#any-emoji)). An edit of the original shows after about
 5 seconds, with the same limits.
 
 ## Which stars count
 
-⭐ only, normal and super reactions; who gives both counts once. Not those of the author, of bots, of members who left before, and of
+⭐ only, normal and super reactions; who gives both counts once. With *Reactions* on *Any emoji* every emoji counts, custom ones of other servers too, and
+**a member counts once**, however many they give. The number after ⭐ is then the number of members, whatever they gave.
+
+Not those of the author, of bots, of members who left before, and of
 members who joined less than 24 hours ago. The number on a post doesn't fall when somebody leaves. So the starboard can show fewer than there are under the message. More than
 1,000 read `1,000+`.
+
+### Any emoji
+
+Discord says how often each emoji was given, not by how many people; who gave one is a request for each 100. So the bot asks only where it matters:
+
+- **Too few reactions** for *Stars needed*, all emoji together: nobody is looked up.
+- **A new message**: until enough members are found, or the reactions left can't make it enough. Then on, for the number.
+- **The number** is of what 20 requests say, the most given emoji first. A normal and a super one are two, and more than 100 people on one take more than one. Where that isn't enough the
+  post can show somewhat fewer. It doesn't fall for that.
+- **After** a look with more than 3 such requests the message rests 10 seconds for each: 200 for 20.
+- **Two messages at a time**, those that are up first, then the others in turn. One that waits for more than 10 minutes shows in [Health](#health).
+- **An emoji Discord refuses to list** is left out of the number. It still counts for a post that is up, so that doesn't go for it.
 
 ## Which messages
 
@@ -53,12 +69,15 @@ Delete the bot's post, like any message. Its original is never posted again, and
 
 | | | More stars post it again |
 |---|---|---|
-| Its stars were taken back or cleared | When the message has fewer than half of the stars it needed when it was posted: of 5, at 2 | yes |
+| Its stars were taken back or cleared | When the message has fewer than half of the stars it needed when it was posted: of 5, at 2. With any emoji: when fewer than half as many people have a reaction there | yes |
 | Its original is deleted, by anyone, or with its thread or channel | At once | – |
 | Its original is edited until nothing can be shown, or Discord flags a picture in it | After about 5 seconds | yes, once it can be shown |
 | Discord flags a picture in the post itself | At once | no |
 | Its channel is closed to people who see the starboard | See below | yes, once it is open |
 | The author's data is deleted (*Delete data*) | Within a minute; while Starboard is Off, when it next runs | no |
+
+With any emoji people are counted whoever they are: who left, and bots, keep a post up as their ⭐ does. Where the bot can't read who gave an emoji, or the reactions change while it
+reads, it takes them for more people, and the post stays until a look is sure.
 
 A post stays when its author or those who gave the stars leave, and when its channel becomes an ignored one. When the starboard itself is deleted, its
 posts are gone, and their messages can be posted in the next one.
@@ -93,7 +112,8 @@ edit can be missed: the post shows it at the next star, edit or restart.
 | Setting | |
 |---|---|
 | *Channel* | A text or announcement channel. Without one nothing is posted. In another one new messages are posted there, and the old posts stay |
-| *Stars needed* | 1 to 50, 5 by default. For new posts |
+| *Reactions* | *Only ⭐* (default) or *Any emoji*, each member once. For new posts: one that is up keeps counting as it was posted |
+| *Stars needed* | 1 to 50, 5 by default: how many members. For new posts |
 | *Ignored channels* | At most 25; nothing from them, nor from their threads |
 
 The bot needs View Channel, Send Messages and Read Message History, all in its invite. Pictures don't need Embed Links. A voice channel also takes Connect: where the
@@ -114,12 +134,13 @@ bot may not join, it is left out.
 | `Missing: Send Messages.` | What the bot lacks in the starboard channel |
 | `Last post refused` | Discord refused it; the next one that works clears this |
 | `Limit reached: 10 posts an hour` | Messages were held back within the hour |
+| `1,200 messages wait to be counted` | For more than 10 minutes: more messages get reactions than the bot looks up. They are counted later |
 | `Channel closed: 30 posts go in 10 min` | Members who see the starboard can't read that channel any more. Open it to keep the posts, see [above](#when-a-post-goes-by-itself) |
 | `Channel hidden from the bot: 30 posts go in 1 d` | Give the bot View Channel there to keep them |
 | `Deleting 30 posts of closed channels` | The wait is over |
 | `Posts not removed` | One has waited 15 minutes to be deleted, for example because the bot can't see the starboard it is in |
 
-Technical: *Stars skipped* are those on a message past the 2,000 that wait at once. They count with its next star.
+Technical: *Reactions skipped* are those on a message past the 2,000 that wait at once. They count with its next one. Posts have 500 places of their own.
 
 Counting starts once 95% of the server's members are cached, or members would count as gone. After a restart, a star that was given
 less than 5 seconds before it, or while the bot was away, counts with the message's next one.
@@ -129,7 +150,8 @@ second one.
 
 ## Privacy
 
-- **Stored**: which messages are up, with their author, channel, number of stars and a checksum of what is shown (to tell an edit), while they are; of one taken off, only that it was, until the message is
-  30 days old. Never who starred, the text, a name or a picture. Pictures are shown by their link.
+- **Stored**: which messages are up, with their author, channel, number of stars a checksum of what is shown (to tell an edit) and, with any emoji, one of how often each emoji was given (to tell a change), while they are; of one taken off, only that it was, until the message is
+  30 days old. Never who reacted or with what, the text, a name or a picture. Pictures are shown by their link.
+- **Read** and not kept: which messages get reactions, and who gave them.
 - **[Delete data](dashboard.md#delete-data)** takes the author out of these rows and their posts off the starboard. Their messages that were on it are never posted again.
 - The log has message and channel IDs, never text or members.

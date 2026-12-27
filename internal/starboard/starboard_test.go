@@ -47,6 +47,12 @@ func TestHealth(t *testing.T) {
 		}
 		e.m.looks.dropped = 12
 	})
+	add("many wait", func(e *env) {
+		for i := range 3 {
+			e.m.looks.note(snowflake.ID(i+1), general, true, false, e.clk.Now(), 0)
+		}
+		e.clk.Advance(behindAfter + time.Second)
+	})
 	shut := func(e *env, extra string) {
 		e.up(general, nil)
 		e.up(forumPost, nil)
@@ -70,7 +76,7 @@ func TestJobs(t *testing.T) {
 	go func() { done <- looks.Run(ctx) }()
 	m := e.message(general, nil)
 	e.rest.SetReactions(m.ID, star, discord.MessageReactionTypeNormal, users(fan, 3)...)
-	e.m.looks.note(m.ID, general, true, e.clk.Now(), 0)
+	e.m.looks.note(m.ID, general, true, false, e.clk.Now(), 0)
 	e.m.woken.Signal()
 	for deadline := time.Now().Add(20 * time.Second); len(e.rest.Created()) == 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {

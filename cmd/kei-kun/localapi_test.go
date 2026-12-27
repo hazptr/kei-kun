@@ -151,6 +151,7 @@ func TestCLIOnRunningBot(t *testing.T) {
 		t.Error("the new prefix isn't in use")
 	}
 	set(settingscli.Applied, "access", "staff_roles", "1215000000000000099")
+	set(settingscli.Applied, "starboard", "reactions", "any")
 	set(settingscli.RestartHint, "modules", "starboard", "on")
 	if code, out, _ := cli(t, get, "history", "tags"); code != 0 || !strings.HasPrefix(out, "revision 2, cli at ") || strings.Contains(out, "revision 3") {
 		t.Errorf("history = %d, %s", code, out)

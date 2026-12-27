@@ -36,6 +36,7 @@ type standing struct {
 	channel, parent snowflake.ID // parent: a thread's channel, else 0
 	starboard       snowflake.ID
 	post            snowflake.ID // 0: being sent, or not known
+	anyEmoji        bool         // any emoji counts, not only the star
 	stored          bool         // it has a row; else it is only considered
 	want            fate         // decided and not yet stored
 }
@@ -131,11 +132,11 @@ func (p *posts) leave(message snowflake.ID) {
 	}
 }
 
-// watch notes that message is considered for starboard, so that its deletion from here on is known.
-func (p *posts) watch(message, channel, parent, starboard snowflake.ID) {
+// watch notes that message is considered, to be posted as s says, so that its deletion from here on is known.
+func (p *posts) watch(message snowflake.ID, s standing) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.put(message, standing{channel: channel, parent: parent, starboard: starboard})
+	p.put(message, s)
 }
 
 // unwatch ends watch for a message that got no row.
@@ -188,12 +189,25 @@ func (p *posts) drop(message snowflake.ID) {
 	delete(p.wanted, message)
 }
 
+// known reports whether the posts are read.
+func (p *posts) known() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loaded
+}
+
 // get is message's standing; false when it isn't up, or its post is about to go.
 func (p *posts) get(message snowflake.ID) (standing, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, ok := p.up[message]
 	return s, ok && s.want == stays && p.off[message] == nil
+}
+
+// isUp reports whether message is up, as get does.
+func (p *posts) isUp(message snowflake.ID) bool {
+	_, ok := p.get(message)
+	return ok
 }
 
 // going reports whether message's post is still to be deleted.

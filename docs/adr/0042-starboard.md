@@ -15,6 +15,12 @@ must not carry a message to people who can't read it where it is, or keep up wha
    read from Discord. Who starred is never stored. One look answers any number of stars, a lost event is made good by the
    next, and the author's own, bots' and new members' stars are left out on the spot. The members' cache says who is new or gone, so
    nothing is counted before it is filled, nor when an outage empties it during a look.
+
+   **With any emoji** (a setting; ⭐ alone is the default) a star is a member who reacted, with whatever and however often. Discord gives a number for each
+   emoji and none of the people, so the lists of who gave each are read, merged, and forgotten. The numbers bound the people: at most their
+   sum, at least the highest. A list is read only while the outcome is open between the two, or the number shown is. A checksum of the numbers is
+   kept with a post: the same numbers need no new count, so a restart costs a request a post. Each post keeps the rule it was posted by, as it
+   does the stars it needed.
 2. **Whoever sees the starboard by their roles can read the original.** The check compares the two channels' overwrites for every role, alone and with each
    role the source denies something. Two are enough: a role's allow beats every deny, and a deny only takes away what is given
    server-wide. It reads the gateway caches, asks nothing, and a test holds it to disgo's own calculation on random servers.
@@ -31,6 +37,12 @@ must not carry a message to people who can't read it where it is, or keep up wha
    a deleted starboard gets a new nonce. Only Discord says that the starboard is deleted, never the cache.
 5. **A post goes with its original**, its stars (under half of those it needed, or it would come and go at the limit) and its channel, on a sure
    answer only: an event, or what Discord says. The stars are those under the message, not those that count: members leave all the time, and that takes no star back.
+   **With any emoji** the same half is of the people under the message, whoever they are, and what decides is how many there are *at most*: those in the lists read, and one more for each reaction
+   Discord counts that no list read accounts for. A post goes when even that is under half. The sum alone would keep one up on five emoji of one person; the
+   people found alone would take one down whose list failed, was refused, came short or wasn't read. So a request that fails, an emoji Discord refuses to list and a number without its list all
+   count for the post. The lists are read one after the other, and two who swap their emoji between two reads could be missed in both: a look during which the message got or lost a reaction decides
+   nothing, the one after it does; nor is its number taken for settled. In doubt at most 40 lists of under 25 are read, all a message can have, so a doubt always ends.
+   The row says that ⭐ needs none of such a post, and has the real number in a column of its own: a version that knows ⭐ alone would delete it after a rollback.
    A message answered with nothing in it is no answer: the bot gets that without the Message Content intent. The posts that are up are held in memory, where each edit and deletion is looked up.
    An event only decides there; the job stores the mark *to be deleted*, and then the queue deletes, on a worker looks don't use. So a crash or an
    outage of Discord loses nothing, and a deletion without the mark is staff's: *never again*. What was missed while away is made good by
@@ -42,7 +54,8 @@ must not carry a message to people who can't read it where it is, or keep up wha
    and only finding it open ends the wait.
    An edit is told by a checksum of what the post shows, which keeps no text and spares the edits that change nothing.
 6. **Limits instead of rules against farming.** At most 10 new posts an hour, messages of the last 30 days, one look in 30 seconds a message, 2,000 messages
-   waiting. Stars give no XP, role or ranking, so there is nothing to win.
+   waiting. With any emoji every reaction in the server makes its message due, so besides: 20 lists for a number, and a longer rest after many. Posts are looked at first and have places
+   of their own, so none that must go waits for new messages. There is no budget of requests: two looks run at a time and each asks one thing after the other, which reaches the 50 a second Discord allows a bot only if an answer took 40 ms. Stars give no XP, role or ranking, so there is nothing to win.
 7. **Staff take a post off by deleting it.** No command, no capability of its own.
 
 ## Turned down
@@ -51,13 +64,17 @@ must not carry a message to people who can't read it where it is, or keep up wha
 - **Uploading the pictures**: a copy would outlive its original. The links work.
 - **Counting the events in the database**: a row for each star with who gave it, and wrong after every outage.
 - **Only what @everyone can read**: fails on servers that open after a check, and misses a role a channel is closed to.
-- **Other emoji, several boards, a ranking, random posts**: nobody asked for them.
+- **Several boards, a list of emoji that count, a ranking, random posts**: nobody asked for them.
+- **Counting people from the events**: they say who reacted, but not to what was there before the bot started or while it was away.
+- **The sum of the reactions as the number**, with any emoji: three friends with five emoji each would fill the board.
 
 ## Consequences
 
 - The number can be lower than the one under the message.
 - Stars given while the bot is away count with the message's next star.
-- Stars cost requests: 2,000 on a busy day are under 10,000 of them, one every 9 seconds.
+- Stars cost requests: 2,000 on a busy day are under 10,000 of them, one every 9 seconds. With any emoji an estimate is 3,900 reads in a busy hour, 65 a minute, against 340 with ⭐ alone:
+  for an invented hour with reactions on 800 messages (`TestBusyHour`), not a measured one.
+- With any emoji the number can be too low where hundreds gave many emoji, and one swap that leaves all of Discord's numbers as they were isn't counted until they change.
 - A post whose original is deleted while the bot is away stays up until the bot is back and has come to it: seconds for the newest, hours for the oldest.
 - When a private starboard is opened, or a channel is closed, the posts from there can be read for 10 minutes more, or a day where the bot has no access of its own.
 

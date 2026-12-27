@@ -923,7 +923,7 @@ func TestScheduleChanged(t *testing.T) {
 	s := newSchedule()
 	takeOne := func(d time.Duration, want int) look {
 		t.Helper()
-		got, _ := s.take(at(d), time.Hour)
+		got, _ := s.take(at(d), time.Hour, never)
 		if len(got) != want {
 			t.Fatalf("at %s: %+v, want %d", d, got, want)
 		}
@@ -932,10 +932,10 @@ func TestScheduleChanged(t *testing.T) {
 		}
 		return got[0]
 	}
-	s.note(1, 2, true, at(0), 0)
+	s.note(1, 2, true, false, at(0), 0)
 	l := takeOne(0, 1)
 	s.done(l, outcome{rest: restLong, edited: true}, at(0))
-	s.note(1, 2, true, at(time.Minute), lookAfter)
+	s.note(1, 2, true, false, at(time.Minute), lookAfter)
 	takeOne(2*time.Minute, 0)
 	s.changed(1, 2, at(2*time.Minute), lookAfter)
 	if l = takeOne(2*time.Minute+lookAfter, 1); !l.added || !l.edited.Equal(at(0)) {
@@ -950,9 +950,9 @@ func TestScheduleChanged(t *testing.T) {
 	}
 	s.done(l, outcome{}, at(4*time.Minute))
 	for i := range maxWaiting {
-		s.note(snowflake.ID(100+i), 2, true, noon, 0)
+		s.note(snowflake.ID(100+i), 2, true, false, noon, 0)
 	}
-	if s.note(9000, 2, true, noon, 0) || !s.changed(9001, 2, noon, 0) {
+	if s.note(9000, 2, true, false, noon, 0) || !s.changed(9001, 2, noon, 0) {
 		t.Error("no room of its own")
 	}
 	for i := range maxChanged {
@@ -1206,11 +1206,11 @@ func TestForgetsWhatWasShown(t *testing.T) {
 			t.Fatalf("%s: row %+v", tt.name, r)
 		}
 		tt.does(e, &m)
-		if err := e.m.db.setShown(t.Context(), m.ID, 6, 7); err != nil {
+		if err := e.m.db.setShown(t.Context(), m.ID, 6, 7, 8); err != nil {
 			t.Fatal(err)
 		}
 		r, _ := e.row(&m)
-		if !r.blocked || r.shown != 0 || r.stars != 0 {
+		if !r.blocked || r.shown != 0 || r.stars != 0 || r.counted != 0 {
 			t.Errorf("%s: row %+v", tt.name, r)
 		}
 		if !r.removing && r.post != 0 {

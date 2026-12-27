@@ -19,7 +19,7 @@ Discord sends the bot the messages and reactions in the channels it can see, and
 - The bot can also read the text in images. That happens on its own machine, and the text isn't kept.
 - The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends.
 - Quotes reads a message someone quotes, to draw it.
-- Star reactions, to count them. Who reacted isn't kept.
+- Reactions, to count them. Who reacted isn't kept.
 
 ## What it keeps
 
@@ -44,7 +44,7 @@ That you may not file issues: who decided it, and why | Against abuse | When it 
 Emoji you suggest: the image, its name, and that it was you | So staff can decide which to add | Until staff decide, 30 days at most, or as long after a vote
 Quotes: which messages were quoted, whose, and by whom, not their text | To remove a quote with its message, and to quote a message only once | 365 days after the quote
 Quotes: that you don't want to be quoted | To respect it | Until you allow quotes again, even if you ask to delete your data
-Which messages are on the starboard: author, channel, number of stars, and a checksum of the content | To update and remove them | While they are up; one taken off, until the message is 30 days old
+Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions | To update and remove them | While they are up; one taken off, until the message is 30 days old
 What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
 
 ### If you are staff
@@ -74,7 +74,7 @@ Whoever runs the bot may also keep copies of its database, and a technical log t
 - What staff type into the emoji search is sent to 7TV.
 - What you report, with your name and reason, is shown to staff.
 - A quote shows your message as a picture in the same channel.
-- Messages with enough stars, in the starboard channel.
+- Messages with enough reactions, in the starboard channel.
 - The bot doesn't sell what it keeps, show ads with it or train AI with it.
 
 ## Your choices
@@ -115,7 +115,7 @@ That you may not file issues: who decided it, and why | Against abuse | Until yo
 Emoji you suggest: the image, its name, and that it was you | So staff can decide which to add | Until you ask us to delete it, while this feature is off
 Quotes: which messages were quoted, whose, and by whom, not their text | To remove a quote with its message, and to quote a message only once | Until you ask us to delete it, while this feature is off
 Quotes: that you don't want to be quoted | To respect it | Until you allow quotes again, even if you ask to delete your data
-Which messages are on the starboard: author, channel, number of stars, and a checksum of the content | To update and remove them | Until you ask us to delete it, while this feature is off
+Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions | To update and remove them | Until you ask us to delete it, while this feature is off
 What a feature being tried out would have done: the message, and who it was about | To see that the feature is right before it acts | 14 days
 
 ### If you are staff

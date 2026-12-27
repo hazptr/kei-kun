@@ -35,7 +35,12 @@ queue Posts: 0 of 2600, 0 B, oldest never, dropped 0 (0 protected), failed 0, ex
 == limit reached, stars dropped: degraded
 ! degraded Limit reached: 10 posts an hour
 * On the starboard: 0
-~ Stars skipped: 12
+~ Reactions skipped: 12
+queue Posts: 0 of 2600, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== many wait: degraded
+! degraded 3 messages wait to be counted
+* On the starboard: 0
 queue Posts: 0 of 2600, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
 == channel closed: degraded

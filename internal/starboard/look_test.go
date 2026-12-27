@@ -434,7 +434,7 @@ func TestOutageBeforeLook(t *testing.T) {
 	m := e.message(general, nil)
 	e.stars(&m, 3)
 	e.clk.Advance(lookAfter)
-	due, _ := e.m.looks.take(e.clk.Now(), time.Minute)
+	due, _ := e.m.looks.take(e.clk.Now(), time.Minute, e.m.posts.isUp)
 	e.listed.no.Store(true)
 	calls := e.calls(func() {
 		for _, l := range due {

@@ -1,5 +1,5 @@
-// Package starboard is the starboard module (ADR 0042): it shows the messages members gave enough ⭐ in
-// one channel, with their stars, and takes them off again with their original, their stars or their channel.
+// Package starboard is the starboard module (ADR 0042): it shows the messages members gave enough ⭐, or
+// reactions with any emoji, in one channel, with their stars, and takes them off again with their original, their stars or their channel.
 // Events only note a message; a queue asks Discord for its stars, posts and deletes. Who starred is never stored, and a message is only shown where everyone who sees the starboard
 // can read it. The starboard_posts table says what is posted, so a crash leaves no second post.
 package starboard
@@ -48,6 +48,8 @@ const (
 	// readyEvery is how often the module looks whether it can start to count: the server and its members
 	// cached, and its rows read.
 	readyEvery = 5 * time.Second
+	// behindAfter is how long a message may wait for its look before health says so.
+	behindAfter = 10 * time.Minute
 	// expireEvery is how often the rows of old messages that were taken off are deleted.
 	expireEvery = 24 * time.Hour
 	// The handlers wait for nothing: one shard, and room for 6 of the largest edits.
@@ -251,8 +253,8 @@ func (m *Module) Drain(ctx context.Context) error {
 }
 
 // Listen implements core.Listener: reactions, given and taken back, and what happens to the messages on the
-// starboard. Any emoji but the star ends in one comparison, and an edit or a deletion in a lookup; for the
-// others the handler notes the message.
+// starboard. An emoji that doesn't count ends in a comparison and a lookup, an edit or a deletion in a lookup; for
+// the others the handler notes the message.
 func (m *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMessageReactionAdd) snowflake.ID { return e.MessageID }, m.onAdd)
 	core.On(subs, func(e *events.GuildMessageReactionRemove) snowflake.ID { return e.MessageID }, m.onRemove)
@@ -267,37 +269,62 @@ func (m *Module) Listen(subs *core.Subscriptions) {
 func isStar(e *discord.PartialEmoji) bool { return e.ID == nil && e.Name != nil && *e.Name == star }
 
 func (m *Module) onAdd(_ context.Context, e *events.GuildMessageReactionAdd) error {
-	if !isStar(&e.Emoji) || e.Member.User.Bot || e.MessageAuthorID != nil && *e.MessageAuthorID == e.UserID {
+	if e.Member.User.Bot || e.MessageAuthorID != nil && *e.MessageAuthorID == e.UserID {
 		return nil
 	}
-	m.note(e.MessageID, e.ChannelID, true)
+	if up, counts := m.counting(e.MessageID); counts || isStar(&e.Emoji) {
+		m.note(e.MessageID, e.ChannelID, true, up)
+	}
 	return nil
 }
 
 func (m *Module) onRemove(_ context.Context, e *events.GuildMessageReactionRemove) error {
-	if isStar(&e.Emoji) {
-		m.note(e.MessageID, e.ChannelID, false)
-	}
+	m.taken(e.MessageID, e.ChannelID, isStar(&e.Emoji))
 	return nil
 }
 
 func (m *Module) onRemoveEmoji(_ context.Context, e *events.GuildMessageReactionRemoveEmoji) error {
-	if isStar(&e.Emoji) {
-		m.note(e.MessageID, e.ChannelID, false)
-	}
+	m.taken(e.MessageID, e.ChannelID, isStar(&e.Emoji))
 	return nil
 }
 
 func (m *Module) onRemoveAll(_ context.Context, e *events.GuildMessageReactionRemoveAll) error {
-	m.note(e.MessageID, e.ChannelID, false)
+	m.taken(e.MessageID, e.ChannelID, true)
 	return nil
 }
 
-// note has message looked at soon: a star was added to it, or taken back.
-func (m *Module) note(message, channel snowflake.ID, added bool) {
-	if m.looks.note(message, channel, added, m.now(), lookAfter) {
-		m.woken.Signal()
+// counting reports whether message is up, and whether any emoji counts for it: as when it was posted, for others
+// as the settings say.
+func (m *Module) counting(message snowflake.ID) (up, anyEmoji bool) {
+	if s, ok := m.posts.get(message); ok {
+		return true, s.anyEmoji
 	}
+	return false, m.settings.Current().Reactions == ReactionsAny
+}
+
+// taken notes message, which lost reactions; stars: ⭐ among them. With any emoji that says something only of a
+// post, and until the posts are read any message may have one.
+func (m *Module) taken(message, channel snowflake.ID, stars bool) {
+	up, anyEmoji := m.counting(message)
+	counts := stars
+	if anyEmoji {
+		counts = up
+	}
+	if counts || !m.inShadow && !m.posts.known() {
+		m.note(message, channel, false, up)
+	}
+}
+
+// note has message looked at soon: a star was added to it, or taken back. A post there is no room for is read
+// again with the others.
+func (m *Module) note(message, channel snowflake.ID, added, up bool) {
+	if !m.looks.note(message, channel, added, up, m.now(), lookAfter) {
+		if !up {
+			return
+		}
+		m.missed.Store(true)
+	}
+	m.woken.Signal()
 }
 
 // step does what is due and waits for the next. The posts to delete go first. Nothing is looked at while the
@@ -323,10 +350,10 @@ func (m *Module) step(ctx context.Context) (time.Duration, error) {
 		return min(wait, readyEvery), nil
 	}
 	for message, channel := range m.job.open {
-		m.looks.note(message, channel, true, m.now(), 0)
+		m.looks.note(message, channel, true, true, m.now(), 0)
 	}
 	m.job.open = nil
-	due, next := m.looks.take(m.now(), wait)
+	due, next := m.looks.take(m.now(), wait, m.posts.isUp)
 	for _, l := range due {
 		m.enqueue(ctx, l)
 	}
@@ -432,6 +459,9 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	}
 	if m.hourly.reached(m.now()) {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthLimit(maxHourly)})
+	}
+	if n := m.looks.behind(m.now(), behindAfter); n > 0 && m.ready() {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthBehind(n)})
 	}
 	if n, err := m.db.up(ctx); err != nil {
 		m.log.WarnContext(ctx, "starboard posts not counted", slog.Any("err", err))

@@ -23,7 +23,10 @@ const (
 	oldPost  = time.Hour
 	// maxWaiting is how many messages may wait for a look. A star on another is dropped.
 	maxWaiting = 2000
-	// maxChanged is how many more may wait whose post is up and whose original changed.
+	// maxAtOnce is how many looks at messages that aren't up are handed on at once: those at posts
+	// come before the others that wait.
+	maxAtOnce = 2 * lookWorkers
+	// maxChanged is how many more may wait whose post is up: its original changed, or lost reactions.
 	maxChanged = 500
 	// maxKept bounds the messages held at all, those at rest included: past it one at rest is forgotten,
 	// and may be looked at again sooner.
@@ -45,6 +48,7 @@ type waiting struct {
 	added   bool
 	changed bool // more than its stars may have
 	looking bool
+	fresh   bool // the look that runs is at a message that isn't up
 	fails   int
 }
 
@@ -74,9 +78,9 @@ type schedule struct {
 
 func newSchedule() *schedule { return &schedule{kept: map[snowflake.ID]*waiting{}} }
 
-// note has message looked at after wait: a star was added to it, or taken back. False when there is no
-// room.
-func (s *schedule) note(message, channel snowflake.ID, added bool, now time.Time, wait time.Duration) bool {
+// note has message looked at after wait: a star was added to it, or taken back. up: its post is up. False when
+// there is no room.
+func (s *schedule) note(message, channel snowflake.ID, added, up bool, now time.Time, wait time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.kept[message]
@@ -87,7 +91,11 @@ func (s *schedule) note(message, channel snowflake.ID, added bool, now time.Time
 		}
 		return true
 	}
-	if s.due >= maxWaiting {
+	most := maxWaiting
+	if up {
+		most += maxChanged
+	}
+	if s.due >= most {
 		s.dropped++
 		return false
 	}
@@ -138,17 +146,20 @@ func (s *schedule) room() {
 	}
 }
 
-// take are the messages to look at now, the longest due first, and how long until the next one is, at most
-// most. done ends each look.
-func (s *schedule) take(now time.Time, most time.Duration) ([]look, time.Duration) {
+// take are the messages to look at now, those that are up first, then of the others the longest due, so many that at
+// most maxAtOnce are being looked at; and how long until the next one is due, at most most. done ends each look.
+func (s *schedule) take(now time.Time, most time.Duration, up func(message snowflake.ID) bool) ([]look, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	wait := most
+	wait, room := most, maxAtOnce
 	var out []look
 	at := map[snowflake.ID]time.Time{}
 	for id, w := range s.kept {
 		switch {
 		case w.looking:
+			if w.fresh {
+				room--
+			}
 		case w.at.IsZero():
 			if !now.Before(w.rest) {
 				delete(s.kept, id)
@@ -158,13 +169,53 @@ func (s *schedule) take(now time.Time, most time.Duration) ([]look, time.Duratio
 		default:
 			out = append(out, look{message: id, channel: w.channel, added: w.added, edited: w.edited})
 			at[id] = w.at
-			w.at, w.added, w.changed, w.looking = time.Time{}, false, false, true
+			w.fresh = !up(id)
 		}
 	}
 	slices.SortFunc(out, func(a, b look) int {
-		return cmp.Or(at[a.message].Compare(at[b.message]), cmp.Compare(a.message, b.message))
+		return cmp.Or(s.freshLast(a.message, b.message), at[a.message].Compare(at[b.message]), cmp.Compare(a.message, b.message))
 	})
+	if n := slices.IndexFunc(out, func(l look) bool { return s.kept[l.message].fresh }); n >= 0 {
+		out = out[:min(len(out), n+room)] // the end of one wakes the job
+	}
+	for _, l := range out {
+		w := s.kept[l.message]
+		w.at, w.added, w.changed, w.looking = time.Time{}, false, false, true
+	}
 	return out, wait
+}
+
+// freshLast orders a message that is up before one that isn't. The caller holds mu.
+func (s *schedule) freshLast(a, b snowflake.ID) int {
+	switch fresh := s.kept[a].fresh; {
+	case fresh == s.kept[b].fresh:
+		return 0
+	case fresh:
+		return 1
+	}
+	return -1
+}
+
+// stirred reports whether message, which is being looked at, got or lost a reaction or was edited since the look
+// began.
+func (s *schedule) stirred(message snowflake.ID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.kept[message]
+	return ok && !w.at.IsZero()
+}
+
+// behind is how many messages have waited for a look for longer than most.
+func (s *schedule) behind(now time.Time, most time.Duration) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, w := range s.kept {
+		if !w.looking && !w.at.IsZero() && now.Sub(w.at) > most {
+			n++
+		}
+	}
+	return n
 }
 
 // done ends the look l.
@@ -257,6 +308,20 @@ func (h *hourly) take(now time.Time) bool {
 	}
 	h.made = append(h.made, now)
 	return true
+}
+
+// room reports whether take would succeed; hold notes that a message was held back for want of it.
+func (h *hourly) room(now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneAt(now)
+	return len(h.made) < maxHourly
+}
+
+func (h *hourly) hold(now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.full = now
 }
 
 func (h *hourly) giveBack(at time.Time) {

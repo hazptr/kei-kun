@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"slices"
 	"time"
 
@@ -26,12 +25,6 @@ import (
 // answer was lost is found instead of sent again.
 
 const (
-	// minMembership is how long a member must have been here for their star to count.
-	minMembership = 24 * time.Hour
-	// pageSize is how many of those who reacted one request answers, maxPages how many are asked for of
-	// one kind of reaction: past them the others don't count.
-	pageSize = 100
-	maxPages = 20
 	// scan is how many of the starboard's messages are searched for a post that may have landed, those from
 	// scanBefore its row on: Discord's clock and the bot's may differ.
 	scan       = 100
@@ -177,6 +170,7 @@ type source struct {
 	parent    snowflake.ID // a thread's channel, else 0
 	covered   bool         // members opt in to see it
 	needed    int
+	anyEmoji  bool // any emoji counts
 }
 
 // allowed is whether l's message may be posted as far as the settings and the caches say; no request.
@@ -194,7 +188,7 @@ func (m *Module) allowed(l look) (source, bool) {
 	if of.ID() == board.ID() || slices.Contains(s.Ignored, ch.ID()) || slices.Contains(s.Ignored, of.ID()) || !m.readable(of) {
 		return source{}, false
 	}
-	out := source{starboard: board, needed: s.Needed, covered: of.Flags().Has(discord.ChannelFlagSpoiler)}
+	out := source{starboard: board, needed: s.Needed, anyEmoji: s.Reactions == ReactionsAny, covered: of.Flags().Has(discord.ChannelFlagSpoiler)}
 	if of.ID() != ch.ID() {
 		out.parent = of.ID()
 	}
@@ -209,62 +203,95 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 		return outcome{}, nil
 	}
 	if !m.inShadow { // from before the read: a deletion after it is known
-		m.posts.watch(l.message, l.channel, src.parent, src.starboard.ID())
+		m.posts.watch(l.message, standing{channel: l.channel, parent: src.parent, starboard: src.starboard.ID(), anyEmoji: src.anyEmoji})
 		defer m.posts.unwatch(l.message)
 	}
-	msg, c, err := m.read(ctx, l)
-	if msg == nil {
-		if err != nil {
-			return after("read a message", err)
+	msg, c, why, err := m.read(ctx, l)
+	switch {
+	case err != nil:
+		return after("read a message", err)
+	case why == unshownKind: // for good
+		return outcome{rest: restLong}, nil
+	case msg == nil:
+		return outcome{}, nil
+	}
+	on := reactionsOn(msg, src.anyEmoji)
+	if on.total < src.needed {
+		return outcome{}, nil
+	}
+	full := !m.hourly.room(m.now()) // then only whether there are enough is asked
+	n, err := m.givers(ctx, msg, &on, func(n *givers) bool {
+		if n.stars() < src.needed {
+			return n.stars()+n.unread >= src.needed
 		}
-		return outcome{}, nil
-	}
-	if starsOn(msg).Count < src.needed {
-		return outcome{}, nil
-	}
-	n, err := m.count(ctx, msg)
+		return !full && n.numberOpen(src.anyEmoji)
+	})
 	if err != nil {
 		return after("count stars", err)
 	}
-	stars := n.stars
-	if src, ok = m.allowed(l); !ok || stars < src.needed { // it may have changed since
+	o, err := m.postCounted(ctx, l, msg, &src, &counted{content: c, stars: n.stars(), sum: m.sum(l, &on, n.stars()), full: full}, nonce)
+	o.rest = max(o.rest, n.pause(src.anyEmoji))
+	return o, err
+}
+
+// counted is a message to post, with its stars.
+type counted struct {
+	content content
+	stars   int
+	sum     int64 // reactions.sum of those counted
+	full    bool  // the hour had no room when they were
+}
+
+// postCounted posts msg, that of l, if n is enough and nothing it was considered for changed since.
+func (m *Module) postCounted(ctx context.Context, l look, msg *discord.Message, was *source, n *counted, nonce string) (outcome, error) {
+	src, ok := m.allowed(l)
+	switch {
+	case ok && src.anyEmoji != was.anyEmoji:
+		return outcome{again: true}, nil
+	case !ok || n.stars < src.needed:
 		return outcome{}, nil
 	}
 	now := m.now().Truncate(time.Microsecond) // as the row has it
-	if !m.hourly.take(now) {
+	if n.full {
+		m.hourly.hold(now)
+	}
+	if n.full || !m.hourly.take(now) {
 		m.log.InfoContext(ctx, "starboard: hourly limit reached", slog.Uint64("message", uint64(l.message)))
 		return outcome{}, nil
 	}
 	if m.inShadow {
-		m.record(ctx, l, msg, stars, now)
+		m.record(ctx, l, msg, n.stars, now)
 		return outcome{}, nil
 	}
-	p := m.postFor(l, msg, c, stars, src.covered)
+	p := m.postFor(l, msg, n.content, n.stars, src.covered)
 	p.nonce = cmp.Or(nonce, newNonce(l.message, now))
-	return m.send(ctx, &src, p, msg.Author.ID, now)
+	return m.send(ctx, p, &posting{
+		message: l.message, channel: l.channel, parent: src.parent, author: msg.Author.ID, starboard: src.starboard.ID(),
+		stars: n.stars, needed: src.needed, anyEmoji: src.anyEmoji, counted: n.sum, at: now, nonce: p.nonce, shown: p.content.sum(p.covered),
+	})
 }
 
-// read is l's message and what of it can be shown; nil when it is gone or nothing can.
-func (m *Module) read(ctx context.Context, l look) (*discord.Message, content, error) {
+// read is l's message and what of it can be shown; nil when it is gone, or nothing can and why.
+func (m *Module) read(ctx context.Context, l look) (*discord.Message, content, unshown, error) {
 	msg, err := call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
 		return m.rest.GetMessage(l.channel, l.message, opt)
 	})
 	if hasCode(err, rest.JSONErrorCodeUnknownMessage) || hasCode(err, rest.JSONErrorCodeUnknownChannel) {
-		return nil, content{}, nil
+		return nil, content{}, "", nil
 	}
 	if err != nil {
-		return nil, content{}, err
+		return nil, content{}, "", err
 	}
 	c, why := contentOf(msg)
 	if why == unshownBlank {
 		m.log.DebugContext(ctx, "message without content", slog.Uint64("message", uint64(l.message)))
-		return nil, content{}, errBlank
+		return nil, content{}, why, errBlank
 	}
 	if why != "" {
 		m.log.DebugContext(ctx, "message not for the starboard", slog.Uint64("message", uint64(l.message)), slog.String("reason", string(why)))
-		return nil, content{}, nil
+		return nil, content{}, why, nil
 	}
-	return msg, c, nil
+	return msg, c, "", nil
 }
 
 func (m *Module) postFor(l look, msg *discord.Message, c content, stars int, covered bool) *post {
@@ -290,14 +317,11 @@ func (m *Module) record(ctx context.Context, l look, msg *discord.Message, stars
 	})
 }
 
-// send posts p on src's starboard. The row comes first: a refusal takes it back, a failure that may have
-// landed leaves it for find.
-func (m *Module) send(ctx context.Context, src *source, p *post, author snowflake.ID, at time.Time) (outcome, error) {
-	board := src.starboard.ID()
-	started, err := m.db.start(ctx, &posting{
-		message: p.message, channel: p.channel, parent: src.parent, author: author, starboard: board, stars: p.stars, needed: src.needed, at: at,
-		nonce: p.nonce, shown: p.content.sum(p.covered),
-	})
+// send posts p, which is recorded as rec. The row comes first: a refusal takes it back, a failure that may
+// have landed leaves it for search.
+func (m *Module) send(ctx context.Context, p *post, rec *posting) (outcome, error) {
+	board, at := rec.starboard, rec.at
+	started, err := m.db.start(ctx, rec)
 	if err != nil || !started {
 		m.hourly.giveBack(at)
 		return outcome{failed: err != nil}, err
@@ -348,7 +372,7 @@ func (m *Module) refresh(ctx context.Context, l look, r *row) (outcome, error) {
 	if m.access(between{r.starboard, r.place()}).shut() { // checkChannels takes it off, unless it opens again
 		return outcome{}, nil
 	}
-	msg, c, err := m.read(ctx, l)
+	msg, c, _, err := m.read(ctx, l)
 	if err != nil {
 		return after("read a message", err)
 	}
@@ -356,27 +380,90 @@ func (m *Module) refresh(ctx context.Context, l look, r *row) (outcome, error) {
 		m.decide(ctx, l.message, comesOff, "original deleted or nothing to show")
 		return outcome{}, nil
 	}
-	if starsOn(msg).Count*2 < r.needed { // Discord's number: a star stays when its giver leaves
+	on := reactionsOn(msg, r.anyEmoji)
+	if few(on.total, r.needed) { // Discord's number: a star stays when its giver leaves
 		m.decide(ctx, l.message, comesOff, "stars taken back")
 		return outcome{}, nil
 	}
-	n, err := m.count(ctx, msg)
+	return m.follow(ctx, l, r, msg, c, &on)
+}
+
+// follow brings the post of l's message, whose reactions are on, up to date.
+func (m *Module) follow(ctx context.Context, l look, r *row, msg *discord.Message, c content, on *reactions) (outcome, error) {
+	n, err := m.recounted(ctx, l, r, msg, on)
 	if err != nil {
 		return after("count stars", err)
 	}
-	return m.edit(ctx, l, r, msg, c, n.keeping(r.stars))
+	if n.gone {
+		if !m.looks.stirred(l.message) { // else the lists may be of different moments: the next look tells
+			m.decide(ctx, l.message, comesOff, "reactions taken back")
+		}
+		return outcome{rest: n.pause}, nil
+	}
+	o, err := m.edit(ctx, l, r, msg, c, n.stars, n.sum)
+	o.rest = max(o.rest, n.pause)
+	return o, err
 }
 
-// edit makes l's post show c and stars, if it doesn't.
-func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message, c content, stars int) (outcome, error) {
+// recount is what a post is to show.
+type recount struct {
+	stars int
+	sum   int64         // reactions.sum of those counted
+	pause time.Duration // see givers.pause
+	gone  bool          // fewer than half of the people it needed reacted
+}
+
+// recounted counts the stars of msg, whose post is r, as far as they may be others than it shows. With any emoji the
+// reactions are more than the people: where they could be too few to stay up, who gave them is read until that is
+// sure (ADR 0042 §5).
+func (m *Module) recounted(ctx context.Context, l look, r *row, msg *discord.Message, on *reactions) (recount, error) {
+	out := recount{stars: r.stars, sum: r.counted}
+	doubt := r.anyEmoji && few(on.most(), r.needed)
+	number := !r.anyEmoji || on.sum(r.stars) != r.counted
+	if !number && !doubt {
+		return out, nil
+	}
+	n, err := m.givers(ctx, msg, on, func(n *givers) bool {
+		return number && n.numberOpen(r.anyEmoji) || doubt && n.doubtful(r.needed)
+	})
+	if err != nil {
+		return recount{}, err
+	}
+	out.pause = n.pause(r.anyEmoji)
+	out.gone = doubt && few(n.atMost(), r.needed)
+	if number {
+		out.stars = n.keeping(r.stars)
+		out.sum = m.sum(l, on, out.stars)
+	}
+	return out, nil
+}
+
+// sum is what is recorded of on, from which stars were counted at the look l: 0 when the message got or lost a
+// reaction meanwhile. The lists may be of different moments then, and the numbers the same as before.
+func (m *Module) sum(l look, on *reactions, stars int) int64 {
+	if m.looks.stirred(l.message) {
+		return 0
+	}
+	return on.sum(stars)
+}
+
+// edit makes l's post show c and stars, if it doesn't, and records them. sum is that of the reactions counted.
+func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message, c content, stars int, sum int64) (outcome, error) {
 	of, ok := m.caches.Channel(r.place())
 	if !ok || m.access(between{r.starboard, r.place()}).shut() { // it may have changed since
 		return outcome{}, nil
 	}
 	p := m.postFor(l, msg, c, stars, of.Flags().Has(discord.ChannelFlagSpoiler))
 	shown := c.sum(p.covered)
+	if !r.anyEmoji {
+		sum = 0 // counted at every look
+	}
 	if stars == r.stars && shown == r.shown {
-		return outcome{}, nil
+		if sum == r.counted {
+			return outcome{}, nil
+		}
+		err := m.recordShown(ctx, l.message, stars, shown, sum)
+		return outcome{failed: err != nil}, err
 	}
 	if now := m.now(); now.Sub(r.at) >= oldPost && now.Sub(l.edited) < restLong {
 		return outcome{again: true, rest: l.edited.Add(restLong).Sub(now)}, nil
@@ -397,10 +484,14 @@ func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message,
 		return after("edit a starboard post", err)
 	}
 	m.checkScan(ctx, l.message, post)
+	err = m.recordShown(ctx, l.message, stars, shown, sum)
+	return outcome{failed: err != nil, edited: true}, err
+}
+
+func (m *Module) recordShown(ctx context.Context, message snowflake.ID, stars int, shown, sum int64) error {
 	bk, cancel := m.queue.Bookkeeping(ctx)
 	defer cancel()
-	err = m.db.setShown(bk, l.message, stars, shown)
-	return outcome{failed: err != nil, edited: true}, err
+	return m.db.setShown(bk, message, stars, shown, sum)
 }
 
 // askStarboard asks Discord whether r's starboard, which isn't cached, is deleted.
@@ -424,93 +515,4 @@ func (m *Module) starboardGone(l look, r *row) outcome {
 		m.woken.Signal()
 	}
 	return outcome{again: l.added}
-}
-
-// starsOn is how many stars msg has, normal and super ones, whoever gave them.
-func starsOn(msg *discord.Message) discord.MessageReaction {
-	for i := range msg.Reactions {
-		if r := &msg.Reactions[i]; r.Emoji.ID == 0 && r.Emoji.Name == star {
-			return *r
-		}
-	}
-	return discord.MessageReaction{}
-}
-
-// counted is how many stars a message has.
-type counted struct {
-	stars int  // that count; past maxShown one more
-	left  int  // of who isn't a member any more
-	all   bool // false: there may be more, past maxPages
-}
-
-// keeping is the number for a post that shows shown: who left doesn't lower it, nor raise it.
-func (c counted) keeping(shown int) int {
-	if !c.all {
-		return max(c.stars, shown)
-	}
-	return max(c.stars, min(shown, c.stars+c.left))
-}
-
-// count counts the stars of msg: one a member, whichever kind they gave, none by its author, a bot, who left
-// or who joined within minMembership. It fails with errNotCached when who left can't be told.
-func (m *Module) count(ctx context.Context, msg *discord.Message) (counted, error) {
-	given, gone := map[snowflake.ID]bool{}, map[snowflake.ID]bool{}
-	of, all := starsOn(msg).CountDetails, true
-	for _, kind := range []struct {
-		typ discord.MessageReactionType
-		n   int
-	}{{discord.MessageReactionTypeNormal, of.Normal}, {discord.MessageReactionTypeBurst, of.Burst}} {
-		if kind.n == 0 || len(given) > maxShown {
-			continue
-		}
-		whole, err := m.givers(ctx, msg, kind.typ, given, gone)
-		if err != nil {
-			return counted{}, err
-		}
-		all = all && whole
-	}
-	if !m.ready() { // lost while the stars were read
-		return counted{}, errNotCached
-	}
-	return counted{stars: min(len(given), maxShown+1), left: len(gone), all: all}, nil
-}
-
-// givers adds to given those whose star of the kind typ on msg counts, until there are more than maxShown, and
-// to gone those who left. It reports whether it saw enough: all of them, or that many.
-func (m *Module) givers(ctx context.Context, msg *discord.Message, typ discord.MessageReactionType, given, gone map[snowflake.ID]bool) (bool, error) {
-	var last snowflake.ID
-	for range maxPages {
-		users, err := call(ctx, func(opt rest.RequestOpt) ([]discord.User, error) {
-			from := int(last) //nolint:gosec // a snowflake fits a signed 64-bit integer
-			return m.rest.GetReactions(msg.ChannelID, msg.ID, url.PathEscape(star), typ, from, pageSize, opt)
-		})
-		if err != nil {
-			return false, err
-		}
-		for i := range users {
-			last = max(last, users[i].ID)
-			switch u := &users[i]; {
-			case u.Bot || u.System || u.ID == msg.Author.ID:
-			case !m.isMember(u.ID):
-				gone[u.ID] = true
-			case m.counts(u.ID):
-				given[u.ID] = true
-			}
-		}
-		if len(users) < pageSize || len(given) > maxShown {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (m *Module) isMember(user snowflake.ID) bool {
-	_, ok := m.caches.Member(m.guild, user)
-	return ok
-}
-
-// counts reports whether a star of member counts: not in their first day.
-func (m *Module) counts(member snowflake.ID) bool {
-	mem, ok := m.caches.Member(m.guild, member)
-	return ok && mem.JoinedAt != nil && m.now().Sub(*mem.JoinedAt) >= minMembership
 }

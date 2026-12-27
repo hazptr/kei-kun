@@ -806,7 +806,7 @@
               "key": "starboard",
               "kind": "enum",
               "label": "Starboard",
-              "help": "Messages with enough ⭐, shown in one channel.",
+              "help": "Messages with enough reactions, shown in one channel.",
               "value": "off",
               "default": "off",
               "stored": false,
@@ -815,7 +815,7 @@
               "maxLen": 0,
               "multiline": false,
               "placeholder": "",
-              "search": "stars, star reactions, best of, hall of fame, highlights",
+              "search": "stars, star reactions, emoji reactions, best of, hall of fame, highlights",
               "choices": [
                 {
                   "value": "off",
@@ -3946,7 +3946,7 @@
               "key": "channel",
               "kind": "channel",
               "label": "Channel",
-              "help": "Messages with enough ⭐ are shown here.",
+              "help": "Messages with enough reactions are shown here.",
               "value": null,
               "default": null,
               "stored": false,
@@ -3969,10 +3969,42 @@
               "when": null
             },
             {
+              "key": "reactions",
+              "kind": "enum",
+              "label": "Reactions",
+              "help": "For new posts.",
+              "value": "star",
+              "default": "star",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "emoji, custom emoji, all emoji",
+              "choices": [
+                {
+                  "value": "star",
+                  "label": "Only ⭐"
+                },
+                {
+                  "value": "any",
+                  "label": "Any emoji"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
               "key": "stars_needed",
               "kind": "int",
               "label": "Stars needed",
-              "help": "The author's own, bots' and new members' don't count.",
+              "help": "Members, each counted once. Not the author, bots or new members.",
               "value": 5,
               "default": 5,
               "stored": false,

@@ -16,6 +16,15 @@ func msgButtonOpen() core.Msg {
 	}
 }
 
+// msgHealthBehind: "{n, plural, one {# message waits to be counted} other {# messages wait to be counted}}"
+func msgHealthBehind(n int) core.Msg {
+	return core.Msg{
+		ID:      "starboard.health.behind",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# message waits to be counted} other {# messages wait to be counted}}",
+	}
+}
+
 // msgHealthChannelDeleted: "Channel deleted"
 func msgHealthChannelDeleted() core.Msg {
 	return core.Msg{
@@ -42,11 +51,11 @@ func msgHealthClosedGoing(posts int) core.Msg {
 	}
 }
 
-// msgHealthDropped: "Stars skipped"
+// msgHealthDropped: "Reactions skipped"
 func msgHealthDropped() core.Msg {
 	return core.Msg{
 		ID:      "starboard.health.dropped",
-		Pattern: "Stars skipped",
+		Pattern: "Reactions skipped",
 	}
 }
 
@@ -125,11 +134,11 @@ func msgPrivacyPostsUntil(days int) core.Msg {
 	}
 }
 
-// msgPrivacyPostsWhat: "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content"
+// msgPrivacyPostsWhat: "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions"
 func msgPrivacyPostsWhat() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.posts_what",
-		Pattern: "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content",
+		Pattern: "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions",
 	}
 }
 
@@ -141,19 +150,19 @@ func msgPrivacyPostsWhy() core.Msg {
 	}
 }
 
-// msgPrivacyReads: "Star reactions, to count them. Who reacted isn't kept."
+// msgPrivacyReads: "Reactions, to count them. Who reacted isn't kept."
 func msgPrivacyReads() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.reads",
-		Pattern: "Star reactions, to count them. Who reacted isn't kept.",
+		Pattern: "Reactions, to count them. Who reacted isn't kept.",
 	}
 }
 
-// msgPrivacyShows: "Messages with enough stars, in the starboard channel."
+// msgPrivacyShows: "Messages with enough reactions, in the starboard channel."
 func msgPrivacyShows() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.shows",
-		Pattern: "Messages with enough stars, in the starboard channel.",
+		Pattern: "Messages with enough reactions, in the starboard channel.",
 	}
 }
 

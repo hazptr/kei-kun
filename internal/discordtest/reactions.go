@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
@@ -18,8 +19,8 @@ type reactionKey struct {
 	typ     discord.MessageReactionType
 }
 
-// SetReactions makes users those who reacted to the message id with the Unicode emoji, in the way typ:
-// GetMessage counts them, GetReactions lists them.
+// SetReactions makes users those who reacted to the message id with emoji, in the way typ: a Unicode
+// one, or a server's as name:id. GetMessage counts them, GetReactions lists them.
 func (r *Rest) SetReactions(id snowflake.ID, emoji string, typ discord.MessageReactionType, users ...discord.User) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -38,10 +39,11 @@ func (r *Rest) addReactions(m *discord.Message) {
 		if k.message != m.ID || len(users) == 0 {
 			continue
 		}
-		i := slices.IndexFunc(m.Reactions, func(x discord.MessageReaction) bool { return x.Emoji.ID == 0 && x.Emoji.Name == k.emoji })
+		emoji := emojiOf(k.emoji)
+		i := slices.IndexFunc(m.Reactions, func(x discord.MessageReaction) bool { return x.Emoji.ID == emoji.ID && x.Emoji.Name == emoji.Name })
 		if i < 0 {
 			i = len(m.Reactions)
-			m.Reactions = append(m.Reactions, discord.MessageReaction{Emoji: discord.Emoji{Name: k.emoji}})
+			m.Reactions = append(m.Reactions, discord.MessageReaction{Emoji: emoji})
 		}
 		x := &m.Reactions[i]
 		x.Count += len(users)
@@ -53,6 +55,16 @@ func (r *Rest) addReactions(m *discord.Message) {
 	}
 }
 
+// emojiOf is the emoji s names, as SetReactions takes it.
+func emojiOf(s string) discord.Emoji {
+	name, id, _ := strings.Cut(s, ":")
+	n, err := snowflake.Parse(id)
+	if err != nil {
+		return discord.Emoji{Name: s}
+	}
+	return discord.Emoji{Name: name, ID: n}
+}
+
 // GetReactions records the read and returns those who reacted (SetReactions), lowest ID first, after after,
 // at most limit. Like Discord it takes the emoji only as a URL holds it.
 func (r *Rest) GetReactions(channelID, messageID snowflake.ID, emoji string, typ discord.MessageReactionType, after, limit int,
@@ -62,7 +74,7 @@ func (r *Rest) GetReactions(channelID, messageID snowflake.ID, emoji string, typ
 		return nil, err
 	}
 	name, err := url.PathUnescape(emoji)
-	if err != nil || name == emoji {
+	if err != nil || name == emoji && emojiOf(name).ID == 0 {
 		return nil, restError(http.StatusBadRequest, rest.JSONErrorCodeUnknownEmoji)
 	}
 	if limit < 1 || limit > 100 {

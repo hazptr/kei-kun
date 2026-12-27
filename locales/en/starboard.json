@@ -3,7 +3,7 @@
   "@@x-owner": "internal/starboard",
   "section_title": "Starboard",
   "@section_title": {
-    "description": "Dashboard: name of the feature Starboard, which shows the messages members gave enough stars in one channel. Star is the emoji ⭐."
+    "description": "Dashboard: name of the feature Starboard, which shows the messages members gave enough reactions in one channel. Star is the emoji ⭐, or any emoji if the server sets that."
   },
   "off_note": "Off leaves the posts up.",
   "@off_note": {
@@ -21,17 +21,37 @@
   "@settings.channel.label": {
     "description": "Settings form: label of the channel the bot posts starred messages in."
   },
-  "settings.channel.help": "Messages with enough ⭐ are shown here.",
+  "settings.channel.help": "Messages with enough reactions are shown here.",
   "@settings.channel.help": {
     "description": "Settings form: help under the channel the bot posts starred messages in."
+  },
+  "settings.reactions.label": "Reactions",
+  "@settings.reactions.label": {
+    "description": "Settings form: label of the choice which reactions bring a message to the starboard: only the emoji ⭐, or any emoji."
+  },
+  "settings.reactions.help": "For new posts.",
+  "@settings.reactions.help": {
+    "description": "Settings form: help under the choice which reactions count for the starboard. A change is for messages posted from then on; those already there keep the choice they were posted with."
+  },
+  "settings.reactions.search": "emoji, custom emoji, all emoji",
+  "@settings.reactions.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Reactions, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.reactions.star": "Only ⭐",
+  "@settings.reactions.star": {
+    "description": "Settings form: choice of the setting Reactions: only the emoji ⭐ counts."
+  },
+  "settings.reactions.any": "Any emoji",
+  "@settings.reactions.any": {
+    "description": "Settings form: choice of the setting Reactions: every emoji counts, each member once."
   },
   "settings.stars_needed.label": "Stars needed",
   "@settings.stars_needed.label": {
     "description": "Settings form: label of the number of stars that gets a message on the starboard."
   },
-  "settings.stars_needed.help": "The author's own, bots' and new members' don't count.",
+  "settings.stars_needed.help": "Members, each counted once. Not the author, bots or new members.",
   "@settings.stars_needed.help": {
-    "description": "Settings form: help under the number of stars that gets a message on the starboard. Which stars don't count: those of the message's author, of bots, and of members who joined less than a day ago."
+    "description": "Settings form: help under the number of stars that gets a message on the starboard. It is a number of members: one who reacts with several emoji counts once. The message's author, bots, and members who joined less than a day ago don't count."
   },
   "settings.ignored_channels.label": "Ignored channels",
   "@settings.ignored_channels.label": {
@@ -101,6 +121,15 @@
       }
     }
   },
+  "health.behind": "{n, plural, one {# message waits to be counted} other {# messages wait to be counted}}",
+  "@health.behind": {
+    "description": "Health problem of the starboard: so many messages get reactions that the bot counts them late. N: the messages that have waited for more than 10 minutes.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "health.closed": "{channels, plural, one {Channel closed} other {# channels closed}}: {posts, plural, one {# post goes} other {# posts go}} in {wait}",
   "@health.closed": {
     "description": "Health problem of the starboard: members who see the starboard can't read these channels any more. If they stay closed, the bot deletes the posts whose messages are from there. Staff can still open the channels again. With one channel, its name stands before the text. Wait: the time until the first post goes, as in 10 min.",
@@ -150,23 +179,23 @@
   "@health.up": {
     "description": "Health: label of the number of messages that are shown on the starboard now."
   },
-  "health.dropped": "Stars skipped",
+  "health.dropped": "Reactions skipped",
   "@health.dropped": {
-    "description": "Health: label of the number of stars the bot didn't look at because too many messages got one at once."
+    "description": "Health: label of the number of reactions the bot didn't look at because too many messages got one at once."
   },
   "health.queue": "Posts",
   "@health.queue": {
     "description": "Health: label of the queue of starred messages waiting to be counted, posted or updated."
   },
-  "privacy.reads": "Star reactions, to count them. Who reacted isn't kept.",
+  "privacy.reads": "Reactions, to count them. Who reacted isn't kept.",
   "@privacy.reads": {
-    "description": "Privacy page, under what the bot reads: what the feature Starboard reads. A star reaction is the emoji ⭐ on a message."
+    "description": "Privacy page, under what the bot reads: what the feature Starboard reads: the emoji under messages and who gave them."
   },
-  "privacy.shows": "Messages with enough stars, in the starboard channel.",
+  "privacy.shows": "Messages with enough reactions, in the starboard channel.",
   "@privacy.shows": {
     "description": "Privacy page, under what others can see: what the feature Starboard shows."
   },
-  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars, and a checksum of the content",
+  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions",
   "@privacy.posts_what": {
     "description": "Privacy page, under what the bot keeps: what the feature Starboard keeps."
   },

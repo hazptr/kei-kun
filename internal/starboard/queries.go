@@ -26,6 +26,8 @@ type posting struct {
 	message, channel, parent, author snowflake.ID // parent: a thread's channel, else 0
 	starboard                        snowflake.ID
 	stars, needed                    int
+	anyEmoji                         bool  // any emoji counts
+	counted                          int64 // reactions.sum
 	shown                            int64
 	at                               time.Time
 	nonce                            string
@@ -39,6 +41,8 @@ type row struct {
 	stars           int          // as shown
 	shown           int64        // content.sum of what is shown; 0: not known
 	needed          int          // when it was posted
+	anyEmoji        bool         // any emoji counts, as when it was posted
+	counted         int64        // reactions.sum of those last counted, with any; 0: not known
 	at              time.Time    // when it was posted
 	nonce           string       // what the posting was sent with
 	removing        bool         // its post is to be deleted
@@ -57,10 +61,14 @@ func (s *store) get(ctx context.Context, message snowflake.ID) (row, bool, error
 	if err != nil {
 		return row{}, false, fmt.Errorf("read a starboard post: %w", err)
 	}
-	return row{
+	out := row{
 		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID),
-		stars: int(r.Stars), shown: r.Shown, needed: int(r.Needed), at: r.PostedAt, nonce: r.Nonce, removing: r.Removing, blocked: r.Blocked,
-	}, true, nil
+		stars: int(r.Stars), shown: r.Shown, needed: int(r.Needed), counted: r.Counted, at: r.PostedAt, nonce: r.Nonce, removing: r.Removing, blocked: r.Blocked,
+	}
+	if r.NeededAny != nil {
+		out.needed, out.anyEmoji = int(*r.NeededAny), true
+	}
+	return out, true, nil
 }
 
 // orNone is the ID in id, 0 for none.
@@ -78,6 +86,10 @@ func (s *store) start(ctx context.Context, p *posting) (bool, error) {
 		GuildID: db.ID64(s.guild), MessageID: db.ID64(p.message), ChannelID: db.ID64(p.channel), AuthorID: &author,
 		PostChannelID: db.ID64(p.starboard), PostedAt: p.at, Nonce: p.nonce, Shown: p.shown,
 		Stars: int32(p.stars), Needed: int16(p.needed), //nolint:gosec // at most maxShown+1 and maxNeeded
+	}
+	if p.anyEmoji {
+		needed := arg.Needed
+		arg.Needed, arg.NeededAny, arg.Counted = 0, &needed, p.counted // see migration 93
 	}
 	if p.parent != 0 {
 		parent := db.ID64(p.parent)
@@ -106,10 +118,11 @@ func (s *store) drop(ctx context.Context, message snowflake.ID) error {
 	return nil
 }
 
-// setShown records what message's post shows: its stars, and content.sum of the rest.
-func (s *store) setShown(ctx context.Context, message snowflake.ID, stars int, shown int64) error {
+// setShown records what message's post shows: its stars, counted from the reactions with the sum counted, and
+// content.sum of the rest.
+func (s *store) setShown(ctx context.Context, message snowflake.ID, stars int, shown, counted int64) error {
 	if err := queries.New().SetShown(ctx, s.pool, queries.SetShownParams{
-		MessageID: db.ID64(message), Stars: int32(stars), Shown: shown, //nolint:gosec // at most maxShown+1
+		MessageID: db.ID64(message), Stars: int32(stars), Shown: shown, Counted: counted, //nolint:gosec // at most maxShown+1
 	}); err != nil {
 		return fmt.Errorf("record what a starboard post shows: %w", err)
 	}
@@ -126,7 +139,7 @@ type listing struct {
 
 func toListing(r queries.ListedRow) listing {
 	l := listing{message: db.FromDB(r.MessageID), removing: r.Removing, at: standing{
-		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID), stored: true,
+		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID), anyEmoji: r.NeededAny != nil, stored: true,
 	}}
 	if r.ClosedAt != nil {
 		l.closed = *r.ClosedAt

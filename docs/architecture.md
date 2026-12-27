@@ -120,7 +120,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `modlog` | Caches messages and logs what happens in the server ([logging.md](logging.md)). |
 | `quotes` | Posts members' messages as pictures ([quotes.md](quotes.md)). |
 | `reports` | Posts members' reports to staff ([reports.md](reports.md)). |
-| `starboard` | Shows the messages with enough stars in one channel ([starboard.md](starboard.md)). |
+| `starboard` | Shows the messages with enough ⭐, or reactions with any emoji, in one channel ([starboard.md](starboard.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
 | `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |
@@ -491,7 +491,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `emoji`: the 7TV search | 256 pages; 2048 emotes a preview may show; 4 requests of 1 MiB | 7 MiB |
 | `emoji`: who used which emoji today, and the uses not yet saved | 200,000 pairs | 7 MiB, measured |
 | `quotes`: the cooldowns | 2000 members and channels | 0.3 MiB |
-| `starboard`: messages waiting for a look or at rest, and the queue | 4000 messages, 2600 items | 2 MiB |
+| `starboard`: messages waiting for a look or at rest, and the queue; who gave the reactions of the two being looked at | 4000 messages, 2600 items; 4000 members each | 2 MiB |
 | `starboard`: the posts that are up | 10 more an hour at most, 110 bytes each, and 8 while their originals are read again | 9 MiB a year at that rate, measured; 1 MiB at 20 a day |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |

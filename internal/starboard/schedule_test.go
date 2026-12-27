@@ -19,20 +19,20 @@ func TestSchedule(t *testing.T) {
 	s := newSchedule()
 	take := func(d time.Duration, want int, wantWait time.Duration) []look {
 		t.Helper()
-		got, wait := s.take(at(d), time.Minute)
+		got, wait := s.take(at(d), time.Minute, never)
 		if len(got) != want || wait != wantWait {
 			t.Fatalf("at %s: %+v, wait %s; want %d, %s", d, got, wait, want, wantWait)
 		}
 		return got
 	}
-	s.note(msg, ch, false, at(0), lookAfter)
-	s.note(msg, ch, true, at(4*time.Second), lookAfter) // doesn't postpone it
+	s.note(msg, ch, false, false, at(0), lookAfter)
+	s.note(msg, ch, true, false, at(4*time.Second), lookAfter) // doesn't postpone it
 	take(4*time.Second, 0, time.Second)
 	l := take(5*time.Second, 1, time.Minute)[0]
 	if l != (look{message: msg, channel: ch, added: true}) {
 		t.Fatalf("look %+v", l)
 	}
-	s.note(msg, ch, false, at(6*time.Second), lookAfter)
+	s.note(msg, ch, false, false, at(6*time.Second), lookAfter)
 	take(20*time.Second, 0, time.Minute) // while one runs
 	s.done(l, outcome{}, at(20*time.Second))
 	take(20*time.Second, 0, 30*time.Second)
@@ -40,7 +40,7 @@ func TestSchedule(t *testing.T) {
 		t.Error("a star taken back counts as given")
 	}
 	s.done(l, outcome{rest: restLong}, at(50*time.Second))
-	s.note(msg, ch, true, at(time.Minute), lookAfter)
+	s.note(msg, ch, true, false, at(time.Minute), lookAfter)
 	take(time.Minute, 0, time.Minute)
 	take(50*time.Second+restLong, 1, time.Minute)
 	s.done(l, outcome{}, at(11*time.Minute))
@@ -56,10 +56,10 @@ func TestScheduleRetries(t *testing.T) {
 	t.Parallel()
 	for _, keep := range []bool{false, true} {
 		s := newSchedule()
-		s.note(1, 2, true, noon, 0)
+		s.note(1, 2, true, false, noon, 0)
 		now, tries := noon, 0
 		for range 10 {
-			got, wait := s.take(now, 24*time.Hour)
+			got, wait := s.take(now, 24*time.Hour, never)
 			if len(got) == 0 && s.due == 0 {
 				break
 			}
@@ -87,10 +87,10 @@ func TestScheduleRetries(t *testing.T) {
 func TestScheduleAgain(t *testing.T) {
 	t.Parallel()
 	s := newSchedule()
-	s.note(1, 2, true, noon, 0)
+	s.note(1, 2, true, false, noon, 0)
 	now := noon
 	for range 2 * maxFails {
-		got, _ := s.take(now, time.Hour)
+		got, _ := s.take(now, time.Hour, never)
 		if len(got) != 1 || !got[0].added {
 			t.Fatalf("looks %+v at %s", got, now)
 		}
@@ -107,7 +107,7 @@ func TestScheduleBounds(t *testing.T) {
 	t.Parallel()
 	s := newSchedule()
 	for i := range 3 * maxWaiting {
-		s.note(snowflake.ID(i+1), 2, true, noon, lookAfter)
+		s.note(snowflake.ID(i+1), 2, true, false, noon, lookAfter)
 	}
 	if due, dropped := s.waitingNow(); due != maxWaiting || dropped != 2*maxWaiting {
 		t.Fatalf("%d wait, %d dropped", due, dropped)
@@ -115,14 +115,17 @@ func TestScheduleBounds(t *testing.T) {
 	for round := range 4 {
 		now := at(time.Duration(round+1) * time.Minute)
 		for i := range maxWaiting {
-			s.note(snowflake.ID(10_000*(round+1)+i), 2, true, now.Add(-lookAfter), lookAfter)
+			s.note(snowflake.ID(10_000*(round+1)+i), 2, true, false, now.Add(-lookAfter), lookAfter)
 		}
-		looks, _ := s.take(now, time.Minute)
-		for _, l := range looks {
-			s.done(l, outcome{rest: restLong}, now)
+		n := 0
+		for looks, _ := s.take(now, time.Minute, never); len(looks) > 0; looks, _ = s.take(now, time.Minute, never) {
+			n += len(looks)
+			for _, l := range looks {
+				s.done(l, outcome{rest: restLong}, now)
+			}
 		}
-		if len(looks) == 0 || len(s.kept) > maxKept {
-			t.Fatalf("round %d: %d looks, %d kept", round, len(looks), len(s.kept))
+		if n != maxWaiting || len(s.kept) > maxKept {
+			t.Fatalf("round %d: %d looks, %d kept", round, n, len(s.kept))
 		}
 	}
 	if s.due != 0 {
@@ -171,3 +174,6 @@ func TestSeen(t *testing.T) {
 		t.Error("an old message is kept")
 	}
 }
+
+// never says of every message that it isn't up.
+func never(snowflake.ID) bool { return false }

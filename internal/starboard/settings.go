@@ -12,9 +12,10 @@ import (
 
 // The settings' keys.
 const (
-	keyChannel = "channel"
-	keyNeeded  = "stars_needed"
-	keyIgnored = "ignored_channels"
+	keyChannel   = "channel"
+	keyReactions = "reactions"
+	keyNeeded    = "stars_needed"
+	keyIgnored   = "ignored_channels"
 )
 
 const (
@@ -24,18 +25,29 @@ const (
 	maxIgnored = 25
 )
 
+// Reactions is which reactions count.
+type Reactions string
+
+// The reactions that count: ⭐ alone, or any emoji, each member once.
+const (
+	ReactionsStar Reactions = "star"
+	ReactionsAny  Reactions = "any"
+)
+
 // Settings are the module's settings.
 type Settings struct {
 	// Channel is the starboard; 0: none, so nothing is posted.
 	Channel snowflake.ID
-	// Needed are the stars that get a message on it. A change is for new posts.
+	// Reactions are those that count. A change is for new posts.
+	Reactions Reactions
+	// Needed are the stars that get a message on it: how many members reacted. A change is for new posts.
 	Needed int
 	// Ignored are the channels nothing is shown of, nor of threads under them.
 	Ignored []snowflake.ID
 }
 
-// DefaultSettings are the defaults: no channel, 5 stars.
-func DefaultSettings() Settings { return Settings{Needed: 5} }
+// DefaultSettings are the defaults: no channel, 5 stars, ⭐ alone.
+func DefaultSettings() Settings { return Settings{Reactions: ReactionsStar, Needed: 5} }
 
 // sourceTypes are the types of channel a message can come from, threads aside.
 func sourceTypes() []discord.ChannelType {
@@ -56,6 +68,9 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Channel(keyChannel, func(s *Settings) *snowflake.ID { return &s.Channel }, settings.Opts{
 				Section: section, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
 			}),
+			settings.Enum(keyReactions, func(s *Settings) *Reactions { return &s.Reactions }, []settings.Choice{
+				{Value: string(ReactionsStar)}, {Value: string(ReactionsAny)},
+			}, settings.Opts{Section: section, Search: true}),
 			settings.Int(keyNeeded, func(s *Settings) *int { return &s.Needed }, settings.Opts{Section: section}),
 			settings.Channels(keyIgnored, func(s *Settings) *[]snowflake.ID { return &s.Ignored }, settings.Opts{
 				Section: section, Search: true, ChannelTypes: sourceTypes(),

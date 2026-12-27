@@ -571,8 +571,9 @@ The `starboard` group ([starboard.md](starboard.md#setting-up)) starts at its de
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `starboard` `channel` | none | text or announcement channel | Where messages with enough ⭐ are shown. Nothing is posted without one. |
-| `starboard` `stars_needed` | `5` | 1 to 50 | *Stars needed*. For new posts. |
+| `starboard` `channel` | none | text or announcement channel | Where messages with enough reactions are shown. Nothing is posted without one. |
+| `starboard` `reactions` | `star` | `star`, `any` | *Reactions*. `star`: only ⭐ counts. `any`: every emoji, each member once. For new posts. |
+| `starboard` `stars_needed` | `5` | 1 to 50 | *Stars needed*: how many members reacted. For new posts. |
 | `starboard` `ignored_channels` | none | at most 25 | *Ignored channels*. Nothing is shown from them, nor from their threads. |
 
 ## Levels
