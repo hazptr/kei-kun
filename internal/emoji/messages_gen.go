@@ -295,6 +295,14 @@ func msgHealthListed() core.Msg {
 	}
 }
 
+// msgHealthPollNotDeleted: "Emoji vote: poll not deleted"
+func msgHealthPollNotDeleted() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.poll_not_deleted",
+		Pattern: "Emoji vote: poll not deleted",
+	}
+}
+
 // msgHealthSearchPaused: "7TV search paused: too many requests"
 func msgHealthSearchPaused() core.Msg {
 	return core.Msg{
@@ -324,6 +332,22 @@ func msgHealthUsesNotSaved() core.Msg {
 	return core.Msg{
 		ID:      "emoji.health.uses_not_saved",
 		Pattern: "Emoji uses not saved",
+	}
+}
+
+// msgHealthVoteNotAdded: "Emoji vote: winners not added"
+func msgHealthVoteNotAdded() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.vote_not_added",
+		Pattern: "Emoji vote: winners not added",
+	}
+}
+
+// msgHealthVoteNotCounted: "Emoji vote not counted"
+func msgHealthVoteNotCounted() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.vote_not_counted",
+		Pattern: "Emoji vote not counted",
 	}
 }
 
@@ -366,6 +390,15 @@ func msgLogAdded(emoji, name string, source core.Msg, user, via string) core.Msg
 		ID:      "emoji.log_added",
 		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "name", Value: name}, {Name: "source", Value: source}, {Name: "user", Value: user}, {Name: "via", Value: via}},
 		Pattern: "Emoji added: {emoji} {name} · {source} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+	}
+}
+
+// msgLogAddedVote: "Emoji added: {emoji} {name} · by vote"
+func msgLogAddedVote(emoji, name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.log_added_vote",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "name", Value: name}},
+		Pattern: "Emoji added: {emoji} {name} · by vote",
 	}
 }
 
@@ -730,6 +763,15 @@ func msgReason(user, id, via string, source core.Msg, ref string) core.Msg {
 	}
 }
 
+// msgReasonVote: "Added by vote: {name}"
+func msgReasonVote(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.reason_vote",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Added by vote: {name}",
+	}
+}
+
 // msgRenamed: "Renamed to {emoji}."
 func msgRenamed(emoji string) core.Msg {
 	return core.Msg{
@@ -1061,6 +1103,22 @@ func msgVoteChannelGone() core.Msg {
 	}
 }
 
+// msgVoteLate: "Vote ended over a day ago."
+func msgVoteLate() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_late",
+		Pattern: "Vote ended over a day ago.",
+	}
+}
+
+// msgVoteNameTaken: "Name in use."
+func msgVoteNameTaken() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_name_taken",
+		Pattern: "Name in use.",
+	}
+}
+
 // msgVoteNoAccess: "Missing permissions in the vote channel."
 func msgVoteNoAccess() core.Msg {
 	return core.Msg{
@@ -1115,5 +1173,13 @@ func msgVoteSameName(name string) core.Msg {
 		ID:      "emoji.vote_same_name",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "Two emoji are named {name}.",
+	}
+}
+
+// msgVoteTied: "Tied."
+func msgVoteTied() core.Msg {
+	return core.Msg{
+		ID:      "emoji.vote_tied",
+		Pattern: "Tied.",
 	}
 }

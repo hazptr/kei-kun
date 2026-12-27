@@ -47,15 +47,23 @@ WHERE s.user_id = sqlc.arg(user_id)::bigint
 UPDATE emoji_suggestions SET user_id = NULL WHERE user_id = sqlc.arg(user_id)::bigint;
 
 -- name: UnfinishedVote :one
-SELECT id, channel_id, message_id, started_at, ends_at FROM emoji_votes WHERE guild_id = $1 AND NOT final;
+SELECT * FROM emoji_votes WHERE guild_id = $1 AND NOT final;
 
 -- name: LastVote :one
 -- The newest vote that is over.
-SELECT id, channel_id, message_id, ends_at FROM emoji_votes WHERE guild_id = $1 AND final ORDER BY id DESC LIMIT 1;
+SELECT * FROM emoji_votes WHERE guild_id = $1 AND final ORDER BY id DESC LIMIT 1;
+
+-- name: ReadVote :one
+SELECT * FROM emoji_votes WHERE id = $1;
+
+-- name: OpenVotes :many
+-- Those whose poll the job still reads, adds the winners of or deletes.
+SELECT id FROM emoji_votes
+WHERE guild_id = $1 AND message_id IS NOT NULL AND (NOT final OR adding OR delete_poll AND NOT poll_deleted) ORDER BY id;
 
 -- name: InsertVote :one
 -- No row while another isn't over.
-INSERT INTO emoji_votes (guild_id, channel_id, started_at, ends_at) VALUES ($1, $2, $3, $4)
+INSERT INTO emoji_votes (guild_id, channel_id, started_at, ends_at, winners, delete_poll) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (guild_id) WHERE NOT final DO NOTHING RETURNING id;
 
 -- name: PutInVote :execrows
@@ -64,7 +72,7 @@ WHERE guild_id = $1 AND id = ANY (sqlc.arg(ids)::bigint[]) AND vote_id IS NULL;
 
 -- name: ListCandidates :many
 -- A vote's suggestions, in the order of its poll's answers.
-SELECT id, user_id, name, animated, sha256, votes, added FROM emoji_suggestions WHERE vote_id = sqlc.arg(vote_id)::bigint ORDER BY id;
+SELECT id, user_id, name, animated, sha256, votes, added, wins, refusal FROM emoji_suggestions WHERE vote_id = sqlc.arg(vote_id)::bigint ORDER BY id;
 
 -- name: SetVotePoll :execrows
 UPDATE emoji_votes SET message_id = sqlc.arg(message_id)::bigint, ends_at = $2 WHERE id = $1 AND message_id IS NULL;
@@ -74,13 +82,20 @@ UPDATE emoji_votes SET message_id = sqlc.arg(message_id)::bigint, ends_at = $2 W
 UPDATE emoji_votes SET ends_at = least(ends_at, sqlc.arg(ends_at)::timestamptz) WHERE id = $1 AND NOT final;
 
 -- name: FinishVote :execrows
-UPDATE emoji_votes SET final = true, ends_at = least(ends_at, sqlc.arg(ends_at)::timestamptz) WHERE id = $1 AND NOT final;
+UPDATE emoji_votes SET final = true, adding = winners > 0, ends_at = least(ends_at, sqlc.arg(ends_at)::timestamptz) WHERE id = $1 AND NOT final;
 
 -- name: SetVotes :exec
 UPDATE emoji_suggestions s SET votes = c.votes
 FROM unnest(sqlc.arg(ids)::bigint[]) WITH ORDINALITY AS i (id, n)
 JOIN unnest(sqlc.arg(votes)::integer[]) WITH ORDINALITY AS c (votes, n) ON c.n = i.n
 WHERE s.id = i.id AND s.vote_id = sqlc.arg(vote_id)::bigint;
+
+-- name: EndAdding :exec
+-- The vote adds no more by itself.
+UPDATE emoji_votes SET adding = false WHERE id = $1;
+
+-- name: SetPollDeleted :exec
+UPDATE emoji_votes SET poll_deleted = true WHERE id = $1;
 
 -- name: LockUnfinishedVote :one
 SELECT id FROM emoji_votes WHERE id = $1 AND NOT final FOR UPDATE;
@@ -107,7 +122,14 @@ SELECT s.name, s.added, s.image FROM emoji_suggestions s JOIN emoji_votes v ON v
 WHERE s.guild_id = $1 AND s.id = $2 AND v.final;
 
 -- name: SetAdded :exec
-UPDATE emoji_suggestions SET added = true WHERE id = $1;
+UPDATE emoji_suggestions SET added = true, refusal = '' WHERE id = $1;
+
+-- name: SetWins :exec
+UPDATE emoji_suggestions SET wins = true WHERE id = ANY (sqlc.arg(ids)::bigint[]);
+
+-- name: SetRefusals :exec
+-- The first one stays.
+UPDATE emoji_suggestions SET refusal = $1 WHERE id = ANY (sqlc.arg(ids)::bigint[]) AND NOT added AND refusal = '';
 
 -- name: InsertVoteImage :exec
 INSERT INTO emoji_vote_images (guild_id, name, vote_id, suggestion_id, made_at) VALUES ($1, $2, $3, $4, $5);

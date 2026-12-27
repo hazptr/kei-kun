@@ -215,6 +215,16 @@ func (q *Queries) DeleteVoteImage(ctx context.Context, db DBTX, arg DeleteVoteIm
 	return err
 }
 
+const endAdding = `-- name: EndAdding :exec
+UPDATE emoji_votes SET adding = false WHERE id = $1
+`
+
+// The vote adds no more by itself.
+func (q *Queries) EndAdding(ctx context.Context, db DBTX, id int64) error {
+	_, err := db.Exec(ctx, endAdding, id)
+	return err
+}
+
 const endVote = `-- name: EndVote :exec
 UPDATE emoji_votes SET ends_at = least(ends_at, $2::timestamptz) WHERE id = $1 AND NOT final
 `
@@ -231,7 +241,7 @@ func (q *Queries) EndVote(ctx context.Context, db DBTX, arg EndVoteParams) error
 }
 
 const finishVote = `-- name: FinishVote :execrows
-UPDATE emoji_votes SET final = true, ends_at = least(ends_at, $2::timestamptz) WHERE id = $1 AND NOT final
+UPDATE emoji_votes SET final = true, adding = winners > 0, ends_at = least(ends_at, $2::timestamptz) WHERE id = $1 AND NOT final
 `
 
 type FinishVoteParams struct {
@@ -285,15 +295,17 @@ func (q *Queries) InsertSuggestion(ctx context.Context, db DBTX, arg InsertSugge
 }
 
 const insertVote = `-- name: InsertVote :one
-INSERT INTO emoji_votes (guild_id, channel_id, started_at, ends_at) VALUES ($1, $2, $3, $4)
+INSERT INTO emoji_votes (guild_id, channel_id, started_at, ends_at, winners, delete_poll) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (guild_id) WHERE NOT final DO NOTHING RETURNING id
 `
 
 type InsertVoteParams struct {
-	GuildID   int64
-	ChannelID int64
-	StartedAt time.Time
-	EndsAt    time.Time
+	GuildID    int64
+	ChannelID  int64
+	StartedAt  time.Time
+	EndsAt     time.Time
+	Winners    int32
+	DeletePoll bool
 }
 
 // No row while another isn't over.
@@ -303,6 +315,8 @@ func (q *Queries) InsertVote(ctx context.Context, db DBTX, arg InsertVoteParams)
 		arg.ChannelID,
 		arg.StartedAt,
 		arg.EndsAt,
+		arg.Winners,
+		arg.DeletePoll,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -333,31 +347,31 @@ func (q *Queries) InsertVoteImage(ctx context.Context, db DBTX, arg InsertVoteIm
 }
 
 const lastVote = `-- name: LastVote :one
-SELECT id, channel_id, message_id, ends_at FROM emoji_votes WHERE guild_id = $1 AND final ORDER BY id DESC LIMIT 1
+SELECT id, guild_id, channel_id, message_id, started_at, ends_at, final, winners, adding, delete_poll, poll_deleted FROM emoji_votes WHERE guild_id = $1 AND final ORDER BY id DESC LIMIT 1
 `
 
-type LastVoteRow struct {
-	ID        int64
-	ChannelID int64
-	MessageID *int64
-	EndsAt    time.Time
-}
-
 // The newest vote that is over.
-func (q *Queries) LastVote(ctx context.Context, db DBTX, guildID int64) (LastVoteRow, error) {
+func (q *Queries) LastVote(ctx context.Context, db DBTX, guildID int64) (EmojiVote, error) {
 	row := db.QueryRow(ctx, lastVote, guildID)
-	var i LastVoteRow
+	var i EmojiVote
 	err := row.Scan(
 		&i.ID,
+		&i.GuildID,
 		&i.ChannelID,
 		&i.MessageID,
+		&i.StartedAt,
 		&i.EndsAt,
+		&i.Final,
+		&i.Winners,
+		&i.Adding,
+		&i.DeletePoll,
+		&i.PollDeleted,
 	)
 	return i, err
 }
 
 const listCandidates = `-- name: ListCandidates :many
-SELECT id, user_id, name, animated, sha256, votes, added FROM emoji_suggestions WHERE vote_id = $1::bigint ORDER BY id
+SELECT id, user_id, name, animated, sha256, votes, added, wins, refusal FROM emoji_suggestions WHERE vote_id = $1::bigint ORDER BY id
 `
 
 type ListCandidatesRow struct {
@@ -368,6 +382,8 @@ type ListCandidatesRow struct {
 	Sha256   []byte
 	Votes    int32
 	Added    bool
+	Wins     bool
+	Refusal  string
 }
 
 // A vote's suggestions, in the order of its poll's answers.
@@ -388,6 +404,8 @@ func (q *Queries) ListCandidates(ctx context.Context, db DBTX, voteID int64) ([]
 			&i.Sha256,
 			&i.Votes,
 			&i.Added,
+			&i.Wins,
+			&i.Refusal,
 		); err != nil {
 			return nil, err
 		}
@@ -519,6 +537,32 @@ func (q *Queries) LockUnfinishedVote(ctx context.Context, db DBTX, id int64) (in
 	return id_2, err
 }
 
+const openVotes = `-- name: OpenVotes :many
+SELECT id FROM emoji_votes
+WHERE guild_id = $1 AND message_id IS NOT NULL AND (NOT final OR adding OR delete_poll AND NOT poll_deleted) ORDER BY id
+`
+
+// Those whose poll the job still reads, adds the winners of or deletes.
+func (q *Queries) OpenVotes(ctx context.Context, db DBTX, guildID int64) ([]int64, error) {
+	rows, err := db.Query(ctx, openVotes, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const putInVote = `-- name: PutInVote :execrows
 UPDATE emoji_suggestions SET vote_id = $2::bigint
 WHERE guild_id = $1 AND id = ANY ($3::bigint[]) AND vote_id IS NULL
@@ -538,12 +582,59 @@ func (q *Queries) PutInVote(ctx context.Context, db DBTX, arg PutInVoteParams) (
 	return result.RowsAffected(), nil
 }
 
+const readVote = `-- name: ReadVote :one
+SELECT id, guild_id, channel_id, message_id, started_at, ends_at, final, winners, adding, delete_poll, poll_deleted FROM emoji_votes WHERE id = $1
+`
+
+func (q *Queries) ReadVote(ctx context.Context, db DBTX, id int64) (EmojiVote, error) {
+	row := db.QueryRow(ctx, readVote, id)
+	var i EmojiVote
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.ChannelID,
+		&i.MessageID,
+		&i.StartedAt,
+		&i.EndsAt,
+		&i.Final,
+		&i.Winners,
+		&i.Adding,
+		&i.DeletePoll,
+		&i.PollDeleted,
+	)
+	return i, err
+}
+
 const setAdded = `-- name: SetAdded :exec
-UPDATE emoji_suggestions SET added = true WHERE id = $1
+UPDATE emoji_suggestions SET added = true, refusal = '' WHERE id = $1
 `
 
 func (q *Queries) SetAdded(ctx context.Context, db DBTX, id int64) error {
 	_, err := db.Exec(ctx, setAdded, id)
+	return err
+}
+
+const setPollDeleted = `-- name: SetPollDeleted :exec
+UPDATE emoji_votes SET poll_deleted = true WHERE id = $1
+`
+
+func (q *Queries) SetPollDeleted(ctx context.Context, db DBTX, id int64) error {
+	_, err := db.Exec(ctx, setPollDeleted, id)
+	return err
+}
+
+const setRefusals = `-- name: SetRefusals :exec
+UPDATE emoji_suggestions SET refusal = $1 WHERE id = ANY ($2::bigint[]) AND NOT added AND refusal = ''
+`
+
+type SetRefusalsParams struct {
+	Refusal string
+	Ids     []int64
+}
+
+// The first one stays.
+func (q *Queries) SetRefusals(ctx context.Context, db DBTX, arg SetRefusalsParams) error {
+	_, err := db.Exec(ctx, setRefusals, arg.Refusal, arg.Ids)
 	return err
 }
 
@@ -595,6 +686,15 @@ type SetVotesParams struct {
 
 func (q *Queries) SetVotes(ctx context.Context, db DBTX, arg SetVotesParams) error {
 	_, err := db.Exec(ctx, setVotes, arg.VoteID, arg.Ids, arg.Votes)
+	return err
+}
+
+const setWins = `-- name: SetWins :exec
+UPDATE emoji_suggestions SET wins = true WHERE id = ANY ($1::bigint[])
+`
+
+func (q *Queries) SetWins(ctx context.Context, db DBTX, ids []int64) error {
+	_, err := db.Exec(ctx, setWins, ids)
 	return err
 }
 
@@ -658,26 +758,24 @@ func (q *Queries) TakeFromVote(ctx context.Context, db DBTX, arg TakeFromVotePar
 }
 
 const unfinishedVote = `-- name: UnfinishedVote :one
-SELECT id, channel_id, message_id, started_at, ends_at FROM emoji_votes WHERE guild_id = $1 AND NOT final
+SELECT id, guild_id, channel_id, message_id, started_at, ends_at, final, winners, adding, delete_poll, poll_deleted FROM emoji_votes WHERE guild_id = $1 AND NOT final
 `
 
-type UnfinishedVoteRow struct {
-	ID        int64
-	ChannelID int64
-	MessageID *int64
-	StartedAt time.Time
-	EndsAt    time.Time
-}
-
-func (q *Queries) UnfinishedVote(ctx context.Context, db DBTX, guildID int64) (UnfinishedVoteRow, error) {
+func (q *Queries) UnfinishedVote(ctx context.Context, db DBTX, guildID int64) (EmojiVote, error) {
 	row := db.QueryRow(ctx, unfinishedVote, guildID)
-	var i UnfinishedVoteRow
+	var i EmojiVote
 	err := row.Scan(
 		&i.ID,
+		&i.GuildID,
 		&i.ChannelID,
 		&i.MessageID,
 		&i.StartedAt,
 		&i.EndsAt,
+		&i.Final,
+		&i.Winners,
+		&i.Adding,
+		&i.DeletePoll,
+		&i.PollDeleted,
 	)
 	return i, err
 }

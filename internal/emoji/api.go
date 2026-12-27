@@ -115,6 +115,8 @@ const (
 	MaxCandidates = 10
 	// UseDays is how many days List.Uses covers, today's included, and how long an emoji is new.
 	UseDays = 30
+	// DefaultWinners is how many winners a vote adds by itself unless staff pick another number.
+	DefaultWinners = 1
 	// DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
 	DefaultVoteDays = 3
 )
@@ -340,11 +342,19 @@ type Suggestions struct {
 type Vote struct {
 	ID    int64     `json:"id"`
 	State VoteState `json:"state"`
-	// URL is the poll; "" while it starts.
+	// URL is the poll; "" while it starts and once it was deleted.
 	URL    string    `json:"url"`
 	EndsAt time.Time `json:"endsAt"`
 	// Problem is why the poll can't be read; "" when it can.
 	Problem string `json:"problem"`
+	// Winners is how many of the first the vote adds to the server by itself once it is over; 0: none.
+	Winners int `json:"winners"`
+	// Adding is that it is over and may still add some.
+	Adding bool `json:"adding"`
+	// DeletePoll is that the poll is deleted once the vote is over and adds no more.
+	DeletePoll bool `json:"deletePoll"`
+	// PollDeleted is that the poll is known to be gone; URL is "" then.
+	PollDeleted bool `json:"pollDeleted"`
 	// Candidates are its suggestions: once it is over the most votes first, before that as the poll has them.
 	Candidates []VoteCandidate `json:"candidates"`
 }
@@ -362,12 +372,19 @@ type VoteCandidate struct {
 	Votes int `json:"votes"`
 	// Added is that it was added to the server.
 	Added bool `json:"added"`
+	// Reason is why the vote didn't add it by itself; "" when it did, or wasn't to.
+	Reason string `json:"reason"`
 }
 
 // StartVote is POST /votes's body: 1 to MaxCandidates distinct waiting suggestions, and 1, 3 or 7 days.
 type StartVote struct {
 	IDs  []int64 `json:"ids"`
 	Days int     `json:"days"`
+	// Winners is how many of the first the vote adds to the server by itself, at most as many as IDs; 0, also when
+	// absent: none. The default is the command line's and the page's.
+	Winners int `json:"winners" default:"1"`
+	// DeletePoll deletes the poll once the vote is over and its winners are added.
+	DeletePoll bool `json:"deletePoll"`
 }
 
 // VoteStopped is a stop's answer.

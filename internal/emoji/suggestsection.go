@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -39,27 +40,33 @@ func (m *Module) getSuggestions(r *http.Request) (Suggestions, error) {
 		ids = append(ids, s.user)
 		out.Items[i] = Suggestion{ID: s.id, Name: s.name, Animated: s.animated, Hash: hex.EncodeToString(s.hash), UserID: s.user, At: s.at}
 	}
+	p := m.locales.ForRequest(r)
 	if running {
-		out.Vote = m.wireVote(&now)
+		out.Vote = m.wireVote(&now, p)
 		if problem.ID != "" {
-			out.Vote.Problem = m.locales.ForRequest(r).Text(problem)
+			out.Vote.Problem = p.Text(problem)
 		}
 	}
 	if over {
-		out.Last = m.wireVote(&last)
+		out.Last = m.wireVote(&last, p)
 	}
-	for _, c := range slices.Concat(now.candidates, last.candidates) {
-		if c.user != 0 {
-			ids = append(ids, c.user)
+	for _, list := range [][]candidate{now.candidates, last.candidates} {
+		for i := range list {
+			if list[i].user != 0 {
+				ids = append(ids, list[i].user)
+			}
 		}
 	}
 	out.People = m.people.Resolve(ctx, ids, nil)
 	return out, nil
 }
 
-// wireVote is v for the wire.
-func (m *Module) wireVote(v *vote) *Vote {
-	out := &Vote{ID: v.id, State: VoteRunning, EndsAt: v.ends, Candidates: make([]VoteCandidate, len(v.candidates))}
+// wireVote is v for the wire, its texts by p.
+func (m *Module) wireVote(v *vote, p *i18n.Printer) *Vote {
+	out := &Vote{
+		ID: v.id, State: VoteRunning, EndsAt: v.ends, Winners: v.winners, Adding: v.adding,
+		DeletePoll: v.deletePoll, PollDeleted: v.pollDeleted, Candidates: make([]VoteCandidate, len(v.candidates)),
+	}
 	switch {
 	case v.final:
 		out.State = VoteOver
@@ -68,11 +75,18 @@ func (m *Module) wireVote(v *vote) *Vote {
 	case !m.now().Before(v.ends):
 		out.State = VoteCounting
 	}
-	if v.message != 0 {
+	if v.message != 0 && !v.pollDeleted {
 		out.URL = discord.MessageURL(m.guild, v.channel, v.message)
 	}
-	for i, c := range v.candidates {
-		out.Candidates[i] = VoteCandidate{ID: c.id, Name: c.name, Animated: c.animated, Hash: hex.EncodeToString(c.hash), UserID: c.user, Votes: c.votes, Added: c.added}
+	for i := range v.candidates {
+		c := &v.candidates[i]
+		out.Candidates[i] = VoteCandidate{
+			ID: c.id, Name: c.name, Animated: c.animated, Hash: hex.EncodeToString(c.hash), UserID: c.user, Votes: c.votes,
+			Added: c.added,
+		}
+		if c.refusal != "" {
+			out.Candidates[i].Reason = p.Text(refusalText(c.refusal))
+		}
 	}
 	if v.final {
 		slices.SortStableFunc(out.Candidates, func(a, b VoteCandidate) int { return cmp.Compare(b.Votes, a.Votes) })
@@ -90,10 +104,11 @@ func voteDays(n int) bool { return n == 1 || n == DefaultVoteDays || n == 7 }
 
 // postVote answers POST /votes: 200 with the vote; 409 refused, 503 busy or discord_unavailable.
 func (m *Module) postVote(r *http.Request, req StartVote) (Vote, error) {
-	if !someOf(req.IDs, MaxCandidates) || !voteDays(req.Days) {
+	if !someOf(req.IDs, MaxCandidates) || !voteDays(req.Days) || req.Winners < 0 || req.Winners > len(req.IDs) {
 		return Vote{}, webapi.BadRequest()
 	}
-	v, ref, err := m.startVote(r.Context(), req.IDs, time.Duration(req.Days)*24*time.Hour)
+	v, ref, err := m.startVote(r.Context(), req.IDs, time.Duration(req.Days)*24*time.Hour,
+		voteEnd{winners: req.Winners, deletePoll: req.DeletePoll})
 	if err != nil {
 		return Vote{}, err
 	}
@@ -106,7 +121,7 @@ func (m *Module) postVote(r *http.Request, req StartVote) (Vote, error) {
 	}
 	p := m.locales.ForServer()
 	webapi.SetAuditSummary(r, p.Text(msgAuditVoteStart(strings.Join(names, p.Text(msgListSep())))))
-	return *m.wireVote(&v), nil
+	return *m.wireVote(&v, m.locales.ForRequest(r)), nil
 }
 
 // postStop answers POST /votes/{id}/stop: 200, also for a vote that had ended; 404 once its poll is gone, 503 busy

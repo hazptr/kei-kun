@@ -3,3 +3,21 @@
 //   sqlc v1.31.1
 
 package queries
+
+import (
+	"time"
+)
+
+type EmojiVote struct {
+	ID          int64
+	GuildID     int64
+	ChannelID   int64
+	MessageID   *int64
+	StartedAt   time.Time
+	EndsAt      time.Time
+	Final       bool
+	Winners     int32
+	Adding      bool
+	DeletePoll  bool
+	PollDeleted bool
+}

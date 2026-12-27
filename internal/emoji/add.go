@@ -59,6 +59,8 @@ type Via string
 const (
 	ViaCommand   Via = "command"
 	ViaDashboard Via = "dashboard"
+	// ViaVote is a vote that adds its winners by itself, the actor being the bot.
+	ViaVote Via = "vote"
 )
 
 // Actor is who adds: the gates in front of the core checked emoji.add.
@@ -368,7 +370,7 @@ func (p *Prepared) Run(ctx context.Context) (Result, Refusal, error) {
 	if ref.Kind != 0 {
 		return Result{}, ref, nil
 	}
-	m.added(ctx, p, e)
+	m.added(ctx, p.actor, p.in.Kind, e)
 	return Result{Emoji: e}, Refusal{}, nil
 }
 
@@ -484,7 +486,7 @@ func (p *Prepared) relist(ctx context.Context, before []discord.Emoji) (discord.
 
 // added records an emoji the bot created: the slot cache, the log line, the mod-log post
 // (§3).
-func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
+func (m *Module) added(ctx context.Context, a Actor, k Kind, e discord.Emoji) {
 	m.mu.Lock()
 	if !slices.ContainsFunc(m.slots.list, func(x discord.Emoji) bool { return x.ID == e.ID }) {
 		m.slots.list = append(slices.Clone(m.slots.list), e)
@@ -492,19 +494,25 @@ func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 	m.slots.writes++
 	m.mu.Unlock()
 	m.log.InfoContext(ctx, "emoji added", slog.String("name", e.Name), slog.Uint64("emoji", uint64(e.ID)),
-		slog.String("source", string(p.in.Kind)), slog.Uint64("by", uint64(p.actor.ID)), slog.String("via", string(p.actor.Via)))
+		slog.String("source", string(k)), slog.Uint64("by", uint64(a.ID)), slog.String("via", string(a.Via)))
 	ch := m.shared.Current().Logs.Mod
 	if ch == 0 {
 		return
 	}
 	pr := m.locales.ForServer()
-	line := pr.Text(msgLogAdded(mention(e), discordfmt.EscapeInline(e.Name), sourceLabel(p.in.Kind),
-		p.actor.ID.String(), string(p.actor.Via)))
+	msg := msgLogAdded(mention(e), discordfmt.EscapeInline(e.Name), sourceLabel(k), a.ID.String(), string(a.Via))
+	if a.Via == ViaVote {
+		msg = msgLogAddedVote(mention(e), discordfmt.EscapeInline(e.Name))
+	}
+	line := pr.Text(msg)
 	m.posts.Enqueue(context.WithoutCancel(ctx), ch, logpost.Post{Content: line})
 }
 
 // reason is the create's audit log reason, in the server's language, cut to Discord's 512.
 func (p *Prepared) reason() string {
+	if p.actor.Via == ViaVote {
+		return p.m.locales.ForServer().Text(msgReasonVote(p.name))
+	}
 	ref := p.in.ID.String()
 	switch p.in.Kind {
 	case KindAttachment, KindVote:

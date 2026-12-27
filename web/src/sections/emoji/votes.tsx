@@ -5,11 +5,13 @@ import {
   type Added,
   type AddWinner,
   DefaultVoteDays,
+  DefaultWinners,
   MaxName,
   type StartVote,
   type Vote,
   type VoteCandidate,
   VoteCounting,
+  VoteOver,
   VoteRunning,
   VoteStarting,
   type VoteStopped,
@@ -26,6 +28,7 @@ import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import {
   listKey,
   maxCandidates,
@@ -84,15 +87,22 @@ function useReload() {
   return () => queryClient.invalidateQueries({ queryKey: suggestionsKey });
 }
 
-/** A start of a vote and its days. It outlives StartVoteForm, which goes while the list shows the vote as
+/** A start of a vote, its days and what it does at its end. It outlives StartVoteForm, which goes while the list shows the vote as
  * starting. `onStarted`: the form goes, and the focus with it. */
 export function useStartVote(onStarted: () => void) {
   const api = useApi();
   const reload = useReload();
   const [days, setDays] = useState<number>(DefaultVoteDays);
+  const [winners, setWinners] = useState<number>(DefaultWinners);
+  const [deletePoll, setDeletePoll] = useState(false);
   const start = useMutation({
     mutationFn: (picked: readonly number[]) =>
-      api.send<Vote>("POST", votesPath, { ids: [...picked], days } satisfies StartVote),
+      api.send<Vote>("POST", votesPath, {
+        ids: [...picked],
+        days,
+        winners: Math.min(winners, picked.length),
+        deletePoll,
+      } satisfies StartVote),
     onSuccess: async () => {
       await reload();
       onStarted();
@@ -100,21 +110,24 @@ export function useStartVote(onStarted: () => void) {
     onError: reload,
   });
   const focus = useRefusedFocus<HTMLDivElement>(start.isPending, start.error);
-  return { days, setDays, start, focus };
+  return { days, setDays, winners, setWinners, deletePoll, setDeletePoll, start, focus };
 }
 
-/** Runs for and Start vote, for the suggestions picked: ten at most. */
+/** Runs for, Add winners, Delete poll and Start vote, for the suggestions picked: ten at most. */
 export function StartVoteForm({
   picked,
-  starting: { days, setDays, start, focus },
+  starting: { days, setDays, winners, setWinners, deletePoll, setDeletePoll, start, focus },
 }: {
   readonly picked: readonly number[];
   readonly starting: ReturnType<typeof useStartVote>;
 }) {
   const id = useId();
+  const winnersId = useId();
+  const deleteId = useId();
+  const most = Math.min(Math.max(picked.length, 1), maxCandidates);
   return (
     <div ref={focus.root} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="flex items-center gap-2">
           <label htmlFor={id} className="text-sm">
             {t("emoji.runsFor")}
@@ -133,6 +146,34 @@ export function StartVoteForm({
           </NativeSelect>
         </div>
         <div className="flex items-center gap-2">
+          <label htmlFor={winnersId} className="text-sm">
+            {t("emoji.addWinners")}
+          </label>
+          <NativeSelect
+            id={winnersId}
+            value={Math.min(winners, most)}
+            disabled={start.isPending}
+            onChange={(e) => setWinners(Number(e.target.value))}
+          >
+            {[...Array(most + 1).keys()].map((n) => (
+              <NativeSelectOption key={n} value={n}>
+                {n === 0 ? t("emoji.noWinners") : n}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor={deleteId} className="text-sm">
+            {t("emoji.deletePoll")}
+          </label>
+          <Switch
+            id={deleteId}
+            checked={deletePoll}
+            disabled={start.isPending}
+            onCheckedChange={setDeletePoll}
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
           {picked.length > maxCandidates && (
             <span className="text-muted-foreground text-sm">
               {t("emoji.atMost", { count: maxCandidates })}
@@ -164,13 +205,34 @@ function PollLink({ url }: { readonly url: string }) {
   );
 }
 
-/** A vote's heading with when it ends or ended, its buttons, and its candidates. */
+/** What a vote does by itself at its end, or did. */
+function VoteEnd({ vote }: { readonly vote: Vote }) {
+  const parts = [
+    vote.adding
+      ? t("emoji.addingWinners")
+      : vote.state !== VoteOver && vote.winners > 0
+        ? t("emoji.addsWinners", { count: vote.winners })
+        : undefined,
+    vote.pollDeleted
+      ? t("emoji.pollDeleted")
+      : vote.deletePoll
+        ? t("emoji.deletesPoll")
+        : undefined,
+  ].filter((p) => p !== undefined);
+  return parts.length === 0 ? null : (
+    <p className="text-muted-foreground text-sm">{parts.join(" · ")}</p>
+  );
+}
+
+/** A vote's heading with when it ends or ended, its buttons, what it does at its end, and its candidates. */
 function VoteCard({
+  vote,
   title,
   when,
   buttons,
   children,
 }: {
+  readonly vote: Vote;
   readonly title: string;
   readonly when: ReactNode;
   readonly buttons: ReactNode;
@@ -188,6 +250,7 @@ function VoteCard({
         </div>
         <div className="flex gap-2">{buttons}</div>
       </div>
+      <VoteEnd vote={vote} />
       {children}
     </section>
   );
@@ -226,6 +289,7 @@ export function CurrentVote({
     );
   return (
     <VoteCard
+      vote={vote}
       title={t("emoji.vote")}
       when={when}
       buttons={
@@ -278,13 +342,14 @@ export function CurrentVote({
 export function LastVote({ vote, people }: { readonly vote: Vote; readonly people: People }) {
   return (
     <VoteCard
+      vote={vote}
       title={t("emoji.lastVote")}
       when={
         <time dateTime={vote.endsAt}>
           {t("emoji.voteEnded", { time: formatStarted(vote.endsAt) })}
         </time>
       }
-      buttons={<PollLink url={vote.url} />}
+      buttons={vote.url !== "" && <PollLink url={vote.url} />}
     >
       <ul aria-label={t("emoji.lastVote")} className="divide-y rounded-lg border">
         {vote.candidates.map((c) => (
@@ -299,7 +364,7 @@ export function LastVote({ vote, people }: { readonly vote: Vote; readonly peopl
   );
 }
 
-/** One emoji of the result. Once Add was refused its name can be changed. */
+/** One emoji of the result, with why the vote didn't add it by itself. Once Add was refused its name can be changed. */
 function WinnerRow({
   candidate: c,
   person,
@@ -358,6 +423,9 @@ function WinnerRow({
           </Button>
         )}
       </div>
+      {!added && c.reason !== "" && !add.isError && (
+        <p className="break-words text-muted-foreground text-sm">{c.reason}</p>
+      )}
       {!added && name !== undefined && (
         <Input
           className="font-mono sm:max-w-64"

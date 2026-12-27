@@ -709,3 +709,33 @@ func setAll(t *testing.T, v reflect.Value, n *int, on bool) {
 		t.Fatalf("no value for %s", v.Type())
 	}
 }
+
+// TestCLIStartVote: a vote on emoji started from the command line adds one winner and keeps its poll unless told
+// otherwise.
+func TestCLIStartVote(t *testing.T) {
+	t.Parallel()
+	d, _ := unstarted(t)
+	table, err := d.Commands()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, flags := range map[string][]string{
+		`{"days":3,"deletePoll":false,"ids":[1,2],"winners":1}`: nil,
+		`{"days":3,"deletePoll":true,"ids":[1,2],"winners":2}`:  {"--winners", "2", "--delete-poll"},
+		`{"days":3,"deletePoll":false,"ids":[1,2],"winners":0}`: {"--winners", "0"},
+	} {
+		sent := map[string]any{"deletePoll": false}
+		_, out, errOut := through(t, func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost {
+				return answerJSON(t, table), nil
+			}
+			if err := json.UnmarshalRead(r.Body, &sent); err != nil {
+				t.Error(err)
+			}
+			return answerJSON(t, sent), nil
+		}, "", append([]string{"emoji", "votes", "--ids", "1,2", "--days", "3"}, flags...)...)
+		if got, err := json.Marshal(sent, json.Deterministic(true)); err != nil || string(got) != want {
+			t.Errorf("%q sends %s, %v, want %s\n%s%s", flags, got, err, want, out, errOut)
+		}
+	}
+}

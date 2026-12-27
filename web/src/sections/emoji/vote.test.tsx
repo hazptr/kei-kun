@@ -153,9 +153,87 @@ describe("votes", () => {
     await user.selectOptions(days, "7 days");
     await user.click(start());
     expect(await screen.findByRole("region", { name: "Vote" })).toBeDefined();
-    expect(sent).toEqual([{ method: "POST", path: votesPath, body: { ids: [7], days: 7 } }]);
+    expect(sent).toEqual([
+      {
+        method: "POST",
+        path: votesPath,
+        body: { ids: [7], days: 7, winners: 1, deletePoll: false },
+      },
+    ]);
     expect(screen.queryByRole("button", { name: "Start vote" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Suggestions" }));
+  });
+
+  it("starts one with the winners it adds, no more than are picked, and its poll deleted", async () => {
+    const { user, sent } = render([suggestions()], vote());
+    const winners = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Add winners" });
+    const options = () => [...winners.options].map((o) => o.textContent);
+    expect(winners.selectedOptions[0]?.textContent).toBe("1");
+    expect(options()).toEqual(["None", "1"]);
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(options()).toEqual(["None", "1", "2"]);
+    await user.selectOptions(winners, "2");
+    await user.click(screen.getByRole("switch", { name: "Delete poll" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select foxnod" }));
+    expect(winners.selectedOptions[0]?.textContent).toBe("1");
+    await user.click(start());
+    await waitFor(() =>
+      expect(sent.map((s) => s.body)).toEqual([
+        { ids: [9], days: 3, winners: 1, deletePoll: true },
+      ]),
+    );
+  });
+
+  it("starts one that adds nothing", async () => {
+    const { user, sent } = render([suggestions()], vote());
+    await user.click(await screen.findByRole("checkbox", { name: "Select foxnod" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Add winners" }), "None");
+    await user.click(start());
+    await waitFor(() => expect(sent).toMatchObject([{ body: { winners: 0 } }]));
+  });
+
+  it("says what the vote that runs does at its end", async () => {
+    const { unmount } = render([suggestions({ vote: vote({ winners: 2, deletePoll: true }) })]);
+    expect(await screen.findByText("Adds winners: 2 · Deletes poll")).toBeDefined();
+    unmount();
+    render([suggestions({ vote: vote() })]);
+    await screen.findByRole("region", { name: "Vote" });
+    expect(screen.queryByText(/Adds winners|Deletes poll/)).toBeNull();
+  });
+
+  it("shows what the vote added and why not, and no link to a poll that is gone", async () => {
+    const [first, second] = lastVote().candidates.map((c) => ({ ...c, added: false }));
+    if (first === undefined || second === undefined) {
+      throw new Error("no candidates");
+    }
+    const adding = lastVote({
+      winners: 2,
+      adding: true,
+      deletePoll: true,
+      candidates: [first, second],
+    });
+    const done = {
+      ...adding,
+      adding: false,
+      pollDeleted: true,
+      url: "",
+      candidates: [
+        { ...first, added: true },
+        { ...second, reason: "No free animated slots." },
+      ],
+    };
+    const { queryClient } = render([suggestions({ last: adding }), suggestions({ last: done })]);
+    const region = await screen.findByRole("region", { name: "Last vote" });
+    within(region).getByText("Adding winners · Deletes poll");
+    within(region).getByRole("link", { name: /Open poll/ });
+    await refetched(queryClient);
+    await screen.findByText("Poll deleted");
+    expect(names(within(region).getByRole("list"))).toEqual([
+      "foxhuganaVotes: 5Added",
+      "pinkjamanaVotes: 2AddNo free animated slots.",
+    ]);
+    expect(within(region).queryByRole("link", { name: /Open poll/ })).toBeNull();
+    within(region).getByRole("button", { name: "Add pinkjam" });
   });
 
   it("starts none without a pick, and none on more than ten", async () => {

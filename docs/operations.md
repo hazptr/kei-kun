@@ -225,16 +225,17 @@ migrations, with the old version as `KEIKUN_VERSION` in `.env`,
 
 ```sh
 docker compose stop kei-kun &&
-  for m in 00093_starboard_any_emoji 00092_starboard_removal 00091_dashboard_audit_via 00090_starboard 00089_bot_messages_ping 00088_bot_messages 00087_emoji_use 00086_quotes 00085_filings_fixed 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
+  for m in 00094_emoji_vote_end 00093_starboard_any_emoji 00092_starboard_removal 00091_dashboard_audit_via 00090_starboard 00089_bot_messages_ping 00088_bot_messages 00087_emoji_use 00086_quotes 00085_filings_fixed 00084_github_hint_dismissals_drop 00083_emoji_votes 00082_emoji_suggestions 00081_levels_styles 00080_levels_week 00078_mod_unread 00077_binding_unread \
     00076_extannounce_unread 00075_extindex_unread 00074_levels_unread 00073_antispam_unread 00072_modlog_unread 00070_member_events_names; do
     sed '1,/^-- +goose Down/d' "internal/db/migrations/$m.sql"
   done > rollback.sql &&
-  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 93;' >> rollback.sql &&
+  echo 'DELETE FROM goose_db_version WHERE version_id BETWEEN 70 AND 94;' >> rollback.sql &&
   docker compose exec -T postgres psql -U keikun -d keikun -1 -v ON_ERROR_STOP=1 < rollback.sql &&
   docker compose up -d
 ```
 
 It is one transaction. The columns `00072` to `00078` dropped come back empty or with the time of the rollback; no version shows them.
+`00094` takes what the votes on emoji do by themselves at their end, and why they didn't add an emoji: one that runs adds nothing and keeps its poll.
 `00093` takes which posts on the [starboard](starboard.md) any emoji counts for, and how many members they needed. The older version counts their ⭐ alone, so they show a lower number, often `⭐ 0`, but it never
 takes them off for that: they go only with their original or its channel. After an upgrade they stay like that. If the older version ran without this step, they count any emoji again after the upgrade, and get their number back.
 `00092` takes the checksums of the [starboard](starboard.md) posts and since when their channels are closed: after an upgrade each post is edited once more, when the bot next looks at it, and a wait begins anew.

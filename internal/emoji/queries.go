@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,11 +192,19 @@ type vote struct {
 	id      int64
 	channel snowflake.ID
 	message snowflake.ID // 0 while it is being started
-	// started is set of one that isn't final.
-	started, ends time.Time
-	// final: the votes are Discord's last word.
-	final      bool
+	started time.Time
+	ends    time.Time
+	final   bool // the votes are Discord's last word
+	voteEnd
 	candidates []candidate // in the order of the poll's answers
+}
+
+// voteEnd is what a vote does by itself once it is final.
+type voteEnd struct {
+	winners     int  // it adds this many of the first
+	adding      bool // some of them may still have to be
+	deletePoll  bool // then its poll is deleted
+	pollDeleted bool // it is gone
 }
 
 // candidate is a suggestion in a vote.
@@ -207,6 +216,8 @@ type candidate struct {
 	hash     []byte // the image's SHA-256
 	votes    int    // of a final vote
 	added    bool   // it is an emoji of the server now
+	wins     bool   // the vote adds it by itself
+	refusal  string // why the vote didn't add it by itself (refusalText)
 }
 
 // winner is a suggestion of a final vote, to add.
@@ -230,15 +241,18 @@ func (e *sameNameError) Error() string { return "two suggestions are named " + e
 
 // begin stores a vote on the waiting suggestions ids, whose poll comes next: errVoteRuns, errNotWaiting,
 // a *sameNameError.
-func (s suggestionStore) begin(ctx context.Context, channel snowflake.ID, ids []int64, now, ends time.Time) (vote, error) {
-	v := vote{channel: channel, started: now, ends: ends}
+func (s suggestionStore) begin(ctx context.Context, channel snowflake.ID, ids []int64, now, ends time.Time, end voteEnd) (vote, error) {
+	v := vote{channel: channel, started: now, ends: ends, voteEnd: end}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := queries.New()
 		err := qs.LockSuggestions(ctx, tx, db.ID64(s.guild))
 		if err != nil {
 			return fmt.Errorf("lock: %w", err)
 		}
-		v.id, err = qs.InsertVote(ctx, tx, queries.InsertVoteParams{GuildID: db.ID64(s.guild), ChannelID: db.ID64(channel), StartedAt: now, EndsAt: ends})
+		v.id, err = qs.InsertVote(ctx, tx, queries.InsertVoteParams{
+			GuildID: db.ID64(s.guild), ChannelID: db.ID64(channel), StartedAt: now, EndsAt: ends,
+			Winners: int32(end.winners), DeletePoll: end.deletePoll, //nolint:gosec // at most MaxCandidates
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errVoteRuns
 		}
@@ -276,6 +290,14 @@ func distinct(list []candidate) error {
 	return nil
 }
 
+func idsOf(list []candidate) []int64 {
+	out := make([]int64, len(list))
+	for i := range list {
+		out[i] = list[i].id
+	}
+	return out
+}
+
 func candidatesOf(ctx context.Context, q db.DBTX, id int64) ([]candidate, error) {
 	rows, err := queries.New().ListCandidates(ctx, q, id)
 	if err != nil {
@@ -283,7 +305,10 @@ func candidatesOf(ctx context.Context, q db.DBTX, id int64) ([]candidate, error)
 	}
 	out := make([]candidate, len(rows))
 	for i, r := range rows {
-		out[i] = candidate{id: r.ID, user: db.FromDB(db.OrZero(r.UserID)), name: r.Name, animated: r.Animated, hash: r.Sha256, votes: int(r.Votes), added: r.Added}
+		out[i] = candidate{
+			id: r.ID, user: db.FromDB(db.OrZero(r.UserID)), name: r.Name, animated: r.Animated, hash: r.Sha256, votes: int(r.Votes),
+			added: r.Added, wins: r.Wins, refusal: r.Refusal,
+		}
 	}
 	return out, nil
 }
@@ -291,29 +316,68 @@ func candidatesOf(ctx context.Context, q db.DBTX, id int64) ([]candidate, error)
 // unfinished is the vote that isn't over, by Discord's last word; false without one.
 func (s suggestionStore) unfinished(ctx context.Context) (vote, bool, error) {
 	r, err := queries.New().UnfinishedVote(ctx, s.pool, db.ID64(s.guild))
+	return s.voteOf(ctx, &r, err)
+}
+
+// voteOf is the vote of the row r, which was read with err; false without one.
+func (s suggestionStore) voteOf(ctx context.Context, r *queries.EmojiVote, err error) (vote, bool, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return vote{}, false, nil
 	}
 	if err != nil {
-		return vote{}, false, fmt.Errorf("read the running emoji vote: %w", err)
+		return vote{}, false, fmt.Errorf("read an emoji vote: %w", err)
 	}
-	v := vote{id: r.ID, channel: db.FromDB(r.ChannelID), message: db.FromDB(db.OrZero(r.MessageID)), started: r.StartedAt, ends: r.EndsAt}
+	v := vote{
+		id: r.ID, channel: db.FromDB(r.ChannelID), message: db.FromDB(db.OrZero(r.MessageID)), started: r.StartedAt, ends: r.EndsAt, final: r.Final,
+		voteEnd: voteEnd{winners: int(r.Winners), adding: r.Adding, deletePoll: r.DeletePoll, pollDeleted: r.PollDeleted},
+	}
 	v.candidates, err = candidatesOf(ctx, s.pool, v.id)
 	return v, err == nil, err
+}
+
+// vote is the vote id; false without one.
+func (s suggestionStore) vote(ctx context.Context, id int64) (vote, bool, error) {
+	r, err := queries.New().ReadVote(ctx, s.pool, id)
+	return s.voteOf(ctx, &r, err)
+}
+
+// open are the IDs of the votes the job has something to do with.
+func (s suggestionStore) open(ctx context.Context) ([]int64, error) {
+	rows, err := queries.New().OpenVotes(ctx, s.pool, db.ID64(s.guild))
+	if err != nil {
+		return nil, fmt.Errorf("list the open emoji votes: %w", err)
+	}
+	return rows, nil
+}
+
+// endAdding stores that vote id adds no more by itself.
+func (s suggestionStore) endAdding(ctx context.Context, id int64) error {
+	if err := queries.New().EndAdding(ctx, s.pool, id); err != nil {
+		return fmt.Errorf("end the adding of emoji vote %d: %w", id, err)
+	}
+	return nil
+}
+
+// setPollDeleted stores that the poll of vote id is gone.
+func (s suggestionStore) setPollDeleted(ctx context.Context, id int64) error {
+	if err := queries.New().SetPollDeleted(ctx, s.pool, id); err != nil {
+		return fmt.Errorf("store that the poll of emoji vote %d is gone: %w", id, err)
+	}
+	return nil
+}
+
+// setRefusal stores why the vote didn't add the suggestions ids by itself, for those neither added nor refused.
+func (s suggestionStore) setRefusal(ctx context.Context, code string, ids ...int64) error {
+	if err := queries.New().SetRefusals(ctx, s.pool, queries.SetRefusalsParams{Refusal: code, Ids: ids}); err != nil {
+		return fmt.Errorf("store why a vote didn't add an emoji: %w", err)
+	}
+	return nil
 }
 
 // last is the newest vote that is over; false without one.
 func (s suggestionStore) last(ctx context.Context) (vote, bool, error) {
 	r, err := queries.New().LastVote(ctx, s.pool, db.ID64(s.guild))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return vote{}, false, nil
-	}
-	if err != nil {
-		return vote{}, false, fmt.Errorf("read the last emoji vote: %w", err)
-	}
-	v := vote{id: r.ID, channel: db.FromDB(r.ChannelID), message: db.FromDB(db.OrZero(r.MessageID)), ends: r.EndsAt, final: true}
-	v.candidates, err = candidatesOf(ctx, s.pool, v.id)
-	return v, err == nil, err
+	return s.voteOf(ctx, &r, err)
 }
 
 // polled stores the poll of a vote being started.
@@ -336,20 +400,27 @@ func (s suggestionStore) end(ctx context.Context, id int64, t time.Time) error {
 	return nil
 }
 
-// finish stores Discord's last word on a vote, votes in the order of its candidates; nothing when it is
-// stored already.
+// finish stores Discord's last word on a vote, votes in the order of its candidates, and which of them it adds
+// by itself; nothing when it is stored already.
 func (s suggestionStore) finish(ctx context.Context, v *vote, votes []int32, t time.Time) error {
+	list := slices.Clone(v.candidates)
+	for i := range list {
+		list[i].votes = int(votes[i])
+	}
+	wins, tied := ranked(list, v.winners)
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := queries.New()
 		n, err := qs.FinishVote(ctx, tx, queries.FinishVoteParams{ID: v.id, EndsAt: t})
 		if err != nil || n == 0 {
 			return err //nolint:wrapcheck // wrapped below
 		}
-		ids := make([]int64, len(v.candidates))
-		for i := range v.candidates {
-			ids[i] = v.candidates[i].id
+		if err := qs.SetVotes(ctx, tx, queries.SetVotesParams{VoteID: v.id, Ids: idsOf(list), Votes: votes}); err != nil {
+			return fmt.Errorf("the votes: %w", err)
 		}
-		return qs.SetVotes(ctx, tx, queries.SetVotesParams{VoteID: v.id, Ids: ids, Votes: votes})
+		if err := qs.SetWins(ctx, tx, idsOf(wins)); err != nil {
+			return fmt.Errorf("the winners: %w", err)
+		}
+		return qs.SetRefusals(ctx, tx, queries.SetRefusalsParams{Refusal: refusalTied, Ids: idsOf(tied)})
 	})
 	if err != nil {
 		return fmt.Errorf("finish emoji vote %d: %w", v.id, err)
@@ -358,8 +429,9 @@ func (s suggestionStore) finish(ctx context.Context, v *vote, votes []int32, t t
 }
 
 // release deletes a vote that isn't over; its suggestions wait again, as if made at since when that is
-// later. Nothing when it is over or gone.
-func (s suggestionStore) release(ctx context.Context, id int64, since time.Time) error {
+// later. False when it is over or gone, which changes nothing.
+func (s suggestionStore) release(ctx context.Context, id int64, since time.Time) (bool, error) {
+	released := false
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := queries.New()
 		if err := qs.LockSuggestions(ctx, tx, db.ID64(s.guild)); err != nil {
@@ -378,12 +450,13 @@ func (s suggestionStore) release(ctx context.Context, id int64, since time.Time)
 		if err := qs.TakeFromVote(ctx, tx, queries.TakeFromVoteParams{VoteID: id, Since: since}); err != nil {
 			return fmt.Errorf("take the suggestions out: %w", err)
 		}
+		released = true
 		return qs.DeleteVote(ctx, tx, id)
 	})
 	if err != nil {
-		return fmt.Errorf("release emoji vote %d: %w", id, err)
+		return false, fmt.Errorf("release emoji vote %d: %w", id, err)
 	}
-	return nil
+	return released, nil
 }
 
 // deleteOldVotes deletes the votes that ended before t, with their suggestions, and returns how many.

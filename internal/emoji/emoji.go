@@ -7,7 +7,7 @@
 // list and the create under the module's lock through a client that never waits on or retries
 // a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
 // /suggest-emoji keeps an emoji a member suggests for staff to decide on (suggest.go), alone or by a vote, a
-// Discord poll (vote.go). The uses of the server's emoji are counted from members' messages and reactions (uses.go);
+// Discord poll (vote.go), which can add its winners by itself (voteend.go). The uses of the server's emoji are counted from members' messages and reactions (uses.go);
 // /emojis lists the most used ones (top.go).
 package emoji
 
@@ -61,6 +61,7 @@ type emojiREST interface {
 	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
 	GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
 	ExpirePoll(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 }
 
 // guildCache is what the module reads from the gateway caches: the server's boost level and
@@ -159,7 +160,9 @@ type Module struct {
 	// voting holds the one thing done with a vote at a time: a start, a stop, an add from one, the tidying.
 	voting *semaphore.Weighted
 	looks  looks
-	tidied core.Wake // wakes the job
+	tidied core.Wake // wakes the job that tidies
+	voted  core.Wake // wakes the job that ends the votes
+	ending ending
 
 	uses     *uses
 	useStore useStorer
@@ -195,7 +198,7 @@ func New(d Deps) *Module {
 		admit: semaphore.NewWeighted(admissions), manage: semaphore.NewWeighted(1), lock: semaphore.NewWeighted(1),
 		suggestions: suggestionStore{pool: d.Pool, guild: d.GuildID}, people: d.People,
 		suggesting: semaphore.NewWeighted(1), tries: tries{last: map[snowflake.ID]time.Time{}},
-		voting: semaphore.NewWeighted(1), tidied: core.NewWake(),
+		voting: semaphore.NewWeighted(1), tidied: core.NewWake(), voted: core.NewWake(),
 		uses: newUses(d.Now, maxUsers), useStore: useStore{pool: d.Pool, guild: d.GuildID}, emojiRef: emojiRef(),
 		postHere: d.PostHere.Poster(Name, "/post", posthere.Options{}),
 	}
@@ -214,7 +217,7 @@ func (*Module) Limits() core.Limits {
 
 // Health implements core.Reporter: OK with the slots from the last list and when it was read, and
 // the writes' backoff while it runs; Degraded while 7TV's backoff runs or its search pause has held
-// for more than a minute, and while uses aren't counted or saved. A full server is a figure, not
+// for more than a minute, while uses aren't counted or saved, and while the end of a vote is held up. A full server is a figure, not
 // Degraded: it is the server's state, not the bot's fault (§11). A missing Create or Manage
 // Expressions is the permissions module's.
 func (m *Module) Health(context.Context) core.Health {
@@ -227,6 +230,7 @@ func (m *Module) Health(context.Context) core.Health {
 		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthSearchPaused(), Retry: st.PausedUntil})
 	}
 	h.AddAll(m.uses.problems())
+	h.AddAll(m.ending.problems())
 	if list, at, ok := m.cachedList(); ok {
 		s, a := m.slotCounts(list)
 		h.Headline(msgHealthStatic(), core.Ratio{N: int64(s.Used), Of: int64(s.Max)})

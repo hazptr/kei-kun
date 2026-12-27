@@ -189,6 +189,7 @@ export function voteCandidate(over: Partial<VoteCandidate> = {}): VoteCandidate 
     userId: suggesters.ana,
     votes: 0,
     added: false,
+    reason: "",
     ...over,
   };
 }
@@ -201,9 +202,21 @@ export function vote(over: Partial<Vote> = {}): Vote {
     url: "https://discord.com/channels/1/2/3",
     endsAt: "2026-12-24T10:00:00Z",
     problem: "",
+    winners: 0,
+    adding: false,
+    deletePoll: false,
+    pollDeleted: false,
     candidates: [
       voteCandidate(),
-      { id: 5, name: "pinkjam", animated: true, hash: "9b".repeat(32), votes: 0, added: false },
+      {
+        id: 5,
+        name: "pinkjam",
+        animated: true,
+        hash: "9b".repeat(32),
+        votes: 0,
+        added: false,
+        reason: "",
+      },
     ],
     ...over,
   };

@@ -99,6 +99,26 @@ func (r *voteRest) CreateEmoji(guild snowflake.ID, ec discord.EmojiCreate, opts 
 	return e, err
 }
 
+func (r *voteRest) GetMessage(ch, id snowflake.ID, opts ...rest.RequestOpt) (m *discord.Message, err error) {
+	err = r.around(discordtest.MethodGetMessage, func() (err error) {
+		m, err = r.Rest.GetMessage(ch, id, opts...)
+		return err
+	})
+	return m, err
+}
+
+func (r *voteRest) DeleteMessage(ch, id snowflake.ID, opts ...rest.RequestOpt) error {
+	return r.around(discordtest.MethodDeleteMessage, func() error { return r.Rest.DeleteMessage(ch, id, opts...) })
+}
+
+func (r *voteRest) GetEmojis(guild snowflake.ID, opts ...rest.RequestOpt) (l []discord.Emoji, err error) {
+	err = r.around(discordtest.MethodGetEmojis, func() (err error) {
+		l, err = r.Rest.GetEmojis(guild, opts...)
+		return err
+	})
+	return l, err
+}
+
 func (r *voteRest) GetMessages(ch, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) (l []discord.Message, err error) {
 	err = r.around(discordtest.MethodGetMessages, func() (err error) {
 		l, err = r.Rest.GetMessages(ch, around, before, after, limit, opts...)
@@ -350,7 +370,13 @@ func TestVoteRequest(t *testing.T) {
 		many[i] = int64(i + 1)
 	}
 	for _, b := range []StartVote{
-		{Days: 3}, {IDs: many, Days: 3}, {IDs: []int64{1, 1}, Days: 3}, {IDs: e.ids, Days: 2}, {IDs: e.ids},
+		{Days: 3},
+		{IDs: many, Days: 3},
+		{IDs: []int64{1, 1}, Days: 3},
+		{IDs: e.ids, Days: 2},
+		{IDs: e.ids},
+		{IDs: e.ids, Days: 3, Winners: 3},
+		{IDs: e.ids, Days: 3, Winners: -1},
 	} {
 		errorOf(t, e.post(PathVotes, 0, b), http.StatusBadRequest, webapi.CodeBadRequest)
 	}
@@ -873,7 +899,7 @@ func TestVoteViewerGone(t *testing.T) {
 		t.Run("start, "+name, func(t *testing.T) {
 			t.Parallel()
 			e := newVoteEnv(t, envOpts{})
-			if _, ref, err := e.m.startVote(gone(t, e, c.method, c.n, c.err), e.ids, 24*time.Hour); err != nil || ref.Kind != 0 {
+			if _, ref, err := e.m.startVote(gone(t, e, c.method, c.n, c.err), e.ids, 24*time.Hour, voteEnd{}); err != nil || ref.Kind != 0 {
 				t.Errorf("start %+v, %v", ref, err)
 			}
 			for _, call := range e.rest.Calls() {
@@ -1186,7 +1212,7 @@ func TestVoteLock(t *testing.T) {
 	store := e.m.suggestions
 	now := e.clk.Now()
 	begin := func(ctx context.Context) (vote, error) {
-		return store.begin(ctx, chanA, e.ids, now, now.Add(time.Hour))
+		return store.begin(ctx, chanA, e.ids, now, now.Add(time.Hour), voteEnd{})
 	}
 	locked := func(name string, f func(context.Context) error) {
 		t.Helper()
@@ -1210,7 +1236,7 @@ func TestVoteLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	locked("release", func(ctx context.Context) error { return store.release(ctx, v.id, now) })
+	locked("release", func(ctx context.Context) error { _, err := store.release(ctx, v.id, now); return err })
 }
 
 // TestVoteSameName: two suggestions of one name aren't put in one vote, as nobody could tell the poll's answers

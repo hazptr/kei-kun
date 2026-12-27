@@ -45,8 +45,8 @@ const (
 	pageOf = 100
 )
 
-// startVote starts a vote on the waiting suggestions ids, for length.
-func (m *Module) startVote(ctx context.Context, ids []int64, length time.Duration) (vote, Refusal, error) {
+// startVote starts a vote on the waiting suggestions ids, for length, which does end once it is over.
+func (m *Module) startVote(ctx context.Context, ids []int64, length time.Duration, end voteEnd) (vote, Refusal, error) {
 	channel := m.set.Current().VoteChannel
 	switch {
 	case channel == 0:
@@ -67,7 +67,7 @@ func (m *Module) startVote(ctx context.Context, ids []int64, length time.Duratio
 	ctx, cancel := context.WithTimeout(owed, voteBudget)
 	defer cancel()
 	now := m.now()
-	v, err := m.suggestions.begin(ctx, channel, ids, now, now.Add(length))
+	v, err := m.suggestions.begin(ctx, channel, ids, now, now.Add(length), end)
 	switch {
 	case errors.Is(err, errVoteRuns):
 		return vote{}, refused(msgVoteRunning()), nil
@@ -188,6 +188,7 @@ func (m *Module) adopt(ctx context.Context, v *vote, msg *discord.Message) error
 	if err := m.suggestions.polled(ctx, v.id, v.message, v.ends); err != nil {
 		return err
 	}
+	m.voted.Signal()
 	m.log.InfoContext(ctx, "emoji vote started", slog.Int64("vote", v.id), slog.Uint64("message", uint64(v.message)),
 		slog.Int("emoji", len(v.candidates)), slog.Time("until", v.ends))
 	return nil
@@ -199,7 +200,8 @@ func (m *Module) unstarted(ctx context.Context, v *vote, cause error) (bool, err
 	if errors.Is(cause, errUnclear) {
 		return m.settleStart(ctx, v)
 	}
-	return false, m.suggestions.release(ctx, v.id, time.Time{})
+	_, err := m.suggestions.release(ctx, v.id, time.Time{})
+	return false, err
 }
 
 // settleStart looks for the poll of a vote whose start had no clear end: found, the vote runs; else its
@@ -212,7 +214,8 @@ func (m *Module) settleStart(ctx context.Context, v *vote) (bool, error) {
 	if found {
 		return true, m.adopt(ctx, v, &msg)
 	}
-	return false, m.suggestions.release(ctx, v.id, time.Time{})
+	_, err = m.suggestions.release(ctx, v.id, time.Time{})
+	return false, err
 }
 
 // findPoll looks through the channel's messages from v's start for its poll; false without one, also in a
@@ -337,6 +340,7 @@ func (m *Module) expire(ctx context.Context, v *vote) (Refusal, error) {
 	defer cancel()
 	msg, err := m.rest.ExpirePoll(v.channel, v.message, rest.WithCtx(cctx))
 	m.looks.forget()
+	defer m.voted.Signal() // its end may have moved
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleBudget)
 	defer cancel()
 	switch {
@@ -353,7 +357,11 @@ func (m *Module) expire(ctx context.Context, v *vote) (Refusal, error) {
 		_, err = m.look(sctx, v) // why it can't be read the page says
 		return Refusal{}, err
 	case pollGone(err):
-		return Refusal{Kind: NotFound, Msg: msgVotePollDeleted()}, m.pollDeleted(sctx, v)
+		released, goneErr := m.pollDeleted(sctx, v)
+		if goneErr != nil || !released { // it was over: its result was stored meanwhile
+			return Refusal{}, goneErr
+		}
+		return Refusal{Kind: NotFound, Msg: msgVotePollDeleted()}, nil
 	}
 	m.log.WarnContext(ctx, "stop emoji vote", slog.Int64("vote", v.id), slog.Any("err", err))
 	return m.voteRefusal(v.channel, err), nil
@@ -435,7 +443,8 @@ func (m *Module) look(ctx context.Context, v *vote) (core.Msg, error) {
 		return core.Msg{}, m.read(ctx, v, msg)
 	}
 	if pollGone(err) {
-		return core.Msg{}, m.pollDeleted(ctx, v)
+		_, err = m.pollDeleted(ctx, v)
+		return core.Msg{}, err
 	}
 	m.log.WarnContext(ctx, "read the poll of an emoji vote", slog.Int64("vote", v.id), slog.Any("err", err))
 	return m.voteRefusal(v.channel, err).Msg, nil
@@ -463,18 +472,28 @@ func (m *Module) read(ctx context.Context, v *vote, msg *discord.Message) error 
 			votes[i] = int32(min(counts[*a.AnswerID], 1<<31-1)) //nolint:gosec // bounded
 		}
 	}
-	m.log.InfoContext(ctx, "emoji vote over", slog.Int64("vote", v.id))
-	return m.suggestions.finish(ctx, v, votes, m.now())
-}
-
-// pollDeleted ends a vote whose poll is gone: its suggestions wait again, as new ones.
-func (m *Module) pollDeleted(ctx context.Context, v *vote) error {
-	m.log.InfoContext(ctx, "emoji vote ended: the poll was deleted", slog.Int64("vote", v.id))
-	if err := m.suggestions.release(ctx, v.id, m.now()); err != nil {
+	ended := m.now()
+	if p.Expiry != nil && p.Expiry.Before(ended) {
+		ended = *p.Expiry
+	}
+	if err := m.suggestions.finish(ctx, v, votes, ended); err != nil {
 		return err
 	}
-	m.tidied.Signal()
+	m.log.InfoContext(ctx, "emoji vote over", slog.Int64("vote", v.id))
+	m.voted.Signal()
 	return nil
+}
+
+// pollDeleted ends a vote whose poll is gone before its final count was stored: its suggestions wait again, as
+// new ones. False for one that is over: it keeps its result without the poll.
+func (m *Module) pollDeleted(ctx context.Context, v *vote) (bool, error) {
+	released, err := m.suggestions.release(ctx, v.id, m.now())
+	if err != nil || !released {
+		return false, err
+	}
+	m.log.InfoContext(ctx, "emoji vote ended: the poll was deleted", slog.Int64("vote", v.id))
+	m.tidied.Signal()
+	return true, nil
 }
 
 // addWinner adds suggestion id of a vote that is over to the server, under name.
@@ -483,6 +502,11 @@ func (m *Module) addWinner(ctx context.Context, a Actor, id int64, name string) 
 		return Result{}, Refusal{Kind: Busy, Msg: msgBusy()}, nil
 	}
 	defer m.voting.Release(1)
+	return m.addStored(ctx, a, id, name)
+}
+
+// addStored adds suggestion id of a vote that is over, under name, "" for its own. The caller holds voting.
+func (m *Module) addStored(ctx context.Context, a Actor, id int64, name string) (Result, Refusal, error) {
 	w, ok, err := m.suggestions.winner(ctx, id)
 	switch {
 	case err != nil:
@@ -505,6 +529,9 @@ func (m *Module) addWinner(ctx context.Context, a Actor, id int64, name string) 
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleBudget)
 	defer cancel()
 	if err := m.suggestions.setAdded(sctx, id); err != nil { // the emoji is there: a second try finds its name in use
+		if a.Via == ViaVote { // the job's finds the emoji
+			return Result{}, Refusal{}, err
+		}
 		m.log.ErrorContext(sctx, "emoji of a vote added, not marked", slog.Int64("suggestion", id), slog.Any("err", err))
 	}
 	return res, Refusal{}, nil
@@ -614,10 +641,12 @@ func (m *Module) tidyStep(ctx context.Context) (time.Duration, error) {
 }
 
 // Jobs implements core.Worker: the one that tidies the uses, the suggestions and the votes, at the start, every
-// tidyEvery, after each start of a vote and when a poll was deleted; and the one that saves the uses.
+// tidyEvery, after each start of a vote and when a poll was deleted; the one that saves the uses; and the one that
+// ends the votes (voteend.go).
 func (m *Module) Jobs() []core.Job {
 	return []core.Job{
 		{Name: "suggestions", Run: func(ctx context.Context) error { return core.Loop(ctx, m.tidied, m.tidyStep) }},
+		{Name: "votes", Run: func(ctx context.Context) error { return core.Loop(ctx, m.voted, m.endStep) }},
 		{Name: "uses", Run: func(ctx context.Context) error { return core.Loop(ctx, nil, m.saveStep) }},
 	}
 }

@@ -268,21 +268,48 @@ waiting stay.
 ## Votes
 
 On the **Vote** tab staff pick 1 to 10 of the waiting suggestions and how long the vote runs (1, 3 or 7 days), and press **Start
-vote**. The bot posts a Discord poll in the vote channel: `Which emoji should we add?`, one answer per suggestion with its image
+vote**. **Add winners** is how many of the first the bot [adds by itself](#at-the-end-of-a-vote) at the end: *None*, or 1 (the
+default) to as many as are picked. **Delete poll** (off by default) deletes the poll after that. Both are kept with the vote. The bot posts a Discord poll in the vote channel: `Which emoji should we add?`, one answer per suggestion with its image
 and name, several of which a member may pick. It pings nobody. One vote runs at a time.
 
 The images are shown as emoji of the bot's own application, named `vote_…`, so a vote takes none of the server's slots. They go
 with the vote. The bot deletes only those it uploaded for a vote; the application's other emoji stay, whatever their names.
 
 - **Stop** ends the poll now. Its votes are counted as at its end.
-- **The result** is read when staff open the tab, at most every 15 seconds. Discord counts a poll once more after its end, and
-  only that final count is shown, most votes first: the tab says `Counting votes` until then, and looks every 2 seconds.
+- **The result** is read by a job at the vote's end, and when staff open the tab, at most every 15 seconds. Discord counts a poll once
+  more after its end, and only that final count is stored and shown, most votes first: the tab says `Counting votes` until then,
+  and looks every 2 seconds.
 - **Add** adds an emoji of the result to the server with the stored image, as [any add](#what-happens-on-an-add) (source `vote`
   in the mod log). The name is checked again; when an add is refused, another name can be typed. An emoji added shows `Added`.
-  Nothing is added by itself.
-- **The poll or its channel deleted**: the vote is gone and its suggestions wait again, for another 30 days. The tab sees it when
-  it is opened.
+- **The poll or its channel deleted** before the final count is stored: the vote is gone and its suggestions wait again, for another
+  30 days. The bot sees it when the tab is opened, or at the vote's end. After that the result stays, whoever deletes the poll.
 - A vote, its suggestions and its images are deleted 30 days after its end. The tab shows the last vote that is over.
+
+### At the end of a vote
+
+By time or by **Stop**, a job reads the final count, adds the winners, then deletes the poll. Each step is stored before the
+next, so a restart goes on where the last run ended. Nobody is pinged and nothing is posted in the vote channel.
+
+- **Who wins**: the first *Add winners* by votes. An emoji without votes doesn't. Of those tied over the last places none is added:
+  they show `Tied.`, and staff decide.
+- **The add** is [the same as staff's](#what-happens-on-an-add), under the suggestion's name. The mod log gets `Emoji added:
+  <emoji> name · by vote`, Discord's audit log the reason `Added by vote: <name>`, and the tab says `Added`.
+- **Staff's adds come on top.** A winner they add from the result meanwhile isn't added again; any other takes no winner's place.
+- **Refused** (no free slot, the name in use, the image or a permission): the emoji stays on the tab with the reason and **Add**. The next
+  one doesn't take its place, and it isn't tried again, also when a slot frees up later.
+- **Rate limits, outages and unclear answers** are tried again, after a minute at least, for a day after the vote's end. Then the
+  rest shows `Vote ended over a day ago.` and is left to staff. Before each add the bot looks
+  for an emoji of the winner's name that it made itself since the vote's end (a minute's difference between the clocks allowed). One that is there counts
+  as the winner, so an add with an unclear answer or cut off by a restart isn't made twice. The mod log may then have its line twice.
+- **The poll deleted by somebody** after the count changes nothing: the winners are added all the same.
+- **Delete poll**: the poll goes once the winners are added, refused or left to staff. The tab shows the result, the images and **Add**
+  without it for the 30 days, with `Poll deleted` in place of the link. A poll whose final count isn't stored is never
+  deleted. A failed delete is tried again until the vote is deleted; a poll that is gone is done. Discord's own message with the result stays in the channel.
+- The waits between two tries grow with the time since the end, from 2 seconds to an hour.
+- **The bot stopped or the module Off** at the end: all of this happens when it is back On. If that is over a day after the vote's end,
+  the count is still read and the poll still deleted, but nothing is added.
+- A vote started before the bot had this adds nothing and keeps its poll.
+- From the [command line](cli.md): `kei-kun emoji votes --ids 7,9 --days 3 --winners 2 --delete-poll`. Without `--winners` one is added, without `--delete-poll` the poll stays.
 
 A member whose suggestion is in a vote can suggest another. A suggestion in a vote can't be declined. [Delete
 data](dashboard.md#delete-data) deletes a member's suggestions that wait or whose vote is over; one in a vote that isn't over loses
@@ -359,11 +386,11 @@ Section "Emoji" (`emoji`), viewed under `dashboard.use`:
   checkboxes, with a bar (`<n> selected`, **Delete**, **Cancel**; at most 25) that sticks to the
   bottom on a phone; the results come back per emoji, failures listed. Without `emoji.manage` the
   grid is as above;
-- the tab **Vote**, for holders of `emoji.add`: the [vote](#votes) that runs with its emoji, its end, the way to the poll and
-  **Stop** (asks first); the last vote's result with **Add**; and the [suggestions](#suggestions), oldest first, each with
+- the tab **Vote**, for holders of `emoji.add`: the [vote](#votes) that runs with its emoji, its end, what it does then (`Adds winners: 2 · Deletes poll`), the way to the poll and
+  **Stop** (asks first); the last vote's result with **Add**, and what [the vote added](#at-the-end-of-a-vote) or why not; and the [suggestions](#suggestions), oldest first, each with
   its image, its name, its member, static or animated, and **Decline**, which deletes it and tells
   nobody. Those selected by their checkboxes, or by **Select all**, are declined together (asks first). While no vote
-  runs, **Runs for** and **Start vote** are below, for 1 to 10 selected. Without a vote
+  runs, **Runs for**, **Add winners**, **Delete poll** and **Start vote** are below, for 1 to 10 selected. Without a vote
   channel: `No vote channel`, with the way to the setting.
 
 Previews of 7TV and BTTV emotes come through the bot (`/preview`), so the page's
@@ -381,11 +408,11 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name, baseName}` or `{roles, baseRoles}` (`[]` for everyone; both, neither or no base: `400` `bad_request`), the base being the name or the roles the edit started from → `200` the emoji as `GET` answers it, also when nothing changed; `404` `not_found` (`Emoji not found.`), `409` `conflict` when the emoji has another name or other roles than the base, `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
 | `POST /api/m/emoji/emoji/delete` | `emoji.manage` | `{ids}`: 1–25 distinct emoji IDs (else `400` `bad_request`) → `200` `{results: [{id, done, msg}]}` in the request's order; `503` `busy` while another management operation runs. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/roles` | `emoji.manage` | `roles`: the roles an emoji's roles may add ([above](#roles)), highest first; `fixed`: the other roles the bot sees but `@everyone`, which an emoji may hold and keep but not add. Under `emoji.manage`, since `settings.view` isn't implied. |
-| `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, hash, member and time; `vote`, the one that isn't over (`state` `starting`, `running` or `counting`, the poll's URL, its end, `problem` why the poll can't be read, its candidates), and `last`, the newest that is over (`state` `over`, candidates by votes), each absent without one; `people` names the members; `open` is whether a vote channel is set. Reads the poll from Discord at most every 15 s. |
+| `GET /api/m/emoji/suggestions` | `emoji.add` | The waiting suggestions, oldest first, at most 100: ID, name, animated, hash, member and time; `vote`, the one that isn't over (`state` `starting`, `running` or `counting`, the poll's URL, its end, `problem` why the poll can't be read, `winners` and `deletePoll` as started, its candidates), and `last`, the newest that is over (`state` `over`, `adding` while it may still add some, `pollDeleted`, candidates by votes, each with `added` and the `reason` why the vote didn't add it), each absent without one; `people` names the members; `open` is whether a vote channel is set. Reads the poll from Discord at most every 15 s. |
 | `GET /api/m/emoji/suggestions/{id}/image/{hash}` | `emoji.add` | A suggestion's image, one in a vote too, served as the previews are; `404` `not_found` unless `hash` is the list's, the image's SHA-256. |
 | `DELETE /api/m/emoji/suggestions/{id}` | `emoji.add` | Declines it → `200` `{id}`; `404` `not_found` once it is gone or its member replaced it: the new one has another ID. Audit trail: `emoji <name>: suggestion declined`. |
 | `POST /api/m/emoji/suggestions/decline` | `emoji.add` | `{ids}`: 1–200 distinct (else `400` `bad_request`) → `200` `{ids}`, those declined; the others were gone or are in a vote. Audit trail: `emoji: <n> suggestions declined (<names>)`. |
-| `POST /api/m/emoji/votes` | `emoji.add` | `{ids, days}`: 1–10 distinct waiting suggestions, and 1, 3 or 7 (else `400` `bad_request`) → `200` with the vote; `409` `refused` with the message, `503` `busy` or `discord_unavailable`. Timeout 90 s. Audit trail: `emoji vote: start (<names>)`. |
+| `POST /api/m/emoji/votes` | `emoji.add` | `{ids, days, winners, deletePoll}`: 1–10 distinct waiting suggestions; 1, 3 or 7; how many winners are added, 0 (also when absent) to as many as `ids`; whether the poll is deleted at the end (else `400` `bad_request`) → `200` with the vote; `409` `refused` with the message, `503` `busy` or `discord_unavailable`. Timeout 90 s. Audit trail: `emoji vote: start (<names>)`. |
 | `POST /api/m/emoji/votes/{id}/stop` | `emoji.add` | Ends it → `200` `{id}`, also when it had ended; `404` `not_found` once its poll or the vote is gone; `503` `busy` or `discord_unavailable`. Audit trail: `emoji vote: stop`. |
 | `POST /api/m/emoji/suggestions/{id}/add` | `emoji.add` | `{name}`, empty for the suggestion's: adds an emoji of a vote that is over → `200` `{emoji}`; `404` `not_found` for any other; the refusals of an add. Timeout 90 s. Audit trail: `emoji <name>: add (vote)`. |
 
@@ -432,7 +459,8 @@ and the server's language; with either group invalid it is Down.
 before the first); *Changes paused until* shows while the pause runs. Degraded, each with its next try:
 `7TV can't be reached` while its backoff runs, and `7TV search paused: too many requests` once a search
 pause has held over a minute. Also Degraded: `Too many emoji uses today to count them
-all` past the [bound](#uses), until the day ends in UTC, and `Emoji uses not saved` once saving has failed for a minute. A full server is a figure, not a problem. A missing Create or Manage
+all` past the [bound](#uses), until the day ends in UTC, and `Emoji uses not saved` once saving has failed for a minute. From 10 minutes after [a vote's end](#at-the-end-of-a-vote), each until its next try works: `Emoji vote not counted`,
+`Emoji vote: winners not added` and `Emoji vote: poll not deleted`. A full server is a figure, not a problem. A missing Create or Manage
 Expressions, or Create Polls, shows in the permissions row.
 
 ## Outbound requests

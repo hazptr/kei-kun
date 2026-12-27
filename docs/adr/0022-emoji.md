@@ -198,12 +198,23 @@ Amended 2026-12-25. Staff put waiting suggestions to a vote on the *Vote* tab. I
   that is there becomes the vote's. Deleting it instead would throw away votes members may have cast.
 - **One vote at a time**, by a unique index. Start, Stop and Add take turns in the process, so two staff who press at once do it
   once. The clean-up job takes the same turn, and can't delete the images of a start under way.
-- **The result is read when staff look**, at most every 15 seconds. A gateway intent for votes, or a poller, would run for something
-  that is only ever looked at on that page. While Discord counts, it looks every 2 seconds. Only the count Discord calls final is stored, never one before it.
-- **Staff add**, not the result: the vote is advice. Add uses the stored image and all checks of an add, as names and slots change
-  while a vote runs.
+- **The result is read at the end**, by a job that sleeps until then, and while staff look, at most every 15 seconds. While Discord
+  counts, the page looks every 2 seconds. Only the count Discord calls final is stored, never one before it. A gateway intent for votes would tell of every vote cast, for one number at the end.
+- **The first ones are added by themselves**, as many as staff chose at the start (amended 2026-12-27; before, staff added every one).
+  It is staff's decision, made in advance, so the default is one and *None* is a choice. The add is that of staff, with the stored image and
+  all checks, as names and slots change while a vote runs. The winners are stored with the final count: nothing moves up later.
+- **A tie over the last places, a refusal: staff decide.** Choosing among equals, or taking the next one down, would add what
+  members didn't put first.
+- **No add long after the vote.** One refused for want of a slot isn't tried again when a slot frees up, and nothing is added over a day after
+  the end. Staff who delete an emoji to make room have a use for that slot in mind, and an emoji that appears days later surprises everybody. *Add* is one press.
+- **Every winner is added**, whatever staff add besides: their *Add* of another one is no vote against a winner.
+- **An emoji of a winner's name that the bot made since the vote's end counts as the winner's.** So an add whose answer or record was lost isn't
+  made twice, and no try has to be stored. The price: staff's own add cut off under another name is made again under the winner's, and
+  another picture staff added through the bot under that name since the end is taken for the winner. The mod-log line is written again then: twice is better than never.
+- **The poll can be deleted at the end**, chosen at the start, off by default: after the final count and the adds, since the count is all
+  the bot needs from it. For the same reason a poll that somebody deletes after the count stops nothing. That it is gone is stored, so that no link leads nowhere.
 - **No two of one name in a vote**: the poll's answers would read the same. The start is refused, and staff choose.
-- **A deleted poll ends the vote.** Its suggestions wait again for a full 30 days, so that they can go to another vote.
+- **A poll deleted before its final count is stored ends the vote.** Its suggestions wait again for a full 30 days, so that they can go to another vote.
 - *Delete data* leaves a suggestion in a vote that isn't over, without the member: the poll shows it, and the result is matched to
   its answers by order.
 

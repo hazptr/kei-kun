@@ -223,6 +223,27 @@
       }
     }
   },
+  "log_added_vote": "Emoji added: {emoji} {name} · by vote",
+  "@log_added_vote": {
+    "description": "Mod-log line: the bot added an emoji by itself, as members voted for it.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reason_vote": "Added by vote: {name}",
+  "@reason_vote": {
+    "description": "Discord audit log reason of an emoji the bot added by itself, as members voted for it: the emoji's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "reason": "{user} ({id}) via {via, select, dashboard {dashboard} other {command}}: {source} {ref}",
   "@reason": {
     "description": "Discord audit log reason of an emoji create: the member, how they asked, the source and what they named.",
@@ -715,6 +736,18 @@
   "@vote_poll_deleted": {
     "description": "Refusal: the Discord poll of a vote to be stopped is gone."
   },
+  "vote_name_taken": "Name in use.",
+  "@vote_name_taken": {
+    "description": "Dashboard, beside an emoji of a vote's result: the vote didn't add it, as an emoji of the server has its name."
+  },
+  "vote_tied": "Tied.",
+  "@vote_tied": {
+    "description": "Dashboard, beside an emoji of a vote's result: the vote didn't add it, as others have as many votes and not all of them would be added. Staff decide."
+  },
+  "vote_late": "Vote ended over a day ago.",
+  "@vote_late": {
+    "description": "Dashboard, beside an emoji of a vote's result: the vote didn't add it, as the bot couldn't within a day of the vote's end. Staff decide."
+  },
   "vote_added": "Already added.",
   "@vote_added": {
     "description": "Refusal: an emoji of a vote is one of the server's already."
@@ -845,6 +878,18 @@
   "health.uses_full": "Too many emoji uses today to count them all",
   "@health.uses_full": {
     "description": "Health problem: the bot counts how often members use each emoji, but at most so many uses a day."
+  },
+  "health.vote_not_counted": "Emoji vote not counted",
+  "@health.vote_not_counted": {
+    "description": "Health problem: a vote on emoji ended, but the bot can't get its final result from Discord; the next try follows it."
+  },
+  "health.vote_not_added": "Emoji vote: winners not added",
+  "@health.vote_not_added": {
+    "description": "Health problem: a vote on emoji ended, but the bot couldn't add the winners to the server yet; the next try follows it."
+  },
+  "health.poll_not_deleted": "Emoji vote: poll not deleted",
+  "@health.poll_not_deleted": {
+    "description": "Health problem: the bot can't delete the Discord poll of a vote on emoji that is over; the next try follows it."
   },
   "health.uses_not_saved": "Emoji uses not saved",
   "@health.uses_not_saved": {

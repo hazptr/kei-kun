@@ -184,6 +184,10 @@ export const MaxCandidates = 10;
  */
 export const UseDays = 30;
 /**
+ * DefaultWinners is how many winners a vote adds by itself unless staff pick another number.
+ */
+export const DefaultWinners = 1;
+/**
  * DefaultVoteDays is how long a vote runs unless staff pick another of VoteDays.
  */
 export const DefaultVoteDays = 3;
@@ -494,7 +498,7 @@ export interface Vote {
   id: number /* int64 */;
   state: VoteState;
   /**
-   * URL is the poll; "" while it starts.
+   * URL is the poll; "" while it starts and once it was deleted.
    */
   url: string;
   endsAt: string;
@@ -502,6 +506,22 @@ export interface Vote {
    * Problem is why the poll can't be read; "" when it can.
    */
   problem: string;
+  /**
+   * Winners is how many of the first the vote adds to the server by itself once it is over; 0: none.
+   */
+  winners: number /* int */;
+  /**
+   * Adding is that it is over and may still add some.
+   */
+  adding: boolean;
+  /**
+   * DeletePoll is that the poll is deleted once the vote is over and adds no more.
+   */
+  deletePoll: boolean;
+  /**
+   * PollDeleted is that the poll is known to be gone; URL is "" then.
+   */
+  pollDeleted: boolean;
   /**
    * Candidates are its suggestions: once it is over the most votes first, before that as the poll has them.
    */
@@ -530,6 +550,10 @@ export interface VoteCandidate {
    * Added is that it was added to the server.
    */
   added: boolean;
+  /**
+   * Reason is why the vote didn't add it by itself; "" when it did, or wasn't to.
+   */
+  reason: string;
 }
 /**
  * StartVote is POST /votes's body: 1 to MaxCandidates distinct waiting suggestions, and 1, 3 or 7 days.
@@ -537,6 +561,15 @@ export interface VoteCandidate {
 export interface StartVote {
   ids: number /* int64 */[];
   days: number /* int */;
+  /**
+   * Winners is how many of the first the vote adds to the server by itself, at most as many as IDs; 0, also when
+   * absent: none. The default is the command line's and the page's.
+   */
+  winners: number /* int */;
+  /**
+   * DeletePoll deletes the poll once the vote is over and its winners are added.
+   */
+  deletePoll: boolean;
 }
 /**
  * VoteStopped is a stop's answer.
