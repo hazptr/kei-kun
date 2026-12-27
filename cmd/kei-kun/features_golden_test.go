@@ -105,6 +105,9 @@ func TestFeaturesGolden(t *testing.T) {
 	noShared := func(s *botSettings) {
 		s.shared.src, s.shared.problems = nil, []core.FieldError{core.ErrText("shared.x", "bad")}
 	}
+	noAccess := func(s *botSettings) {
+		s.access.src, s.access.problems = nil, []core.FieldError{core.ErrText("access.staff_roles", "bad")}
+	}
 	for _, all := range []struct {
 		name string
 		mode core.Mode
@@ -115,6 +118,7 @@ func TestFeaturesGolden(t *testing.T) {
 		{"on", core.ModeOn, valid},
 		{"off, shared invalid", core.ModeOff, noShared},
 		{"on, shared invalid", core.ModeOn, noShared},
+		{"on, access invalid", core.ModeOn, noAccess},
 	} {
 		built := build(allModes(all.mode), all.edit)
 		hosted := built.host.Modules()

@@ -147,7 +147,9 @@ and the CLI. Two kinds of rule are kept apart:
 
 - **Document rules** (`Validate`) need only the document: shapes, limits, unique IDs, defined groups, no `@everyone` in Staff
   or Moderators. A document that breaks one is ignored whole and fails closed: only the owner and Administrators hold
-  anything, and grants by hand don't count either. The Access page then only resets keys.
+  anything, and grants by hand don't count either. The Access page then only resets keys. No scope has anyone but them
+  either, which for an exemption is the wrong way round: anti-spam, which punishes without a person deciding, is Down until
+  the document is repaired and the bot restarted. A running bot never gets there, a save that breaks a rule is refused.
 - **Declaration rules** depend on the running code: the capability or scope exists, isn't locked, may be granted by hand, may
   reach `@everyone`. A release can change them under a stored record, so each record is judged alone: one that fails is
   ignored, its default applies and health names it. It is never dropped by itself, because a module may come back.

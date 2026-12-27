@@ -307,6 +307,27 @@ func TestUserInstalledAppDeleteFails(t *testing.T) {
 	}
 }
 
+// TestUserInstalledAppGoneAlready: an app's honeypot message staff deleted before the bot did is no failure.
+func TestUserInstalledAppGoneAlready(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.client.Caches.AddMember(discord.Member{GuildID: guildID, User: discord.User{ID: userID, Username: username}})
+	h.rest.Fail(discordtest.MethodDeleteMessage, discordtest.ErrUnknownMessage)
+	h.send(appMessage(1, honeypotCh, spamText, userID, userInstalled()))
+
+	if n := failedActions(t, h.svc.m); n != 0 {
+		t.Errorf("%d failed actions, want none", n)
+	}
+	for _, f := range alertOf(h.rest.Created()[0]).Fields {
+		if f.Name == "Error" {
+			t.Errorf("alert error %q, want none", f.Value)
+		}
+	}
+	if hits := h.hits(t); len(hits) != 1 || hits[0].DeleteError != nil {
+		t.Errorf("hits = %+v, want one without a delete error", hits)
+	}
+}
+
 // TestUserInstalledAppDuplicates: copies posted through the user's app, whoever clicked, count
 // towards the installing user's run, and the app's copies are deleted. An owner the cache lacks
 // is fetched once by the run's action; one not in the server (10007) can't be timed out, so the

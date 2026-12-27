@@ -189,3 +189,34 @@ func normalized(s string) string {
 	t, _, _ := normalize(s)
 	return t
 }
+
+// TestNormalizeUnseen: characters nobody sees don't tell copies apart, and an emoji stays itself.
+func TestNormalizeUnseen(t *testing.T) {
+	t.Parallel()
+	const base = "free nitro here"
+	for name, s := range map[string]string{
+		"grapheme joiner":         "fr\u034fee ni\u034f\u034ftro here\u034f",
+		"variation selectors":     "fr\ufe0fee\ufe0f nitro\U000e0100 here\ufe0e",
+		"Mongolian selector":      "free\u180b nitro here",
+		"Khmer vowel":             "free nitro\u17b4 here",
+		"braille blanks":          "\u2800free\u2800\u2800nitro \u2800here\u2800",
+		"Hangul fillers":          "\u3164free\u3164nitro\uffa0\uffa0here\u115f\u1160",
+		"other unassigned hidden": "free nitro here\U000e0fff\u2065",
+	} {
+		if got := normalized(s); got != base {
+			t.Errorf("%s: normalize(%q) = %q, want %q", name, s, got, base)
+		}
+	}
+	emoji := []string{"❤️", "⭐️", "1️⃣", "2️⃣", "#️⃣", "🏴‍☠️", "🏳️‍🌈", "👍🏽", "👍🏿", "©️"}
+	seen := map[string]string{}
+	for _, e := range emoji {
+		n := normalized(e)
+		if n == "" || seen[n] != "" {
+			t.Errorf("normalize(%q) = %q, as %q; want its own", e, n, seen[n])
+		}
+		seen[n] = e
+		if got := len(MessageKeys(strings.Repeat(e, 3), nil, 3)); got != 1 {
+			t.Errorf("three %q: %d keys, want 1", e, got)
+		}
+	}
+}

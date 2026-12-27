@@ -14,6 +14,8 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/hazptr/kei-kun/internal/msgtext"
 )
 
 // Action is what anti-spam does to a member.
@@ -50,7 +52,7 @@ func HoneypotDecision(honeypotChannel, channelID snowflake.ID, author Author, ac
 const maxTextRunes = 1024
 
 // normalize folds s so trivially varied copies compare equal: NFKC, lower case, no
-// invisible format characters, whitespace collapsed. It stops before passing maxTextRunes runes,
+// invisible characters, white space and blank-looking characters collapsed. It stops before passing maxTextRunes runes,
 // text being the output of the whole normalisation segments up to there, and cut whether it did; rest is where the
 // rest of s begins: at the start of the normalisation segment that would have overflowed. That segment
 // is in the rest only, its partial output dropped from text, so the key is exact. Trailing
@@ -74,11 +76,11 @@ func normalize(s string) (text string, cut bool, rest string) {
 		}
 		for _, r := range string(it.Next()) {
 			switch {
-			case unicode.Is(unicode.Cf, r): // zero-width joiners, directional marks, ...
-				continue
-			case unicode.IsSpace(r):
+			case msgtext.Blank(r): // before the invisible ones: Hangul fillers are among those too
 				space = true
 				continue
+			case unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+				continue // zero-width joiners, directional marks, ...
 			}
 			sep, need := space && n > 0, 1
 			if sep {
@@ -186,7 +188,7 @@ func MessageKeys(content string, attachments []AttachmentInfo, minTextLen int) [
 // comes first.
 type DupConfig struct {
 	Channels int           // distinct channels needed to trigger
-	Copies   int           // messages needed to trigger, in any channels
+	Copies   int           // messages needed to trigger, in any channels; not for cards
 	Window   time.Duration // how far back copies count
 }
 
@@ -293,7 +295,10 @@ func (d *Detector) Observe(p Post) Verdict {
 	d.posts++
 
 	for i, h := range hashes {
-		if channels, msgs := copiesOf(posts, h, cutoff); len(channels) >= d.cfg.Channels || len(msgs) >= d.cfg.Copies {
+		channels, msgs := copiesOf(posts, h, cutoff)
+		// A card's words are its app's: a game answering the same again and again in one channel isn't spam.
+		byCopies := !strings.HasPrefix(p.Keys[i], cardPrefix) && len(msgs) >= d.cfg.Copies
+		if len(channels) >= d.cfg.Channels || byCopies {
 			delete(d.recent, p.UserID)
 			d.posts -= len(posts)
 			return Verdict{Triggered: true, Key: p.Keys[i], Channels: channels, Messages: msgs}

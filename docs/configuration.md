@@ -69,7 +69,7 @@ language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
   document written. The first start's defaults are revision 1 (`seed`). `kei-kun settings history` lists them, and so does the
   dashboard, which can also [restore one](dashboard.md#settings-history).
 - **A stored group that doesn't decode or validate** stops only the modules using it: its own module,
-  or for `shared` `modlog`, `antispam`, `mod`, `levels` and `emoji`. Such a module is shown as down in `/status` and the
+  or for `shared` `modlog`, `antispam`, `mod`, `levels` and `emoji`, and for `access` `antispam`. Such a module is shown as down in `/status` and the
   container's health check, with each problem naming its setting and leading to it, and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
@@ -369,7 +369,7 @@ The settings are protected on the dashboard.
 | Setting | Default | Valid | Description |
 |---|---|---|---|
 | `antispam` `duplicate_channels` | `3` | ≥ 2 | Distinct channels the same content must reach to trigger. |
-| `antispam` `duplicate_copies` | `5` | ≥ 3 | Or how often it must be posted, in any channels; whichever comes first triggers. |
+| `antispam` `duplicate_copies` | `5` | ≥ 3 | Or how often it must be posted, in any channels (not for [cards](antispam.md#duplicate-messages)); whichever comes first triggers. |
 | `antispam` `duplicate_window` | `2m` | above `0` | Within how long the copies have to appear. |
 | `antispam` `duplicate_min_text_length` | `20` | ≥ 1 | Normalised texts shorter than this many characters are ignored; an emoji, a channel mention and a command mention are one character each. Attachments, and texts over 1024 normalised characters, always count. |
 | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |

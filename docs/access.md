@@ -63,7 +63,8 @@ kei-kun settings set access grants 'mod.warn groups=staff'
 - **An invalid document** (one that fails its rules) is ignored whole: only the owner and
   Administrators hold anything, hand grants included, and the `access` health row is Down with the
   first problem. The Access page lists the problems and resets a key (`access.manage`), or fix it
-  with the CLI; the bot keeps the owner and Administrators only until a restart.
+  with the CLI; the bot keeps the owner and Administrators only until a restart. Until then
+  [anti-spam](antispam.md) is Down too: it couldn't tell who is exempt.
 - **A record the running code can't apply** (its capability or scope is gone, the capability is
   locked, `hand` on one without a permission, a grant reaching `@everyone` for a capability not
   marked everyone OK, a scope record naming `@everyone` or a group that holds it) is skipped on its own: its capability or scope runs on its default, and the health row is Degraded,

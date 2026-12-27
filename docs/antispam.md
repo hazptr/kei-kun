@@ -40,7 +40,8 @@ exceptions:
   carries no text when it is created, so the duplicate detector doesn't see that text; the honeypot,
   which doesn't need the text, still catches it.
 - **Forwarded messages**: the text and files of the forwarded message count as the message's own, for
-  both checks, the `honeypot_hits` row and the alert.
+  both checks, the `honeypot_hits` row and the alert; its cards count for the [duplicate check](#duplicate-messages)
+  when it comes from another server.
 
 It skips a message entirely, with neither check, when the sender is:
 
@@ -55,7 +56,9 @@ It skips a message entirely, with neither check, when the sender is:
 
 If the guild or one of the sender's roles isn't in the cache, anti-spam can't resolve the sender:
 the message is not checked and a warning is logged (`sender's roles not cached, not checked`). Bots,
-webhooks and system messages are skipped before that.
+webhooks and system messages are skipped before that. While the stored
+[access settings](access.md#the-access-settings-group) are invalid at start, nobody would be exempt but the owner and
+Administrators, so anti-spam is Down until they are repaired and the bot restarted.
 
 A message in the honeypot channel goes only to the honeypot check, never to the duplicate detector.
 
@@ -266,8 +269,9 @@ be written don't count; a softban whose unban failed does.
 
 Every checked message outside the honeypot is reduced to a set of **keys**:
 
-- **Text**: the content normalised (Unicode NFKC, lower case, invisible format characters such as
-  zero-width spaces and direction marks removed, runs of whitespace collapsed to one space, trimmed).
+- **Text**: the content normalised (Unicode NFKC, lower case, invisible characters such as
+  zero-width spaces, direction marks and variation selectors removed, runs of whitespace and of blank-looking
+  characters collapsed to one space, trimmed).
   Counted only if at least `duplicate_min_text_length` characters long. An emoji, a channel
   mention and a command mention are one character there, though over 20 in Discord's code; a user or role
   mention, which notifies, counts as its code (`<@…>`).
@@ -276,12 +280,20 @@ Every checked message outside the honeypot is reduced to a set of **keys**:
 - **Attachments**, one key each, always counted. Images are fingerprinted by size, dimensions and
   Discord's thumbhash placeholder (so a re-upload under another name matches); other files by size,
   content type and lower-cased file name. Files are never downloaded.
+- **Cards**, a key of their own, apart from the text's: a poll's question and answers, and what a user-installed app shows
+  in embeds (title, description, fields) and text components. Normalised as text is, and counted only if that text has
+  `duplicate_min_text_length` characters. The message's text and files, links, pictures, buttons, menus and an embed's
+  author and footer are in the key too, so cards that differ there aren't copies, but don't add to the length. An uploaded
+  picture without a thumbhash is never a copy of another. Link previews never count, since Discord adds them
+  to one copy and not to another: any embed of a member's own message, any whose type isn't `rich`, and one with a link of
+  its own when the message's text has a link. A forwarded message doesn't say who wrote it, so its cards are read as an app's;
+  they count only if Discord says it comes from another server, so that passing on this one's announcements isn't spam.
 
 The detector keeps, per user and in memory, the keys of their posts from the last `duplicate_window`
 (by message timestamp, inclusive at the edge; events arriving out of order are handled). A message without a key
 (a short text, a sticker) is held too, for a [honeypot ban](#after-the-ban), but is never a copy. When any one
 key has been posted within the window in `duplicate_channels` or more distinct channels, or
-`duplicate_copies` times in any channels, the run
+`duplicate_copies` times in any channels (not for cards: an app may answer the same again and again), the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
 
 While the run's action is queued or running, and for a minute after it (on the bot's clock), any
@@ -302,14 +314,14 @@ On a trigger:
 
 **One spammer, one action, one alert.** A run whose member the honeypot banned, or another run acted on,
 less than a minute ago only deletes its copies, later ones too until that minute is over: no timeout, case
-or alert (a copy the ban removed already is no failure). A run that starts while the member's honeypot
+or alert (a copy that is gone already is no failure). A run that starts while the member's honeypot
 action is queued goes behind it, once: at its next turn it acts even if another ban waits by then. Text and
 picture of one burst, or a burst through the honeypot too, are thus one ban or timeout. A ban that failed or
 that Discord refused holds back no run: the timeout follows, with its own alert. So does the ban, when the
 honeypot message comes after a finished timeout. In Shadow the same holds: one alert, the other runs'
 deletes in the shadow log.
 
-The alert shows the sender (name escaped), the triggering message's text (up to 3000 characters, 2400 with a case), the
+The alert shows the sender (name escaped), the triggering message's text or, without any, its cards' (up to 3000 characters, 2400 with a case), the
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
 each failure. Live title `Duplicate spam: timed out` (orange), or `Duplicate spam: timeout failed` when the
 timeout failed, or `Duplicate spam: copies deleted (not in the server)` for an app's owner Discord says
@@ -558,7 +570,7 @@ role is at or above the bot's.
   honeypot messages get no new action, case, hit or alert. The claim is taken when the action is
   queued, so messages arriving while it waits or runs are repeats too, however long it waits. In
   live mode each is deleted, in a batch queued after the member's action, since a softban, a failed
-  ban or an app's message would leave it up; one the ban already removed counts as deleted, and any other
+  ban or an app's message would leave it up; one that is gone already counts as deleted, and any other
   failed delete is logged at error level. In shadow mode they are only logged. The minute runs on
   the bot's clock and is lost on restart, like the detector's memory.
 - **A claim is kept while its action is held** by a paused route (Discord failing, [action

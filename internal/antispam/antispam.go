@@ -344,9 +344,10 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 		UserID:    who.User.ID,
 		ChannelID: e.ChannelID,
 		MessageID: e.MessageID,
-		Keys:      MessageKeys(contentOf(e.Message), infos, cfg.DupMinTextLen),
-		At:        e.MessageID.Time(),
-		Joined:    who.joined(),
+		Keys: append(MessageKeys(contentOf(e.Message), infos, cfg.DupMinTextLen),
+			cardKeys(&e.Message, e.GuildID, who.App != 0, cfg.DupMinTextLen)...),
+		At:     e.MessageID.Time(),
+		Joined: who.joined(),
 	}
 	d := s.detector(cfg.Dup)
 	v, run, late := s.recent.observe(d, post, s.now(), func(v Verdict) string {
@@ -580,7 +581,7 @@ func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender) (Au
 // recordSkipped keeps in the shadow log what Shadow didn't do about who's message m.
 func (s *Module) recordSkipped(ctx context.Context, kind shadowlog.Kind, who sender, m *discord.Message, d shadowlog.Detail) {
 	s.would.Record(ctx, shadowlog.Entry{
-		Kind: kind, Channel: m.ChannelID, Message: m.ID, Content: contentOf(*m), Users: []snowflake.ID{who.User.ID}, Detail: d,
+		Kind: kind, Channel: m.ChannelID, Message: m.ID, Content: shownText(m, who.App != 0), Users: []snowflake.ID{who.User.ID}, Detail: d,
 	})
 }
 
@@ -656,7 +657,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		return true, nil
 	}
 	reason := honeypotReason
-	text, atts := contentOf(m), attachmentsOf(m)
+	text, atts := shownText(&m, who.App != 0), attachmentsOf(m)
 	hit := honeypotHit{
 		GuildID: guildID, UserID: who.User.ID, UserTag: who.User.Username, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: s.shadow,
 		App: who.App,
@@ -974,7 +975,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	e := discord.NewEmbed().
 		WithTitle(title).
 		WithColor(color).
-		WithDescription(discordfmt.UserLine(who.User.ID, who.User.Username) + "\n" + discordfmt.Quote(contentOf(m), quoteLimit(out.caseID, 3000)))
+		WithDescription(discordfmt.UserLine(who.User.ID, who.User.Username) + "\n" + discordfmt.Quote(shownText(&m, who.App != 0), quoteLimit(out.caseID, 3000)))
 	e = withApp(e, who).
 		AddField("Channels", discordfmt.Truncate(chans.String(), 1024), false).
 		AddField("Copies", strconv.Itoa(len(v.Messages)), true).
@@ -995,7 +996,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	return release, errors.Join(out.errs...)
 }
 
-// deleteRun deletes the copies of a run whose member the honeypot or another run acted on already: no timeout, case or alert. A copy the ban removed counts as deleted.
+// deleteRun deletes the copies of a run whose member the honeypot or another run acted on already: no timeout, case or alert.
 func (s *Module) deleteRun(ctx context.Context, who sender, m discord.Message, v Verdict, reason string) error {
 	s.log.InfoContext(ctx, "duplicate spam, member already acted on", slog.Uint64("user", uint64(who.User.ID)),
 		slog.Uint64("message", uint64(m.ID)), slog.Int("messages", len(v.Messages)), slog.Bool("shadow", s.shadow))
@@ -1005,17 +1006,20 @@ func (s *Module) deleteRun(ctx context.Context, who sender, m discord.Message, v
 	}
 	var errs []error
 	for _, ref := range v.Messages {
-		if err := s.deleteCopy(ctx, ref, reason); err != nil && !unknownMessage(err) {
+		if err := s.deleteCopy(ctx, ref, reason); err != nil {
 			errs = append(errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", who.User.ID, ref.MessageID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// deleteCopy deletes one copy of a run.
+// deleteCopy deletes one copy of a run. One that is gone already, removed by the ban or by staff, counts as deleted.
 func (s *Module) deleteCopy(ctx context.Context, ref MessageRef, reason string) error {
 	err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeMessages, err)
+	if unknownMessage(err) {
+		return nil
+	}
 	return err //nolint:wrapcheck // the callers wrap it with the member and message
 }
 
@@ -1117,7 +1121,7 @@ func (s *Module) deleteLeftover(ctx context.Context, who sender, m discord.Messa
 	}
 	err := s.rest.DeleteMessage(m.ChannelID, m.ID, rest.WithReason(reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeMessages, err)
-	if err != nil && (!out.already || !unknownMessage(err)) {
+	if err != nil && !unknownMessage(err) {
 		out.deleteErr = err
 		return fmt.Errorf("honeypot %s of %d: delete message %d: %w", act, who.User.ID, m.ID, err)
 	}
@@ -1174,8 +1178,8 @@ type pendingDelete struct {
 	who      sender
 	msg      discord.Message
 	reason   string
-	honeypot bool         // a honeypot repeat: Unknown Message counts as deleted (the ban may have removed it)
-	ban      *honeypotBan // a leftover of this ban: Unknown Message counts as deleted here too
+	honeypot bool         // a honeypot repeat
+	ban      *honeypotBan // a leftover of this ban
 	what     string       // the error's context: whose repeat, late copy or leftover
 }
 
@@ -1326,10 +1330,11 @@ func (s *Module) deleteChunk(ctx context.Context, channelID snowflake.ID, reason
 	return errors.Join(errs...)
 }
 
+// deleteOne deletes d's message. One that is gone already, removed by the ban or by staff, counts as deleted.
 func (s *Module) deleteOne(ctx context.Context, d *pendingDelete) error {
 	err := s.rest.DeleteMessage(d.msg.ChannelID, d.msg.ID, rest.WithReason(d.reason), rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeMessages, err)
-	if err == nil || ((d.honeypot || d.ban != nil) && unknownMessage(err)) {
+	if err == nil || unknownMessage(err) {
 		return nil
 	}
 	return fmt.Errorf("%s: delete %d: %w", d.what, d.msg.ID, err)

@@ -576,7 +576,7 @@ func modlogModule(fb *featureBuild, d featureDeps, native core.NativeCases) buil
 // antispamModule is the anti-spam module. Its dashboard section is a type of its own (antispam.Page),
 // there in every mode.
 func antispamModule(fb *featureBuild, d featureDeps) built {
-	return fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
+	return fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.access.problems, d.set.antispam.problems), func(out discordOut) core.Module {
 		return antispam.New(antispam.Deps{
 			GuildID: d.guild, Settings: d.set.antispam.src, Shared: d.set.shared.src, LogChannels: d.set.logChannels(), Locales: d.pick,
 			Access: d.acc, DB: d.pool, Cases: d.cs, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, BanLocks: d.bans,

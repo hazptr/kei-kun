@@ -577,3 +577,28 @@ func TestOneActionConcurrent(t *testing.T) {
 		t.Errorf("%d messages deleted, want %d", n, 11*members)
 	}
 }
+
+// TestCopyGoneAlready: copies staff deleted before the bot did are no failure, those of the run and late ones
+// alike, and the alert has no error.
+func TestCopyGoneAlready(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodDeleteMessage, discordtest.ErrUnknownMessage)
+	sendDuplicates(h)
+	h.send(message(4, chanA, dupText)) // a late copy
+	if got := deletedIDs(h); len(got) != 4 {
+		t.Errorf("deletes tried of %v, want all four", got)
+	}
+	if n := failedActions(t, h.svc.m); n != 0 {
+		t.Errorf("%d failed actions, want none", n)
+	}
+	created := h.rest.Created()
+	if len(created) != 1 {
+		t.Fatalf("posted %d messages, want the alert", len(created))
+	}
+	for _, f := range alertOf(created[0]).Fields {
+		if f.Name == "Errors" {
+			t.Errorf("errors %q, want none", f.Value)
+		}
+	}
+}

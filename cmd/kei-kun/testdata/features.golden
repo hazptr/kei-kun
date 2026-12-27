@@ -90,4 +90,9 @@ all on, shared invalid:
   chain *tags.Module *autoresp.Module *github.Module *imagetext.Service
   takers *autoresp.Module *github.Module
   sections tags autoresp sticky botmsg github antispam starboard shadowlog settings
+all on, access invalid:
+  modules binding logpost access imagetext shadowlog modlog antispam(stand-in) tags autoresp sticky botmsg welcome extensions extannounce extlookup github levels mod emoji reports quotes starboard botprofile status healthcheck permissions cmdsync dashboard
+  chain *mod.Module *tags.Module *autoresp.Module *github.Module *imagetext.Service *emoji.Module *levels.Module
+  takers *autoresp.Module *github.Module
+  sections modlog mod tags autoresp sticky botmsg github levels emoji antispam starboard shadowlog settings
 

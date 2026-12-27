@@ -405,7 +405,7 @@ no feature: `shared` (the mod log's channel, the language, the bot's profile), `
   applies at once, without a restart.
 - **Wiring.** `cmd/kei-kun` registers every group of its `settingsList` (spec, field) at
   start and passes each module its `Live` values. A group whose
-  stored document is invalid leaves its modules (for `shared`: every module that takes it) down as
+  stored document is invalid leaves its modules (for `shared`: every module that takes it; for `access`: `antispam`) down as
   `settings.Unavailable`, its problems named `group.key`; the rest of the bot starts.
 - **CLI.** `kei-kun settings` writes the same groups in the database, without the bot, then has a running one put the group in
   use over its [socket](#dashboard) ([configuration.md](configuration.md#settings-cli)).
