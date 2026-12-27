@@ -3203,6 +3203,44 @@
                   "channel"
                 ]
               }
+            },
+            {
+              "key": "announce_levels",
+              "kind": "enum",
+              "label": "Announce levels",
+              "help": "Which level-ups are announced.",
+              "value": "all",
+              "default": "all",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "promotions, rank up, only roles",
+              "choices": [
+                {
+                  "value": "all",
+                  "label": "Every level"
+                },
+                {
+                  "value": "roles",
+                  "label": "New roles"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": {
+                "key": "announce",
+                "values": [
+                  "here",
+                  "channel"
+                ]
+              }
             }
           ],
           "scopes": []

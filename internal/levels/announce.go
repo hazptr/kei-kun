@@ -157,15 +157,19 @@ type channelUps struct {
 	ups []levelUp
 }
 
+// announcing reports whether level-ups are announced.
+func announcing(s *Settings) bool { return s.Announce == AnnounceHere || s.Announce == AnnounceChannel }
+
 // announce announces ups, the level-ups of a flush that landed (§16): nothing while announce is
-// off; else one message per channel, at most announceLines lines, under the channel limit, logged
-// rather than queued in Shadow. It makes no Discord call and doesn't block.
+// off, and only the promotions with announce_levels roles (announcedOf); one message per channel, at
+// most announceLines lines, under the channel limit, logged rather than queued in Shadow. It makes
+// no Discord call and doesn't block.
 func (m *Module) announce(ctx context.Context, ups []levelUp) {
-	if len(ups) == 0 {
+	s := m.settings.Current()
+	if !announcing(&s) {
 		return
 	}
-	s := m.settings.Current()
-	if s.Announce != AnnounceHere && s.Announce != AnnounceChannel {
+	if ups = m.announcedOf(&s, ups); len(ups) == 0 {
 		return
 	}
 	now := m.mono()
@@ -214,12 +218,12 @@ func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now 
 		m.recordAnnouncement(ctx, g.ch, ups)
 		return
 	}
-	mc := announcement(m.locales.ForServer().Text, ups)
+	mc := announcement(m.locales.ForServer().Text, s.AnnounceLevels, ups)
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key:    g.ch,
 		Name:   "announce",
 		Routes: announceRoutes,
-		Run:    func(ctx context.Context) error { return m.sendAnnouncement(ctx, s.Announce, g.ch, mc, n) },
+		Run:    func(ctx context.Context) error { return m.sendAnnouncement(ctx, s, g.ch, mc, n) },
 		Drop: func() int {
 			m.announceDropped.Add(n)
 			return int(n)
@@ -247,12 +251,17 @@ func upsText(ups []levelUp) string {
 }
 
 // announcement is the message announcing ups, rendered by text (the server's printer): a line
-// per member with their mention, which pings them and nobody else.
-func announcement(text func(core.Msg) string, ups []levelUp) discord.MessageCreate {
+// per member with their mention, which pings them and nobody else, and with levels roles the role of
+// the reward passed.
+func announcement(text func(core.Msg) string, levels AnnounceLevels, ups []levelUp) discord.MessageCreate {
 	lines := make([]string, len(ups))
 	users := make([]snowflake.ID, len(ups))
 	for i, u := range ups {
-		lines[i] = text(msgAnnounce(discord.UserMention(u.user), u.level))
+		msg := msgAnnounce(discord.UserMention(u.user), u.level)
+		if levels == AnnounceRoles {
+			msg = msgAnnounceRole(discord.UserMention(u.user), u.level, discord.RoleMention(u.reward.role))
+		}
+		lines[i] = text(msg)
 		users[i] = u.user
 	}
 	return discord.MessageCreate{
@@ -267,16 +276,17 @@ func (m *Module) channelCached(ch snowflake.ID) bool {
 	return ok
 }
 
-// sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Another mode
-// (off included) or (channel mode) another announce_channel meanwhile, or ch paused, sends nothing.
+// sendAnnouncement sends mc, the announcement of n members queued under was for ch. Another
+// announce (off included), announce_levels or (channel mode) announce_channel meanwhile, role changes off
+// for a promotion, or ch paused, sends nothing.
 // A refusal for missing access or permissions pauses ch for pauseFor; Unknown Channel marks it
 // missing for health; both are logged and return nil. Every failure counts the members as dropped;
 // any other is returned. The call is observed under routeAnnounce, which pauses the queue on
 // transient failures.
-func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch snowflake.ID, mc discord.MessageCreate, n int64) error {
+func (m *Module) sendAnnouncement(ctx context.Context, was *Settings, ch snowflake.ID, mc discord.MessageCreate, n int64) error {
 	s := m.settings.Current()
-	if s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||
-		m.limits.isPaused(ch, m.mono()) {
+	if s.Announce != was.Announce || (s.Announce == AnnounceChannel && s.AnnounceChannel != ch) ||
+		s.AnnounceLevels != was.AnnounceLevels || (s.AnnounceLevels == AnnounceRoles && m.rolesDropped(&s)) || m.limits.isPaused(ch, m.mono()) {
 		m.announceDropped.Add(n)
 		return nil
 	}
@@ -304,7 +314,8 @@ func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch sno
 
 // announceHealth adds the announcements' part of health while they are on: those made and dropped,
 // in Shadow those logged, and a problem while the channel of channel mode is missing (the cache
-// lacks it or Discord answered Unknown Channel) and per paused channel they still go to.
+// lacks it or Discord answered Unknown Channel), per paused channel they still go to, and while
+// there can be no promotion to announce.
 func (m *Module) announceHealth(s *Settings, now time.Time, h *core.Health, since, shadow *core.Group) {
 	since.Figures = append(since.Figures,
 		core.Figure{Label: msgHealthAnnounced(), Value: core.Count(m.announced.Load())})
@@ -321,6 +332,7 @@ func (m *Module) announceHealth(s *Settings, now time.Time, h *core.Health, sinc
 			State: core.StateDegraded, Text: msgHealthNoChannel(), Fix: core.FixSetting("levels", "announce_channel"),
 		})
 	}
+	m.promotionsHealth(s, h)
 	var paused []core.Problem
 	for _, ch := range m.limits.pausedChannels(now) {
 		if s.Announce == AnnounceHere || ch == s.AnnounceChannel {

@@ -154,6 +154,7 @@ func (m *Module) changeXP(ctx context.Context, e *xpEdit) (xpEdited, error) {
 	if got.again && !unposted {
 		return got, nil
 	}
+	m.forgetPromotion(e.user, Level(got.new))
 	if got.created {
 		m.checkPresence(ctx, e)
 	}

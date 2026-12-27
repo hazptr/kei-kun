@@ -117,6 +117,13 @@ const rows: readonly Row[] = [
     settings: ["announce_channel"],
   },
   {
+    group: "levels",
+    choice: "announce",
+    on: ["here", "channel"],
+    off: "off",
+    settings: ["announce_levels"],
+  },
+  {
     group: "github",
     choice: "hints",
     on: ["trial", "on"],

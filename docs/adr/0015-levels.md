@@ -39,7 +39,7 @@ always passes, and makes no statement and no Discord call.
 - **The curve is no setting**: changing it would move every member's level.
 - **The defaults are MEE6's**, which Amari's users know: 15 to 25 XP, once a minute.
 - **`reward_roles` is a switch of its own**, off by default. It lets the bot run next to another levels bot, and it leaves
-  announcements alone.
+  announcements of every level alone.
 - **Staff earn like anyone.** Who doesn't is the scope `levels.no_xp` ([ADR 0018](0018-access-control.md) §13).
 
 ### 3. The curve
@@ -163,6 +163,10 @@ it stays under 12 MiB, which a test holds. The cards' memory is in [cards.md](..
 - **It pings the members it names and nobody else.** In a channel of its own the ping is how they learn of it, and levels get
   rarer as they rise.
 - A queue of its own, not the log's, whose posts may wait without limit. A channel that refuses is left alone for an hour.
+- **`announce_levels` `roles` announces the reward passed**, if the bot can give its role, whether or not the member holds it. The
+  line says which level they reached, which is true either way, and what they hold can't be told safely: a sync may have given the
+  role before the flush, or the cache not know the member. It isn't sent by the sync itself, which may be retried for hours and
+  no longer knows the channel. The cost: a role Discord then refuses was announced.
 - **Text, not a card**: a mention pings only as text, and a card for each member would fill a busy channel.
 
 ### 17. Cards

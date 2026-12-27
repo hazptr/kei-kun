@@ -17,6 +17,15 @@ func msgAnnounce(member string, level int) core.Msg {
 	}
 }
 
+// msgAnnounceRole: "{member} reached level {level, number}: {role}"
+func msgAnnounceRole(member string, level int, role string) core.Msg {
+	return core.Msg{
+		ID:      "levels.announce_role",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "level", Value: level}, {Name: "role", Value: role}},
+		Pattern: "{member} reached level {level, number}: {role}",
+	}
+}
+
 // msgAuditCards: "level cards: {accent}, {background}"
 func msgAuditCards(accent, background string) core.Msg {
 	return core.Msg{
@@ -462,6 +471,14 @@ func msgHealthNoChannel() core.Msg {
 	}
 }
 
+// msgHealthNoRewards: "No level-ups announced: no rewards. Add one"
+func msgHealthNoRewards() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.no_rewards",
+		Pattern: "No level-ups announced: no rewards. Add one",
+	}
+}
+
 // msgHealthNotRecorded: "Not recorded"
 func msgHealthNotRecorded() core.Msg {
 	return core.Msg{
@@ -484,6 +501,14 @@ func msgHealthParentUnknown() core.Msg {
 	return core.Msg{
 		ID:      "levels.health.parent_unknown",
 		Pattern: "Thread channel unknown",
+	}
+}
+
+// msgHealthPromotionsOff: "No level-ups announced: Give reward roles is off"
+func msgHealthPromotionsOff() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.promotions_off",
+		Pattern: "No level-ups announced: Give reward roles is off",
 	}
 }
 

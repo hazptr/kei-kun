@@ -20,6 +20,7 @@ const (
 	keyExemptChannels = "exempt_channels"
 	keyAnnounce       = "announce"
 	keyAnnounceChan   = "announce_channel"
+	keyAnnounceLevels = "announce_levels"
 	keyRewardRoles    = "reward_roles"
 	keyRewardMode     = "reward_mode"
 	keyRankAnswers    = "rank_answers"
@@ -49,6 +50,17 @@ const (
 	AnnounceChannel AnnounceMode = "channel"
 )
 
+// AnnounceLevels is which level-ups are announced (ADR 0015 §16).
+type AnnounceLevels string
+
+// The choices of announce_levels.
+const (
+	// AnnounceAll announces every level-up.
+	AnnounceAll AnnounceLevels = "all"
+	// AnnounceRoles announces those that pass a reward the bot can give, naming its role.
+	AnnounceRoles AnnounceLevels = "roles"
+)
+
 // RewardMode is which reward roles a member holds (ADR 0015 §7).
 type RewardMode string
 
@@ -72,6 +84,8 @@ type Settings struct {
 	Announce AnnounceMode
 	// AnnounceChannel is where they are announced in AnnounceChannel mode; 0 unset.
 	AnnounceChannel snowflake.ID
+	// AnnounceLevels is which level-ups are announced.
+	AnnounceLevels AnnounceLevels
 	// RewardRoles is whether role syncs change roles. Off, a sync due is dropped, not kept for later.
 	RewardRoles bool
 	// RewardMode is which reward roles a member holds.
@@ -81,10 +95,10 @@ type Settings struct {
 }
 
 // DefaultSettings are the defaults: one award of 15–25 XP per member per minute, no role changes, rewards
-// stacking, no announcements, private answers.
+// stacking, no announcements (every level, once on), private answers.
 func DefaultSettings() Settings {
 	return Settings{
-		Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff,
+		Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff, AnnounceLevels: AnnounceAll,
 		RankAnswers: posthere.Private, LeaderboardAnswers: posthere.Private,
 	}
 }
@@ -114,6 +128,12 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
 				Section: announcements, Search: true, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
 				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceChannel)}},
+			}),
+			settings.Enum(keyAnnounceLevels, func(s *Settings) *AnnounceLevels { return &s.AnnounceLevels }, []settings.Choice{
+				{Value: string(AnnounceAll)}, {Value: string(AnnounceRoles)},
+			}, settings.Opts{
+				Section: announcements, Search: true,
+				When: settings.When{Key: keyAnnounce, Values: []string{string(AnnounceHere), string(AnnounceChannel)}},
 			}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning, Search: true}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning, Search: true}),

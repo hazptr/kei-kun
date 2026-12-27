@@ -65,6 +65,21 @@
       }
     }
   },
+  "announce_role": "{member} reached level {level, number}: {role}",
+  "@announce_role": {
+    "description": "Level-up announcement when the member reached a level with a role, one line per member. member is the member's mention, which pings them, and role the role's mention, which pings nobody; keep both as they are.",
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "level": {
+        "type": "int"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
   "role_reason": "Level {level, number} reward",
   "@role_reason": {
     "description": "Discord audit log reason when the bot adds or removes a member's level reward role. level is the member's level.",
@@ -84,7 +99,7 @@
   },
   "settings.reward_roles.label": "Give reward roles",
   "@settings.reward_roles.label": {
-    "description": "Settings form: label of the switch that lets the bot give and take the reward roles as members reach levels. It has no effect on level-up announcements."
+    "description": "Settings form: label of the switch that lets the bot give and take the reward roles as members reach levels."
   },
   "settings.reward_roles.help": "Press Sync roles to give roles to members who already have the level.",
   "@settings.reward_roles.help": {
@@ -197,6 +212,26 @@
   "settings.announce_channel.search": "level up channels",
   "@settings.announce_channel.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Announcement channel, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.announce_levels.label": "Announce levels",
+  "@settings.announce_levels.label": {
+    "description": "Settings form: label of which level-ups the bot posts a message for. Its choices are Every level and New roles."
+  },
+  "settings.announce_levels.help": "Which level-ups are announced.",
+  "@settings.announce_levels.help": {
+    "description": "Settings form: help under the choice Announce levels."
+  },
+  "settings.announce_levels.search": "promotions, rank up, only roles",
+  "@settings.announce_levels.search": {
+    "description": "Dashboard search, never shown: other words people use for the setting Announce levels, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.announce_levels.all": "Every level",
+  "@settings.announce_levels.all": {
+    "description": "Settings form: Announce levels choice: a message for each level a member reaches."
+  },
+  "settings.announce_levels.roles": "New roles",
+  "@settings.announce_levels.roles": {
+    "description": "Settings form: Announce levels choice: a message only when the member reaches a level that has a role."
   },
   "settings.section.commands": "Commands",
   "@settings.section.commands": {
@@ -1071,6 +1106,14 @@
   "health.no_channel": "Announcement channel deleted. Choose another",
   "@health.no_channel": {
     "description": "Health problem: the channel for level-up announcements doesn't exist."
+  },
+  "health.no_rewards": "No level-ups announced: no rewards. Add one",
+  "@health.no_rewards": {
+    "description": "Health problem: only level-ups that give a role are announced, and no level gives one. Rewards is the dashboard page where staff add the roles."
+  },
+  "health.promotions_off": "No level-ups announced: Give reward roles is off",
+  "@health.promotions_off": {
+    "description": "Health problem: only level-ups that give a role are announced, and the bot gives none. Give reward roles is the name of the setting."
   },
   "health.role_queue": "Role changes",
   "@health.role_queue": {

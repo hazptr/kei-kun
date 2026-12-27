@@ -424,7 +424,8 @@ const degradedFor = time.Minute
 // minute, for a minute after a refusal, and while the last reconcile was skipped for a partial
 // member cache. The role rewards' counts and queue, with a problem per reward role the bot can't
 // give (rolesHealth); with announcements on, their counts and queue, with a problem for a missing
-// announcement channel and per channel paused for permissions (announceHealth). Never Down.
+// announcement channel, per channel paused for permissions, and while only promotions are announced
+// and there can be none (announceHealth). Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -456,8 +457,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	since, shadow := core.Group{Title: msgHealthSince()}, core.Group{Title: msgHealthShadow()}
 	m.rolesHealth(&h, &since, &shadow)
-	announcing := s.Announce == AnnounceHere || s.Announce == AnnounceChannel
-	if announcing {
+	if announcing(&s) {
 		m.announceHealth(&s, now, &h, &since, &shadow)
 	}
 	h.Groups = append(h.Groups, since)
@@ -465,7 +465,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Groups = append(h.Groups, shadow)
 	}
 	m.roleQueue.Report(ctx, &h, msgHealthRoleQueue())
-	if announcing {
+	if announcing(&s) {
 		m.queue.Report(ctx, &h, msgHealthAnnounceQueue())
 	}
 	return h

@@ -60,5 +60,24 @@ func TestHealth(t *testing.T) {
 		h.m.wouldAnnounce.Add(3)
 		add("shadow", h.m.Health(t.Context()))
 	})
+	for _, c := range []struct {
+		name string
+		edit func(s *Settings)
+	}{
+		{"new roles only, no rewards", func(*Settings) {}},
+		{"new roles only, reward roles off", func(s *Settings) { s.RewardRoles = false }},
+		{"new roles only, not announced", func(s *Settings) { s.Announce, s.RewardRoles = AnnounceOff, false }},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			s := promotionSettings()
+			c.edit(&s)
+			h := newRoleHarness(t, s)
+			if s.RewardRoles {
+				h.db.setRewards()
+			}
+			h.syncNow(t)
+			add(c.name, h.m.Health(t.Context()))
+		})
+	}
 	healthtest.Golden(t, cases)
 }

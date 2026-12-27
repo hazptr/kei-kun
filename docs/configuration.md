@@ -588,11 +588,12 @@ and reports health.
 | `levels` `cooldown` | `1m` | `10s` to `1h` | Time before a member's next message earns XP. |
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
-| `levels` `reward_roles` | `false` | | *Give reward roles*: whether reward roles are given and taken. Turning it on changes roles from then on; a resync gives them to members who have the level already. Announcements don't depend on it. No effect in Shadow, where role changes are logged. |
+| `levels` `reward_roles` | `false` | | *Give reward roles*: whether reward roles are given and taken. Turning it on changes roles from then on; a resync gives them to members who have the level already. Announcements depend on it only with `announce_levels` `roles`. No effect in Shadow, where role changes are logged. |
 | `levels` `reward_mode` | `stack` | `stack`, `replace` | `stack`: a member holds the reward roles of every level reached; `replace`: only those of the highest rewarded level reached. |
 | `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. Members who earn none are the scope `levels.no_xp` ([access](access.md)). |
 | `levels` `announce` | `off` | `off`, `here`, `channel` | Level-up announcements: none, in the channel (or thread) where the member's award reached the level, or in `announce_channel`. Each pings only the member. |
 | `levels` `announce_channel` | none | a text or announcement channel; required when `announce` is `channel` | Where level-ups are posted in `channel` mode. |
+| `levels` `announce_levels` | `all` | `all`, `roles` | *Announce levels*: every level-up, or only those that pass a reward the bot can give, naming its role ([levels.md](levels.md#new-roles-only)). `roles` announces nothing without rewards or with `reward_roles` off. |
 | `levels` `rank_answers` | `private` | `private`, `public` | Where `/rank` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
 | `levels` `leaderboard_answers` | `private` | `private`, `public` | The same for `/leaderboard`. |
 

@@ -147,7 +147,8 @@ func (m *Module) flushBuffer(ctx context.Context) ([]levelUp, error) {
 }
 
 // mergeUps merges the level-ups of an earlier and a later batch, both in user order, into one
-// list in user order: a member in both once, at the higher level, in the later batch's channel.
+// list in user order: a member in both once, at the higher level, in the later batch's channel,
+// with the later one's reward if it has one.
 func mergeUps(earlier, later []levelUp) []levelUp {
 	if len(earlier) == 0 {
 		return later
@@ -168,6 +169,7 @@ func mergeUps(earlier, later []levelUp) []levelUp {
 			j++
 		default:
 			b.level, b.from = max(a.level, b.level), min(a.from, b.from)
+			b.reward = cmp.Or(b.reward, a.reward)
 			out = append(out, b)
 			i++
 			j++
@@ -210,6 +212,7 @@ func (m *Module) write(ctx context.Context, b *batch) ([]levelUp, error) {
 		return nil, fmt.Errorf("flush batch %d: %w", b.n, err)
 	}
 	if b.synced {
+		m.findPromotions(ctx, ups)
 		m.wakeRolesync()
 	}
 	return ups, nil
@@ -242,10 +245,12 @@ func writeBatch(ctx context.Context, tx flushTx, b *batch) ([]levelUp, error) {
 }
 
 // levelUp is a member whose level a batch raised: from the level before it to the level
-// reached, and the channel of the award that reached it.
+// reached, and the channel of the award that reached it. reward is the reward it is announced
+// for, zero for none, looked for only while promotions are announced (findPromotions).
 type levelUp struct {
 	user, ch    snowflake.ID
 	from, level int
+	reward      reward
 }
 
 // levelUps are the members of rows (sorted by user) whose XP after the batch, got, is at a higher
@@ -299,6 +304,7 @@ func (m *Module) settle(ctx context.Context) ([]levelUp, error) {
 		m.log.InfoContext(ctx, "flush batch had landed", slog.Int64("seq", k.n))
 	}
 	if k.synced {
+		m.findPromotions(ctx, ups)
 		m.wakeRolesync()
 	}
 	m.seq, m.seqLoaded = k.n, true

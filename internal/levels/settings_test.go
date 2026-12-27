@@ -29,8 +29,8 @@ func TestSettingsSpec(t *testing.T) {
 		t.Errorf("scopes = %+v", got)
 	}
 	if d := DefaultSettings(); d.RewardRoles || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
-		d.RewardMode != RewardStack || d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
-		t.Errorf("defaults = %+v, want 60s, 15–25, no reward roles, stacking, no announcements", d)
+		d.RewardMode != RewardStack || d.Announce != AnnounceOff || d.AnnounceLevels != AnnounceAll || d.AnnounceChannel != 0 {
+		t.Errorf("defaults = %+v, want 60s, 15–25, no reward roles, stacking, no announcements, every level", d)
 	}
 }
 

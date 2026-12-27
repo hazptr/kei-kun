@@ -60,7 +60,8 @@ The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next st
   announcements unless `announce` is `off`, which gives them no channel. `/rank`,
   `/leaderboard` and `/xp` aren't registered. The section works; its **Sync roles** queues rows that the
   shadow sync logs as `would sync roles`. Each is in the dashboard's [shadow log](shadowlog.md).
-- **On**: everything runs; role changes follow `reward_roles` and announcements `announce`, each on its own.
+- **On**: everything runs; role changes follow `reward_roles` and announcements `announce`, each on its own
+  unless only [new roles](#new-roles-only) are announced.
 
 ## Settings
 
@@ -127,12 +128,14 @@ reached level {level}!`, in the server's language, with the member's mention.
   next flush's. Level-ups found by the last flush at shutdown are not announced, nor
   those of a failed batch that turns out to have landed (a courtesy, not owed); a failed batch the
   next run writes announces then.
+- **Which levels**: every one, or with `announce_levels` `roles` only those that pass a reward
+  ([New roles only](#new-roles-only)).
 - **Where**: `here` posts in the channel of the member's last award in the flushed batch, a thread
   included (not necessarily the award that crossed the level); `channel` posts in
   `announce_channel`. Members for one channel in one flush are one message, a line each, at most 10
   lines; the rest are dropped and counted. A flush that also writes a failed earlier batch
   announces both at once, each member once at the higher level. An announcement still queued when
-  levels is disabled, the mode changes or `announce_channel` changes is dropped and counted.
+  levels is disabled, the mode changes, or `announce_channel` or `announce_levels` changes is dropped and counted.
 - **Pings**: only the members announced (`allowed_mentions` lists them as users: no `@everyone`,
   no roles, no replied user).
 - **Limits**: one message per channel per 10 s, in memory (1,000 channels, the oldest evicted);
@@ -147,6 +150,27 @@ reached level {level}!`, in the server's language, with the member's mention.
   (logged at warn, shown in health); level-ups there meanwhile are dropped. In `channel` mode a
   channel missing from the cache sends nothing, and one Discord answers Unknown Channel shows as
   missing until a send there succeeds. Every dropped member is counted, never retried.
+
+### New roles only
+
+With `announce_levels` `roles`, a level-up is announced when it passes a [reward](#role-rewards) the bot can give:
+`{member} reached level {level}: {role}`. The role is its mention, which pings nobody. The levels between say
+nothing, count nowhere and take neither one of a message's 10 lines nor the channel's turn.
+
+- **A jump past several rewards is one line**: the level reached, and the role of the highest reward passed; of two
+  roles on one level, the higher in the server's list, as on the [rank card](#rank).
+- **A role the bot can't give isn't announced**: one that was deleted, is managed or is above the bot. A lower reward passed in
+  the same jump is named instead. Without Manage Roles nothing is announced.
+- **Whether the member holds the role already doesn't matter**: who was given it by hand is announced when they reach
+  its level.
+- **With `reward_roles` off** nothing is announced, because no role is given. Shadow logs announcements whatever it
+  says, as it does role changes.
+- **The announcement doesn't wait for the role change**, which can come before or after it, well after it during a large
+  [resync](#resync). When Discord refuses the role, the message stands, and the role change shows as refused in health.
+- When staff take a member's XP below the reward's level before the message is sent (at most 10 s), nothing is announced.
+- When the rewards can't be read after the flush, its level-ups aren't announced (`promotions not announced` at warn). The roles
+  aren't affected.
+- Health says so while nothing can be announced: no rewards, or `reward_roles` off.
 
 ## What a crash or an outage loses
 
@@ -658,6 +682,8 @@ Never Down. Degraded with:
 - each reward role the bot can't give ([Role rewards](#role-rewards));
 - `Announcement channel deleted` (`channel` mode: the channel absent from the cache, or answered
   Unknown Channel), leading to `announce_channel`;
+- `No level-ups announced: no rewards` or `No level-ups announced: Give reward roles is off`, while `announce` is on
+  with `announce_levels` `roles`; both lead to the reward settings on the Rewards page;
 - `Missing permissions` for each channel paused for permissions where announcements still go (in
   `here` mode it so shows only while members level up there), with when it is tried again;
 - a queue's backlog or pause.

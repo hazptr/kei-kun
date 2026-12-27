@@ -112,6 +112,7 @@ func accessReadExceptions() []string {
 		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",
+		"levels/promotions.go:findPromotions: discord.Permission", // the bot's, to give them
 		// What the bot needs for Post here (posthere.Permissions), part of what each declares.
 		"emoji/emoji.go:Permissions: Permissions",
 		"extlookup/lookup.go:Permissions: Permissions",

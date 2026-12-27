@@ -38,3 +38,29 @@ queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), faile
 queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
+== new roles only, no rewards: degraded
+! degraded No level-ups announced: no rewards. Add one
+  fix: levels/reward_roles
+* Last save: never
+[Since start] ok
+  Roles changed: 0
+  Announced: 0
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== new roles only, reward roles off: degraded
+! degraded No level-ups announced: Give reward roles is off
+  fix: levels/reward_roles
+* Last save: never
+[Since start] ok
+  Roles changed: 0
+  Announced: 0
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== new roles only, not announced: ok
+* Last save: never
+[Since start] ok
+  Roles changed: 0
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

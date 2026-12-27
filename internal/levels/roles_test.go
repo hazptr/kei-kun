@@ -148,14 +148,14 @@ func newRoleHarnessIn(t *testing.T, s Settings, p *i18n.Printer) *harness {
 	return h
 }
 
-// cacheRoles caches the guild, @everyone, the bot (botRole, position 10) and the reward roles but
+// cacheRoles caches the guild, @everyone, the bot (botRole, position 10, Manage Roles) and the reward roles but
 // rGone, and stores the rewards rLow and rLow2 at level 5, rMid at 10, rTop at 20 in the fake.
 func cacheRoles(h *harness) {
 	c := h.client.Caches
 	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}, MemberCount: 10})
 	roles := []discord.Role{
 		{ID: discordtest.GuildID},
-		{ID: botRole, Position: 10},
+		{ID: botRole, Position: 10, Permissions: discord.PermissionManageRoles},
 		{ID: rLow, Position: 1},
 		{ID: rLow2, Position: 2},
 		{ID: rMid, Position: 3},

@@ -289,7 +289,7 @@ func TestAnnounceMentions(t *testing.T) {
 	t.Parallel()
 	ups := []levelUp{{user: member1, level: 3}, {user: member2, level: 12}}
 	text := func(core.Msg) string { return "@everyone <@&1215000000000000020>" }
-	mc := announcement(text, ups)
+	mc := announcement(text, AnnounceAll, ups)
 	am := mc.AllowedMentions
 	if am == nil || !slices.Equal(am.Users, []snowflake.ID{member1, member2}) || len(am.Roles) != 0 || len(am.Parse) != 0 ||
 		am.RepliedUser {
@@ -662,6 +662,7 @@ func TestAnnounceQueuedRecheck(t *testing.T) {
 		{name: "channel to here", mode: AnnounceChannel, change: func(s *Settings) { s.Announce = AnnounceHere }},
 		{name: "channel moved", mode: AnnounceChannel, change: func(s *Settings) { s.AnnounceChannel = chanA }},
 		{name: "off", mode: AnnounceChannel, change: func(s *Settings) { s.Announce = AnnounceOff }},
+		{name: "every level to new roles", mode: AnnounceChannel, change: func(s *Settings) { s.AnnounceLevels = AnnounceRoles }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -700,6 +701,13 @@ func TestMergeUps(t *testing.T) {
 	}
 	if got := mergeUps(earlier, later); !slices.Equal(got, want) {
 		t.Errorf("mergeUps = %+v, want %+v", got, want)
+	}
+	// A reward outlives a merge with an up without one, and the later one wins.
+	for _, tt := range []struct{ earlier, later, want snowflake.ID }{{rLow, 0, rLow}, {0, rMid, rMid}, {rLow, rMid, rMid}} {
+		got := mergeUps([]levelUp{{user: 1, level: 5, reward: reward{role: tt.earlier}}}, []levelUp{{user: 1, level: 11, reward: reward{role: tt.later}}})
+		if len(got) != 1 || got[0].reward.role != tt.want {
+			t.Errorf("roles %d and %d merged: %+v, want %d", tt.earlier, tt.later, got, tt.want)
+		}
 	}
 	if got := mergeUps(nil, later); !slices.Equal(got, later) {
 		t.Errorf("mergeUps(nil, later) = %+v", got)
