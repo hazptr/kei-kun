@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -115,14 +117,30 @@ func digits(s string) bool {
 	return true
 }
 
-// Params refuses a query parameter that isn't one of allowed: 400 bad_request naming it.
+// maxParamName bounds an unknown parameter's name echoed back in the error: the rest is cut.
+const maxParamName = 64
+
+// Params refuses a query that doesn't parse, whose broken part the other readers here would take as absent,
+// and a parameter that isn't one of allowed: 400 bad_request, naming the parameter.
 func Params(r *http.Request, allowed ...string) error {
-	for name := range r.URL.Query() {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadQuery()}
+	}
+	for _, name := range slices.Sorted(maps.Keys(q)) {
 		if !slices.Contains(allowed, name) {
-			return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgUnknownParam(name)}
+			return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgUnknownParam(capName(name))}
 		}
 	}
 	return nil
+}
+
+// capName is name cut to maxParamName characters, with "…" if anything was cut.
+func capName(name string) string {
+	if utf8.RuneCountInString(name) <= maxParamName {
+		return name
+	}
+	return string([]rune(name)[:maxParamName]) + "…"
 }
 
 // Text reads the text filter name (q): trimmed, valid UTF-8, 1 to MaxText characters, no

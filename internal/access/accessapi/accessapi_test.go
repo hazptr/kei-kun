@@ -775,7 +775,8 @@ func TestCheck(t *testing.T) {
 	}
 	for user, want := range map[string]int{
 		leftID.String(): http.StatusNotFound, "0": http.StatusNotFound, "abc": http.StatusNotFound,
-		brokenID.String(): http.StatusServiceUnavailable,
+		"9223372036854775808": http.StatusNotFound, // above what the database holds
+		brokenID.String():     http.StatusServiceUnavailable,
 	} {
 		rec, _ := e.call(t, staff(), http.MethodGet, accessapi.PathCheck, user, "")
 		if rec.Code != want {

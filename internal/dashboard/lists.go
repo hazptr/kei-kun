@@ -2,12 +2,10 @@ package dashboard
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -25,9 +23,6 @@ type idCursor struct {
 
 // maxSectionParam bounds ?section=: a section's name is far shorter.
 const maxSectionParam = 64
-
-// maxParamName bounds an unknown parameter's name echoed back in the error: the rest is cut.
-const maxParamName = 64
 
 // auditList answers GET /api/audit: a page of the audit trail, newest first.
 func (d *Dashboard) auditList(w http.ResponseWriter, r *http.Request) error {
@@ -68,11 +63,10 @@ func (d *Dashboard) auditList(w http.ResponseWriter, r *http.Request) error {
 
 // bindingList answers GET /api/binding: a page of the bound server's binding log, newest first.
 func (d *Dashboard) bindingList(w http.ResponseWriter, r *http.Request) error {
-	q, err := params(r, "before", "limit")
-	if err != nil {
+	if err := listParams(r, "before", "limit"); err != nil {
 		return err
 	}
-	before, err := cursorParam(q)
+	before, err := cursorParam(r.URL.Query())
 	if err != nil {
 		return err
 	}
@@ -97,10 +91,11 @@ func (d *Dashboard) bindingList(w http.ResponseWriter, r *http.Request) error {
 
 // parseAuditFilter reads GET /api/audit's parameters.
 func parseAuditFilter(r *http.Request) (auditFilter, error) {
-	q, err := params(r, "user", "section", "failed", "from", "to", "before", "limit")
+	err := listParams(r, "user", "section", "failed", "from", "to", "before", "limit")
 	if err != nil {
 		return auditFilter{}, err
 	}
+	q := r.URL.Query()
 	var f auditFilter
 	if f.userID, err = webapi.ID(r, "user"); err != nil {
 		return auditFilter{}, err //nolint:wrapcheck // a *webapi.Error for the viewer
@@ -141,32 +136,12 @@ func parseWhat(q url.Values, f *auditFilter) error {
 	return nil
 }
 
-// params parses the request's query: a parameter not in allowed, one given twice, or a query
-// that doesn't parse is 400 bad_request.
-func params(r *http.Request, allowed ...string) (url.Values, error) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgBadQuery()}
+// listParams refuses a query with anything but names, each at most once.
+func listParams(r *http.Request, names ...string) error {
+	if err := webapi.Params(r, names...); err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	for _, k := range slices.Sorted(maps.Keys(q)) {
-		if !slices.Contains(allowed, k) {
-			return nil, &webapi.Error{
-				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgUnknownParam(capName(k)),
-			}
-		}
-		if len(q[k]) != 1 {
-			return nil, webapi.BadParam(k)
-		}
-	}
-	return q, nil
-}
-
-// capName is name cut to maxParamName characters, with "…" if anything was cut.
-func capName(name string) string {
-	if utf8.RuneCountInString(name) <= maxParamName {
-		return name
-	}
-	return string([]rune(name)[:maxParamName]) + "…"
+	return webapi.Once(r, names...) //nolint:wrapcheck // a *webapi.Error for the viewer
 }
 
 // sectionParam reports whether s may be a section's name: [a-z0-9-], at most maxSectionParam

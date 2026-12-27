@@ -86,8 +86,8 @@ func envelopeRows() []envelopeRow {
 	}
 	return []envelopeRow{
 		{"lists.go parseRange: from after to", audit("from=2026-12-03T00:00:00Z&to=2026-12-02T00:00:00Z")},
-		{"lists.go params: query unparsable", audit("%zz")},
-		{"lists.go params: unknown parameter", audit("q=x")},
+		{"lists.go listParams: query unparsable", audit("%zz")},
+		{"lists.go listParams: unknown parameter", audit("q=x")},
 		{"lists.go badParam", audit("user=abc")},
 		{"members.go members: no search", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
 			t.Helper()

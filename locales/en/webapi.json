@@ -114,6 +114,10 @@
     "placeholders": { "longest": { "type": "int" } },
     "example": { "longest": 100 }
   },
+  "bad_query": "Invalid query.",
+  "@bad_query": {
+    "description": "Dashboard error: a list request's query string (the part of the address after ?) doesn't parse."
+  },
   "unknown_param": "Unknown parameter: {name}.",
   "@unknown_param": {
     "description": "Dashboard error: the request has a query parameter the list doesn't take. name is the parameter as sent, not translated.",

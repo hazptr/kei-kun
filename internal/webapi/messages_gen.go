@@ -30,6 +30,14 @@ func MsgBadParam(name string) core.Msg {
 	}
 }
 
+// MsgBadQuery: "Invalid query."
+func MsgBadQuery() core.Msg {
+	return core.Msg{
+		ID:      "webapi.bad_query",
+		Pattern: "Invalid query.",
+	}
+}
+
 // MsgBadRange: "From must be before To."
 func MsgBadRange() core.Msg {
 	return core.Msg{

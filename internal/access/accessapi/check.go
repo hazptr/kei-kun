@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -27,9 +26,9 @@ func (a *API) check(w http.ResponseWriter, r *http.Request) error {
 	if err := webapi.Params(r); err != nil {
 		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
-	id, ok := parseID(r.PathValue("user"))
-	if !ok {
-		return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+	id, err := webapi.PathID(r, "user")
+	if err != nil {
+		return err //nolint:wrapcheck // a *webapi.Error for the viewer
 	}
 	m, err := a.members.Member(r.Context(), id)
 	switch {
@@ -63,19 +62,6 @@ func (a *API) check(w http.ResponseWriter, r *http.Request) error {
 		out.Scopes = append(out.Scopes, ScopeCheck{ID: string(s.ID), In: s.In})
 	}
 	return answer(w, out)
-}
-
-// parseID reads a user ID as a path names it: 1 to 20 digits, no leading zero, above 0 and
-// within a snowflake.
-func parseID(s string) (snowflake.ID, bool) {
-	if s == "" || len(s) > 20 || s[0] == '0' {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(s, 10, 64)
-	if err != nil || n == 0 {
-		return 0, false
-	}
-	return snowflake.ID(n), true
 }
 
 // historyCursor is a history page's position: the last revision shown.

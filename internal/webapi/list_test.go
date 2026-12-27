@@ -257,22 +257,25 @@ func TestParams(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		query   string
-		unknown string // "": accepted
+		refused string // the message; "": accepted
 	}{
 		{"", ""},
 		{"?q=ann", ""},
 		{"?q=ann&limit=5", ""},
 		{"?q=a&q=b", ""},
-		{"?Q=ann", "Q"},
-		{"?q=ann&member=1", "member"},
+		{"?Q=ann", "Unknown parameter: Q."},
+		{"?q=ann&member=1", "Unknown parameter: member."},
+		{"?" + strings.Repeat("é", 65) + "=1", "Unknown parameter: " + strings.Repeat("é", 64) + "…."},
 		{"?=1", ""},
+		{"?q=%zz", "Invalid query."},
+		{"?limit=5&q=a;b", "Invalid query."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
 			t.Parallel()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/members"+tt.query, http.NoBody)
 			err := webapi.Params(r, "q", "limit", "")
-			if tt.unknown == "" {
+			if tt.refused == "" {
 				if err != nil {
 					t.Errorf("Params = %v; want nil", err)
 				}
@@ -280,8 +283,8 @@ func TestParams(t *testing.T) {
 			}
 			var ae *webapi.Error
 			if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest || ae.Code != webapi.CodeBadRequest ||
-				ae.Error() != "bad_request: Unknown parameter: "+tt.unknown+"." {
-				t.Errorf("Params = %v; want 400 naming %q", err, tt.unknown)
+				ae.Error() != "bad_request: "+tt.refused {
+				t.Errorf("Params = %v; want 400 %q", err, tt.refused)
 			}
 		})
 	}

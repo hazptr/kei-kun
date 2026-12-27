@@ -74,14 +74,6 @@ func msgAuditSignedOut() core.Msg {
 	}
 }
 
-// msgBadQuery: "Invalid query."
-func msgBadQuery() core.Msg {
-	return core.Msg{
-		ID:      "dashboard.bad_query",
-		Pattern: "Invalid query.",
-	}
-}
-
 // msgCapAudit: "View dashboard audit"
 func msgCapAudit() core.Msg {
 	return core.Msg{

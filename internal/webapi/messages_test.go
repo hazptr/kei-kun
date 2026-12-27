@@ -244,6 +244,7 @@ func TestEnvelopePseudo(t *testing.T) {
 		func() error { var key struct{ ID int }; return webapi.DecodeCursor("!", &key) },
 		func() error { _, err := webapi.Limit(listRequest(t, "limit=0")); return err },
 		func() error { return webapi.Params(listRequest(t, "sort=new"), "q") },
+		func() error { return webapi.Params(listRequest(t, "q=%zz"), "q") },
 		func() error { _, _, err := webapi.Text(listRequest(t, "q=+"), "q"); return err },
 	} {
 		var ae *webapi.Error

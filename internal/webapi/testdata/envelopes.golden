@@ -26,6 +26,9 @@ list.go Limit
 list.go Params
   error:    "bad_request: Unknown parameter: sort."
   envelope: 400 {"error":{"code":"bad_request","message":"Unknown parameter: sort.","fields":[]}}
+list.go Params: query unparsable
+  error:    "bad_request: Invalid query."
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid query.","fields":[]}}
 list.go Text
   error:    "bad_request: Search must be 1 to 100 characters."
   envelope: 400 {"error":{"code":"bad_request","message":"Search must be 1 to 100 characters.","fields":[]}}

@@ -70,6 +70,9 @@ func TestEnvelopesGolden(t *testing.T) {
 		{"list.go Params", []func() error{func() error {
 			return webapi.Params(listRequest(t, "sort=new"), "q")
 		}}},
+		{"list.go Params: query unparsable", []func() error{func() error {
+			return webapi.Params(listRequest(t, "q=%zz"), "q")
+		}}},
 		{"list.go Text", []func() error{func() error {
 			_, _, err := webapi.Text(listRequest(t, "q=+"), "q")
 			return err

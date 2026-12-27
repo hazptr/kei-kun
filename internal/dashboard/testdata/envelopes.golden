@@ -1,8 +1,8 @@
 lists.go parseRange: from after to
   envelope: 400 {"error":{"code":"bad_request","message":"From must be before To.","fields":[]}}
-lists.go params: query unparsable
+lists.go listParams: query unparsable
   envelope: 400 {"error":{"code":"bad_request","message":"Invalid query.","fields":[]}}
-lists.go params: unknown parameter
+lists.go listParams: unknown parameter
   envelope: 400 {"error":{"code":"bad_request","message":"Unknown parameter: q.","fields":[]}}
 lists.go badParam
   envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: user.","fields":[]}}
