@@ -94,7 +94,8 @@ The body is exactly what GitHub's own form writes, so that the project's automat
 heading stand the filing's mark, 128 random bits in a comment, and its number.
 
 - **The reporter's name is left out by default**: on a public page it is indexed and outlives their stay. The number leads
-  staff to the member.
+  staff to the member. A server that shows it shows all that finds the member again: the server's name for them, the
+  username, the ID, which outlives a rename, and a link to the profile. The preview says so before *Submit*.
 - **What members type is made harmless** with a zero-width space where something would act: mentions, references to issues
   and commits, commands to bots and workflows, and text that poses as another section of the form or as a filing's mark,
   which the search for an unclear one relies on (§9). A fenced code block is left alone but for commands and section

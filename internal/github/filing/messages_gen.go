@@ -875,12 +875,12 @@ func msgPreviewMore(n int, file string) core.Msg {
 	}
 }
 
-// msgPreviewNamed: "Your name: shown as {name}."
-func msgPreviewNamed(name string) core.Msg {
+// msgPreviewNamed: "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile."
+func msgPreviewNamed(name, username string) core.Msg {
 	return core.Msg{
 		ID:      "filing.preview.named",
-		Args:    []core.Arg{{Name: "name", Value: name}},
-		Pattern: "Your name: shown as {name}.",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "username", Value: username}},
+		Pattern: "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile.",
 	}
 }
 
@@ -1023,11 +1023,11 @@ func msgPrivacyFiledStaffWhy() core.Msg {
 	}
 }
 
-// msgPrivacySeen: "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it."
+// msgPrivacySeen: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it."
 func msgPrivacySeen() core.Msg {
 	return core.Msg{
 		ID:      "filing.privacy.seen",
-		Pattern: "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.",
+		Pattern: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it.",
 	}
 }
 

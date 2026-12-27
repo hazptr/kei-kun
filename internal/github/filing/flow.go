@@ -131,16 +131,21 @@ func (s *Service) ComponentCaps() map[string]core.CapID {
 // person is who uses an interaction.
 type person struct {
 	id     snowflake.ID
-	name   string // the username
+	shown  issueform.Reporter // as an issue may name them
 	joined time.Time
 	member core.Member
 }
 
 // personOf is the member of an interaction; one the caches can't resolve is in no scope.
 func (s *Service) personOf(ctx context.Context, u discord.User, rm *discord.ResolvedMember) person {
-	p := person{id: u.ID, name: u.Username, member: core.Member{UserID: u.ID}}
+	p := person{
+		id: u.ID, shown: issueform.Reporter{Name: u.EffectiveName(), Username: u.Username, ID: uint64(u.ID)}, member: core.Member{UserID: u.ID},
+	}
 	if rm == nil {
 		return p
+	}
+	if rm.Nick != nil && *rm.Nick != "" {
+		p.shown.Name = *rm.Nick
 	}
 	if rm.JoinedAt != nil {
 		p.joined = *rm.JoinedAt
@@ -533,7 +538,7 @@ func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *p
 	if merr := s.markDraft(ctx, q, p.id, d); merr != nil {
 		return view{}, merr
 	}
-	r, err := s.render(sh, d, &a, p.name)
+	r, err := s.render(sh, d, &a, p.shown)
 	if err != nil {
 		return cardView(pr, sh, d, renderMsg(err)), nil
 	}
@@ -833,7 +838,7 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 		return nil, text(pr, msgFormGone()), nil
 	}
 	if d.number != 0 {
-		r, rerr := s.render(sh, d, &a, p.name)
+		r, rerr := s.render(sh, d, &a, p.shown)
 		if rerr != nil {
 			return nil, cardView(pr, sh, d, renderMsg(rerr)), nil
 		}

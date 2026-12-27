@@ -191,8 +191,8 @@ func previewView(pr *i18n.Printer, r *rendered, d *draft, searched bool) view {
 	_, body, _ := strings.Cut(r.issue.Body, "\n") // the mark is for the bot
 	shown, left := issueform.Excerpt(body, maxShown)
 	lines := []string{pr.Text(msgPreviewPublic(discordfmt.Escape(r.login))), pr.Text(msgPreviewUnnamed())}
-	if r.name != "" {
-		lines[1] = pr.Text(msgPreviewNamed(discordfmt.Escape(r.name)))
+	if m := &r.member; m.Username != "" {
+		lines[1] = pr.Text(msgPreviewNamed(discordfmt.Inline(m.Name), discordfmt.Inline(m.Username)))
 	}
 	if discordFile.MatchString(r.issue.Body) {
 		lines = append(lines, pr.Text(msgPreviewDiscordFiles()))

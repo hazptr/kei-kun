@@ -644,11 +644,14 @@
   "@preview.unnamed": {
     "description": "Discord, /issue new: line of the preview."
   },
-  "preview.named": "Your name: shown as {name}.",
+  "preview.named": "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile.",
   "@preview.named": {
-    "description": "Discord, /issue new: line of the preview; {name} is the member's username.",
+    "description": "Discord, /issue new: line of the preview; {name} is what the server calls the member.",
     "placeholders": {
       "name": {
+        "type": "String"
+      },
+      "username": {
         "type": "String"
       }
     }
@@ -840,17 +843,17 @@
   "@settings.mode.on": {
     "description": "Settings form: filing mode: every member."
   },
-  "settings.show_reporter.label": "Show member's name",
+  "settings.show_reporter.label": "Show member",
   "@settings.show_reporter.label": {
     "description": "Settings form: label of an issue filing setting."
   },
-  "settings.show_reporter.help": "Username in the issue.",
+  "settings.show_reporter.help": "Name, username and Discord ID in the issue.",
   "@settings.show_reporter.help": {
-    "description": "Settings form: help under \"Show member's name\"."
+    "description": "Settings form: help under \"Show member\"."
   },
-  "settings.show_reporter.search": "usernames, anonymous",
+  "settings.show_reporter.search": "usernames, anonymous, profile",
   "@settings.show_reporter.search": {
-    "description": "Dashboard search, never shown: other words people use for the setting Show member's name, separated by commas. Write the words of your language, not a translation of these."
+    "description": "Dashboard search, never shown: other words people use for the setting Show member, separated by commas. Write the words of your language, not a translation of these."
   },
   "settings.member_daily.label": "Daily limit per member",
   "@settings.member_daily.label": {
@@ -1088,7 +1091,7 @@
       }
     }
   },
-  "privacy.seen": "An issue you file with the bot is published on GitHub, with your Discord name if the preview shows it. You see all of it before you send it.",
+  "privacy.seen": "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it.",
   "@privacy.seen": {
     "description": "Public privacy page, under who sees it."
   },

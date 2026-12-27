@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/github/issueform"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -161,7 +162,7 @@ func TestPreviewIsPublished(t *testing.T) {
 			e.gh.edit(func() { e.gh.repos[0].files["bug.yml"] = simpleForm + "labels: new\n" })
 			call[Forms](e, "POST "+PathRefresh, map[string]any{})
 		}, "Labels: new"},
-		{"reporter's name", func(e *env) { e.set.ShowReporter = true }, "Your name: shown as user10."},
+		{"reporter's name", func(e *env) { e.set.ShowReporter = true }, "Shown to everyone: your name user10, username user10, Discord ID and a link to your profile."},
 		{"account", func(e *env) {
 			call[Account](e, "POST "+PathAccount, tokenBody(tokenC, 9002, "example/app"))
 			e.step()
@@ -649,4 +650,20 @@ func TestFlowPseudo(t *testing.T) {
 		t.Fatalf("no buttons: %+v", found)
 	}
 	i18ntest.NoEnglish(t, strings.NewReplacer("Example/App", "", "Bug", "").Replace(strings.Join(seen, "\n")))
+}
+
+// TestPersonShown: an issue names a member as the server does.
+func TestPersonShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	global, nick, none := "Global", "Nick", ""
+	u := discord.User{ID: 10, Username: "user10", GlobalName: &global}
+	for want, rm := range map[string]*discord.ResolvedMember{
+		"Nick":   {Member: discord.Member{User: u, Nick: &nick}},
+		"Global": {Member: discord.Member{User: u, Nick: &none}},
+	} {
+		if got := e.s.personOf(t.Context(), u, rm).shown; got != (issueform.Reporter{Name: want, Username: "user10", ID: 10}) {
+			t.Errorf("shown as %+v, want %s", got, want)
+		}
+	}
 }

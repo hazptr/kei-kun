@@ -147,20 +147,20 @@ type rendered struct {
 	form    string
 	account int64
 	login   string
-	name    string // the member's, as shown; "" when it isn't
+	member  issueform.Reporter // as shown; empty when they aren't
 	issue   newIssue
 	repeat  [32]byte
 	hash    string // over all of it but form and login
 }
 
 // render writes d's issue as it would be sent now. An error is issueform's: too long.
-func (s *Service) render(sh *sheet, d *draft, a *account, username string) (*rendered, error) {
+func (s *Service) render(sh *sheet, d *draft, a *account, member issueform.Reporter) (*rendered, error) {
 	r := &rendered{target: sh.target, form: sh.name, account: a.id, login: a.login, repeat: d.repeat()}
 	if s.Settings.Current().ShowReporter {
-		r.name = username
+		r.member = member
 	}
 	issue, err := sh.form.Write(issueform.Report{
-		Title: d.title, Answers: sh.form.Answers(d.kept), Mark: d.mark, Number: d.number, Reporter: r.name,
+		Title: d.title, Answers: sh.form.Answers(d.kept), Mark: d.mark, Number: d.number, Reporter: r.member,
 	})
 	if err != nil {
 		return nil, err //nolint:wrapcheck // read by the caller
@@ -169,7 +169,7 @@ func (s *Service) render(sh *sheet, d *draft, a *account, username string) (*ren
 		Title: storable(issue.Title), Body: storable(issue.Body), Labels: some(sh.form.Labels), Assignees: some(sh.form.Assignees),
 		Type: sh.form.IssueType,
 	}
-	b, _ := json.Marshal([]any{r.issue, r.target.id, r.account, r.name}) // strings and numbers never fail
+	b, _ := json.Marshal([]any{r.issue, r.target.id, r.account, r.member}) // strings and numbers never fail
 	h := sha256.Sum256(b)
 	r.hash = hex.EncodeToString(h[:8])
 	return r, nil

@@ -101,7 +101,7 @@ func TestWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	answers := []Answer{{}, {Text: " 1.2\r\n@x "}, {Text: "\n  @a ```` b\n"}, picked(2, 0), picked(0)}
-	issue, err := f.Write(Report{Title: "[Bug] It broke #1", Answers: answers, Mark: Mark{0x4f, 15: 1}, Number: 1042, Reporter: "ex`am\nple"})
+	issue, err := f.Write(Report{Title: "[Bug] It broke #1", Answers: answers, Mark: Mark{0x4f, 15: 1}, Number: 1042, Reporter: Reporter{Name: "The `Ex`", Username: "ex`am\nple", ID: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestWrite(t *testing.T) {
 		t.Errorf("title %q", dots(issue.Title))
 	}
 	want := `<!-- filing:4f000000000000000000000000000001 -->
-_Filed from Discord by ` + "`exam ple`" + ` (F-1042)._
+_Filed from Discord by ` + "`The Ex` · [`exam ple`](https://discord.com/users/5) · ID `5`" + ` (F-1042)._
 
 ### Version
 
@@ -176,11 +176,11 @@ func TestReporter(t *testing.T) {
 	for name, want := range map[string]string{
 		"":                       "_Filed from Discord (F-1)._",
 		"``":                     "_Filed from Discord (F-1)._",
-		"www.example.com @x #1":  "_Filed from Discord by `www.example.com @x #1` (F-1)._",
-		"a\n### Steps\n/close":   "_Filed from Discord by `a ###· Steps /close` (F-1)._",
-		"` <!-- filing:0 --> \\": "_Filed from Discord by `<·!-- filing:0 --> \\` (F-1)._",
+		"www.example.com @x #1":  "_Filed from Discord by [`www.example.com @x #1`](https://discord.com/users/7) · ID `7` (F-1)._",
+		"a\n### Steps\n/close":   "_Filed from Discord by [`a ###· Steps /close`](https://discord.com/users/7) · ID `7` (F-1)._",
+		"` <!-- filing:0 --> \\": "_Filed from Discord by [`<·!-- filing:0 --> \\`](https://discord.com/users/7) · ID `7` (F-1)._",
 	} {
-		issue, err := f.Write(Report{Title: "x", Number: 1, Reporter: name})
+		issue, err := f.Write(Report{Title: "x", Number: 1, Reporter: Reporter{Name: name, Username: name, ID: 7}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -53,8 +53,15 @@ type Report struct {
 	Title    string
 	Answers  []Answer // by element of the form; those past its end are empty
 	Mark     Mark
-	Number   int64  // of the filing, shown as F-<n>
-	Reporter string // the username to show; "" for none
+	Number   int64 // of the filing, shown as F-<n>
+	Reporter Reporter
+}
+
+// Reporter is the member to show; none without a Username.
+type Reporter struct {
+	Name     string // as the server shows them
+	Username string
+	ID       uint64 // their Discord user ID
 }
 
 // Issue is what GitHub gets.
@@ -150,9 +157,7 @@ type document struct {
 func (f *Form) document(n *neutraliser, r *Report, safe func(string) string) *document {
 	d := &document{}
 	d.text.WriteString(r.Mark.Line() + "\n_Filed from Discord")
-	if name := n.name(r.Reporter); name != "" {
-		d.text.WriteString(" by `" + name + "`")
-	}
+	d.text.WriteString(n.reporter(&r.Reporter))
 	d.text.WriteString(" (F-" + strconv.FormatInt(r.Number, 10) + ")._")
 	for i := range f.Elements {
 		e := &f.Elements[i]

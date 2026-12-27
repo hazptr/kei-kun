@@ -322,8 +322,8 @@ In Shadow the pages can be read, and blocks set; nothing is posted, retried, clo
 
 What GitHub gets of a member's answers (`internal/github/issueform`, `Form.Write`). The body is the one GitHub's own form would write: per element `### <label>` and the answer,
 `_No response_` for none, a code block for an element with `render`, `- [x]` or `- [ ]` per box. Above
-the first heading stand a comment that marks the filing and `_Filed from Discord (F-1042)._`, with the
-username when it is shown. Elements that aren't asked keep the form's default.
+the first heading stand a comment that marks the filing and `_Filed from Discord (F-1042)._`. With `show_reporter` it says who:
+``by `Name` · [`username`](https://discord.com/users/<id>) · ID `<id>` ``, the name as the server shows it and left out when it is the username. Elements that aren't asked keep the form's default.
 
 The answers are strangers' text under the project's name, so what could act on GitHub is broken with a
 zero-width space, which leaves the text looking as typed. What the form itself says stays as it is.

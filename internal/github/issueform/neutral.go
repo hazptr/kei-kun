@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -119,6 +120,20 @@ func (n *neutraliser) rendered(s, language string) string {
 // name is a username for a code span: one line, no backtick.
 func (n *neutraliser) name(s string) string {
 	return strings.TrimSpace(n.raw(strings.ReplaceAll(discordfmt.Plain(s), "`", "")))
+}
+
+// reporter is r as the issue names them, the ID in code so that it can't read as a commit; "" without one.
+func (n *neutraliser) reporter(r *Reporter) string {
+	username := n.name(r.Username)
+	if username == "" {
+		return ""
+	}
+	by := " by "
+	if name := n.name(r.Name); name != "" && name != username {
+		by += "`" + name + "` · "
+	}
+	id := strconv.FormatUint(r.ID, 10)
+	return by + "[`" + username + "`](https://discord.com/users/" + id + ") · ID `" + id + "`"
 }
 
 // isMath reports whether a code block of info is math.
