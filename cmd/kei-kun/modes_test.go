@@ -416,7 +416,7 @@ func TestRunsSavedAfterStart(t *testing.T) {
 			p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
 				o.add("build")
 				return fullBot{
-					host: hostFake{o: o, name: "host", startErr: tt.startErr}, posts: postsFake{o: o}, shadow: shadowFake{o: o}, sync: syncFake{},
+					host: hostFake{o: o, name: "host", startErr: tt.startErr}, posts: postsFake{o: o}, shadow: shadowFake{o: o},
 					started: func(context.Context) { o.add("started"); cancel() },
 				}, nil
 			})
@@ -449,7 +449,7 @@ func TestRestarter(t *testing.T) {
 	r := newRestarter(ctx, cancel, "unless-stopped", func() {})
 	p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
 		return fullBot{
-			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, shadow: shadowFake{o: o}, sync: syncFake{},
+			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, shadow: shadowFake{o: o},
 			started: func(context.Context) {
 				if err := r.Restart(); err != nil {
 					t.Errorf("restart: %v", err)

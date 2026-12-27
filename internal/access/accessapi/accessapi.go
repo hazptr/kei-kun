@@ -94,9 +94,9 @@ type Deps struct {
 	// Home names the declarer a capability is shown under, when that is another one than its own (a
 	// module's settings capability); nil: none is.
 	Home func(c core.CapID) (declarer string, ok bool)
-	// Picker is the capabilities gating a command Discord's picker hides from members without
-	// the capability's permission (cmdsync); nil none. Called per request.
-	Picker func() map[core.CapID]bool
+	// Picker is the capabilities gating a command Discord's picker hides, each with the permissions
+	// it is shown to (cmdsync); nil none. Called per request.
+	Picker func() map[core.CapID][]discord.Permissions
 	Log    *slog.Logger // required
 }
 
@@ -114,7 +114,7 @@ type API struct {
 	locales locales
 	titles  func(string) (core.Msg, bool)
 	home    func(core.CapID) (string, bool)
-	picker  func() map[core.CapID]bool
+	picker  func() map[core.CapID][]discord.Permissions
 	log     *slog.Logger
 }
 
@@ -199,7 +199,7 @@ func (a *API) view(r *http.Request, doc settings.Doc) Access {
 		ignored[rec.Kind+" "+rec.ID] = rec
 		out.Skipped = append(out.Skipped, Skipped{Kind: rec.Kind, ID: rec.ID, Stale: rec.Stale, Reason: p.Text(a.reason(rec, stored))})
 	}
-	picker := map[core.CapID]bool{}
+	picker := map[core.CapID][]discord.Permissions{}
 	if a.picker != nil {
 		picker = a.picker()
 	}
@@ -237,7 +237,7 @@ func (a *API) atHome(ds []access.Declarer) []access.Declarer {
 
 // declarerView is one declarer's capabilities and scopes.
 func (a *API) declarerView(p *i18n.Printer, can func(core.CapID) bool, d access.Declarer, stored access.Settings, res access.Resolved,
-	ignored map[string]access.Record, picker map[core.CapID]bool,
+	ignored map[string]access.Record, picker map[core.CapID][]discord.Permissions,
 ) Declarer {
 	out := Declarer{Name: d.Name, Title: p.Text(a.title(d.Name)), Caps: []Capability{}, Scopes: []Scope{}}
 	for i := range d.Caps {
@@ -246,7 +246,10 @@ func (a *API) declarerView(p *i18n.Printer, can func(core.CapID) bool, d access.
 			ID: string(c.ID), Label: p.Text(c.Label), Help: p.Text(c.Help), Default: wireGrant(c.Default),
 			Grant: wireGrant(res.Grants[c.ID]), Changed: res.CapChanged[c.ID], Required: c.Required,
 			Dangerous: c.Dangerous, Locked: c.Locked, Sensitive: c.Sensitive, EveryoneOK: c.EveryoneOK,
-			Picker: picker[c.ID],
+			Picker: []string{},
+		}
+		for _, perm := range picker[c.ID] {
+			cv.Picker = append(cv.Picker, core.PermissionName(perm))
 		}
 		if c.Permission != 0 {
 			cv.Permission = core.PermissionName(c.Permission)

@@ -178,6 +178,26 @@ func (s *Service) Roles(scope core.ScopeID) []snowflake.ID {
 	return out
 }
 
+// GrantedTo is whom the grant in force gives c, for a feature that asks about roles rather than a member:
+// its roles and those of its groups, sorted; whether @everyone; and whether by hand, to the holders
+// of its Permission. None of them for a locked c, an undeclared one (logged once) and, with an
+// invalid document, any. The owner and Administrators, who hold every capability, aren't told.
+func (s *Service) GrantedTo(c core.CapID) (roles []snowflake.ID, everyone, hand bool) {
+	i, declared := s.cat.capIdx[c]
+	if !declared {
+		s.undeclared("capability", string(c))
+		return nil, false, false
+	}
+	snap := s.current()
+	for id, r := range snap.roles {
+		if r.caps.has(i) && id != snap.from.guild {
+			roles = append(roles, id)
+		}
+	}
+	slices.Sort(roles)
+	return roles, snap.everyone.caps.has(i), !snap.invalid && snap.hand.has(i)
+}
+
 // ScopeDeclared reports whether scope is a declared scope.
 func (s *Service) ScopeDeclared(scope core.ScopeID) bool {
 	_, ok := s.cat.scopeIdx[scope]

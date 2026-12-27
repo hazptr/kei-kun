@@ -194,7 +194,9 @@ func newEnvWith(t *testing.T, roles cache.Caches, pre func(pool *pgxpool.Pool)) 
 		Service: svc, Group: g, GuildID: guild, Roles: roles, Members: members{}, People: &peopletest.Names{},
 		Posts: p, Shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer(language.English)},
-		Picker:  func() map[core.CapID]bool { return map[core.CapID]bool{capBan: true} },
+		Picker: func() map[core.CapID][]discord.Permissions {
+			return map[core.CapID][]discord.Permissions{capBan: {discord.PermissionBanMembers}, capStatus: {discord.PermissionManageMessages, discord.PermissionAdministrator}}
+		},
 		Home: func(c core.CapID) (string, bool) {
 			home, ok := map[core.CapID]string{capEdit: "test", capStatus: "nothing"}[c]
 			return home, ok
@@ -368,13 +370,13 @@ func TestGet(t *testing.T) {
 	if slices.ContainsFunc(got.Declarers, func(d accessapi.Declarer) bool { return d.Name == "settings" }) {
 		t.Error("a feature without a permission left is shown")
 	}
-	if c := caps[string(capBan)]; !c.Dangerous || !c.Required || !c.Picker || c.Permission == "" || c.Changed {
+	if c := caps[string(capBan)]; !c.Dangerous || !c.Required || !slices.Equal(c.Picker, []string{"Ban Members"}) || c.Permission == "" || c.Changed {
 		t.Errorf("test.ban = %+v", c)
 	}
-	if c := caps[string(access.CapManage)]; !c.Locked {
+	if c := caps[string(access.CapManage)]; !c.Locked || c.Picker == nil || len(c.Picker) != 0 {
 		t.Errorf("access.manage = %+v", c)
 	}
-	if c := caps[string(capStatus)]; !c.EveryoneOK {
+	if c := caps[string(capStatus)]; !c.EveryoneOK || !slices.Equal(c.Picker, []string{"Manage Messages", "Administrator"}) {
 		t.Errorf("test.status = %+v", c)
 	}
 	want := accessapi.Members{Groups: []string{"staff"}, Roles: []snowflake.ID{}}

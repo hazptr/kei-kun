@@ -157,9 +157,7 @@ func TestBuildHost(t *testing.T) {
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	waitFor(t, "the commands", func() bool { return cs.State().Registered })
 	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
 	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 573242037365910 {
 		t.Errorf("Permissions = %d, requiredPermissions = %d, want 573242037365910", p, cli)

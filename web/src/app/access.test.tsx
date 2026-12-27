@@ -71,6 +71,8 @@ describe("access page", () => {
     expect(within(ban).getByText("Also needs Ban Members")).toBeDefined();
     expect(within(ban).getByText("In Discord, visible with Ban Members")).toBeDefined();
     expect(within(row("Read")).getByText("Sensitive")).toBeDefined();
+    expect(within(row("Read")).getByText("In Discord, visible with Manage Messages")).toBeDefined();
+    expect(within(row("Status")).queryByText(/In Discord/)).toBeNull();
     expect(within(row("Read")).getByText("Not default")).toBeDefined();
     expect(within(row("Manage access")).getByText("Owner and Administrators only")).toBeDefined();
     expect(within(row("Manage access")).queryByRole("button", { name: add })).toBeNull();

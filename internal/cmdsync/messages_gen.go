@@ -4,11 +4,36 @@ package cmdsync
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgHealthLimited: "Commands not updated: daily limit reached"
+func msgHealthLimited() core.Msg {
+	return core.Msg{
+		ID:      "cmdsync.health.limited",
+		Pattern: "Commands not updated: daily limit reached",
+	}
+}
+
 // msgHealthNoAnswer: "Commands not registered: no answer from Discord"
 func msgHealthNoAnswer() core.Msg {
 	return core.Msg{
 		ID:      "cmdsync.health.no_answer",
 		Pattern: "Commands not registered: no answer from Discord",
+	}
+}
+
+// msgHealthOutdated: "Commands not updated. Discord says: {cause}"
+func msgHealthOutdated(cause string) core.Msg {
+	return core.Msg{
+		ID:      "cmdsync.health.outdated",
+		Args:    []core.Arg{{Name: "cause", Value: cause}},
+		Pattern: "Commands not updated. Discord says: {cause}",
+	}
+}
+
+// msgHealthOutdatedNoAnswer: "Commands not updated: no answer from Discord"
+func msgHealthOutdatedNoAnswer() core.Msg {
+	return core.Msg{
+		ID:      "cmdsync.health.outdated_no_answer",
+		Pattern: "Commands not updated: no answer from Discord",
 	}
 }
 

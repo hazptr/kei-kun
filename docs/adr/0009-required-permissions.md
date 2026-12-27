@@ -76,22 +76,26 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   user ID can differ from the application ID, the link names the wrong client.
 - **`kei-kun invite`** prints the link for `requiredPermissions()`, the union of the feature packages'
   constants, from `DISCORD_TOKEN` and `GUILD_ID` only. A test pins it to the host's union.
-- **Start**: the `cmdsync` module registers the commands, one try. Missing Access or Unknown Guild
-  (not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope) is not
-  fatal: one warning with `guild_id` and `invite_url`, the commands pending, and the gateway opens.
-  Any other failure ends the start, as before.
-- **Later**: the handlers only wake `cmdsync`'s job `sync` through a 1-buffered channel (a wake
-  already waiting covers the next): a GuildJoin for GUILD_ID, and every GuildReady (one idempotent
-  PUT per IDENTIFY, covering a removal or re-add missed while the session was lost). A GuildLeave
-  marks the bot not in the server, without a registration. The job tries three times over a minute
-  (waits of 20 s and 40 s), logs every try, logs a last failure at error and waits for the next
-  wake. Its context ends at the start of shutdown, so a wait between tries never holds up the
-  drain, and handlers never run long, so `cmdsync` sets no `Limits`. The host supports `GuildJoin`,
-  `GuildReady` and `GuildLeave` (intent Guilds).
-- **Health**: the `cmdsync` row is OK once registered; otherwise Degraded, `Commands not
-  registered` with the link while the last failure was not-in-guild (or the bot was removed), or
-  `Commands not registered: <cause>` (Discord's message) after another failure. `cmdsync.State`
-  exposes the same (`Registered`, `NotInServer`, `Cause`) to other callers.
+- **Start**: the gateway opens without waiting for the commands. The `cmdsync` module's job registers them
+  once the server's roles are cached, on its GUILD_CREATE, or at once after the setup mode. So a start is one write, with
+  each command shown to whom it should be ([ADR 0018](0018-access-control.md) §6); until then Discord keeps the list of the
+  last run. No refusal ends the start.
+- **Not in the server** (READY doesn't list it), or refused with Missing Access or Unknown Guild (the bot lacks the
+  applications.commands scope): one warning with `guild_id` and `invite_url`, and the row is Degraded with the link. Out of the
+  server nothing is sent.
+- **Later**: the job compares the commands with what Discord last accepted every 5 seconds, and at once on a GuildJoin
+  or GuildReady for GUILD_ID, whose handlers only wake it through a 1-buffered channel. It sends them when they differ, or when
+  the bot was added again: after a GuildLeave, or when the server's `joined_at` is another one, which covers a
+  removal while the session was lost. A new session alone sends nothing.
+- **A failed try** is made again until it lands, whatever it was for: after 20 s, 40 s, then every 10 minutes, and never
+  before the wait a 429 names. Each is logged, the third at error. A list refused for its content
+  (HTTP 400) is logged at error every time. A try has 30 s and its context ends at the start of shutdown, so
+  it never holds up the drain. The host supports `GuildJoin`, `GuildReady` and `GuildLeave` (intent Guilds).
+- **Health**: the `cmdsync` row is OK while Discord has the commands as they should be; otherwise Degraded, with the next
+  try: `Commands not registered` with the link while the bot has no access, `Commands not registered` with Discord's message after
+  another failure, and `Commands not updated` when Discord still has the list it accepted before. A list refused for its content is
+  Down, as only another version cures it. Down makes the container unhealthy, which restarts nothing: `gwwatch` looks
+  at the gateway alone.
 - **Check**: the `permissions` module reads the caches on every `Health` and `Report`. OK with
   nothing missing; Degraded with `Missing: <names>` and the bot's managed role, or while the server, the
   bot's member, its roles or `@everyone` aren't cached; never Down. A timed-out bot keeps only View
@@ -135,3 +139,6 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   with the slice that uses it. New in the union: Manage Channels, Manage Threads and the two Create
   Threads permissions, which a lock can only deny while the bot holds them. `core.PermissionName`
   gains their names. A running server edits the bot's role.
+- 2026-12-27, `hide-commands`: **Start**, **Later** and **Health** rewritten. Before, the start registered the commands before
+  the gateway opened, and every GUILD_CREATE did again. With visibility from the roles
+  ([ADR 0018](0018-access-control.md) §6) the first write would have shown hidden commands to everyone.

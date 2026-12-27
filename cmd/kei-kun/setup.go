@@ -50,7 +50,6 @@ type (
 		host    runHost
 		posts   queueCloser
 		shadow  queueCloser
-		sync    commandSyncer
 		started func(ctx context.Context)
 	}
 )
@@ -108,7 +107,7 @@ func (p process) run(ctx context.Context, b binding.Binding, stop func()) error 
 		gateway: p.gateway, host: full.host, posts: full.posts, shadow: full.shadow, rest: p.rest, pool: p.pool,
 	}, p.log)
 
-	if err := connect(ctx, full.sync, p.open, opened); err != nil {
+	if err := connect(ctx, p.open, opened); err != nil {
 		return p.stopped(ctx, stop, err)
 	}
 	p.log.InfoContext(ctx, "running")
@@ -328,6 +327,6 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *
 			return fullBot{}, err
 		}
 		client.AddEventListeners(built.host)
-		return fullBot{host: built.host, posts: built.posts, shadow: built.shadow, sync: built.sync, started: built.started}, nil
+		return fullBot{host: built.host, posts: built.posts, shadow: built.shadow, started: built.started}, nil
 	}
 }

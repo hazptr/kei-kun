@@ -163,9 +163,10 @@ export interface Capability {
   sensitive: boolean;
   everyoneOk: boolean; // a grant may reach @everyone
   /**
-   * Picker: it gates a command Discord's picker shows only to members with Permission.
+   * Picker: it gates a command Discord's picker shows only to members with one of these
+   * permissions, by Discord's names; [] none.
    */
-  picker: boolean;
+  picker: string[];
 }
 /**
  * Scope is one scope as the page shows it.

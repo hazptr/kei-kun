@@ -156,9 +156,9 @@ cancel them, discard what is queued and name what still runs; tell each `DropObs
   no guild: it refuses modules with commands, components, listeners or chain steps. It shuts down before the full host
   starts, on the same client. One host is live at a time.
 - The client's listeners are the binding guard, the bot's presence and the host. None of them blocks.
-- **Order of the start**: the host, then the commands (`cmdsync`), then the gateway (unless the setup host opened it), so
-  wrong wiring fails before any command is registered. If Discord refuses the commands for want of access, the bot still
-  starts and registers them once it is in the server.
+- **Order of the start**: the host, then the gateway (unless the setup host opened it), so wrong wiring fails before any
+  command is registered. The commands are `cmdsync`'s job's, which registers them once the server's roles are cached and
+  tries again until Discord takes them ([ADR 0009](0009-required-permissions.md)).
 - **Order of the stop**: gateway, host, `logpost`, REST client, pool, each with its own budget
   ([ADR 0014](0014-action-queue.md) §6).
 

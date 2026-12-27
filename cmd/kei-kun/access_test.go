@@ -220,7 +220,7 @@ func TestCommandPickerVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := map[string]*discord.Permissions{}
-		for _, c := range cmdsync.New(client.Rest, client.ApplicationID, discordtest.GuildID, h, acc, permissions.NewCheck(client.ApplicationID, discordtest.GuildID, h, client.Caches, client), slog.New(slog.DiscardHandler)).Commands() {
+		for _, c := range cmdsync.New(client.Rest, client.ApplicationID, discordtest.GuildID, h, acc, client.Caches, permissions.NewCheck(client.ApplicationID, discordtest.GuildID, h, client.Caches, client), slog.New(slog.DiscardHandler)).Commands() {
 			got[c.CommandName()] = memberPermissions(t, c)
 		}
 		if p := got["Ban author"]; p == nil || *p != discord.PermissionBanMembers || got["Warn author"] != nil || got["Quote"] != nil {

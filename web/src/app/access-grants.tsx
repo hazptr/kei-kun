@@ -126,9 +126,9 @@ function CapNotes({ cap }: { readonly cap: Capability }) {
           {t("access.alsoNeeds", { permission: cap.permission })}
         </p>
       )}
-      {cap.picker && cap.permission !== "" && (
+      {cap.picker.length > 0 && (
         <p className="text-muted-foreground text-xs">
-          {t("access.picker", { permission: cap.permission })}
+          {t("access.picker", { permission: cap.picker.join(", ") })}
         </p>
       )}
       {cap.ignored !== "" && (

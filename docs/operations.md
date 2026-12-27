@@ -134,8 +134,14 @@ isn't in the server or lacks the `applications.commands` scope, else with Discor
 commands Discord refuses stays up: the log has one warning, `not in the server or the bot lacks the
 applications.commands scope`, with `invite_url`; with the dashboard on, its sign-in screen offers the
 same link as Add to server ([dashboard.md](dashboard.md#first-time-setup)). The commands are registered
-again whenever the gateway connects and when the bot is added (also after a kick and a new invite):
-three tries over a minute, each logged, the last failure at error.
+once Discord has sent the server after a start, when the bot is added (also after a kick and a new invite), and when
+[access settings or roles](access.md#discords-command-permissions) or [a feature's settings](commands.md#commands-that-are-off)
+change what Discord should list. A new connection alone registers nothing. A failed try is made again after 20 and 40 seconds, then every
+10 minutes until it works, and never before Discord's own wait is over; each is logged, the third at error. While
+A list Discord refuses for what is in it (HTTP 400) is a bug that only another version cures: the row is `Down`, naming the command and
+Discord's reason, every try is an error in the log, and the container is unhealthy; nothing restarts the bot for it. While
+Discord still has an older list, the row is `Degraded`, `Commands not updated`: the commands work as they were listed before.
+`Daily limit reached`: they changed 40 times in a day, and the next change waits until that is over.
 
 The `binding` row is never `Down`; `Degraded` with `Leaving 1 other server` while leaves of other
 servers fail (retried every minute), or with `Member list not read` when the list failed twice or more in

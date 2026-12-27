@@ -82,7 +82,7 @@ module's capabilities and scopes appear there without a page of their own.
   the Overview.
 - **Permissions**, a closed row per feature, its settings' among them: the grant in force (groups and
   roles in one list, *Members with Ban Members* for hand), *Default* or *Not default* with *Reset*, marks for dangerous, locked, sensitive and everyone
-  OK, *Also needs Ban Members* for a required permission, and *Picker: Ban Members* under a
+  OK, *Also needs Ban Members* for a required permission, and *In Discord, visible with Ban Members* under a
   capability gating a command Discord's picker hides ([below](#discords-command-permissions)).
   Widening a dangerous grant asks to confirm. `@everyone` is offered only to an everyone-OK grant.
   Roles that hold a permission but can't open the dashboard are named under it, with *Allow dashboard*
@@ -120,13 +120,23 @@ it does, or a role picked in the setting.
 
 Discord's own gate (Server Settings → Integrations) runs before the bot's: a member Discord hides a
 command from can't run it whatever they hold. Widening a command there doesn't grant anything; the
-bot still checks the capability. The bot sets a command's `default_member_permissions` to the
-permission of the capability gating it when that permission is required, and for a command with
-subcommands when every subcommand is gated by such a capability with the same permission (the six
-member actions: Moderate Members, Kick Members, Ban Members; `/emoji` and *Add emoji*: Create
-Expressions; `/emoji-manage`: Manage Expressions), so the picker hides them from members who couldn't run them by hand; other commands
-stay visible to everyone. Registration doesn't change with the
-grants.
+bot still checks the capability. So that members' `/` list doesn't show what they can't use, the bot sets each command's `default_member_permissions`
+([ADR 0018](adr/0018-access-control.md) §6):
+
+| The command | Who sees it |
+|---|---|
+| Every path needs one and the same required permission: the member and channel actions, `/emoji`, *Add emoji*, `/emoji-manage` | who has that permission |
+| A path is public or granted to `@everyone`: `/tags`, `/issue` | everyone |
+| No role is granted it | administrators |
+| Any other: `/warn`, `/note`, `/reason`, `/case`, `/history`, `/xp`, `/status` | who has the first permission below that every role granted it has and `@everyone` hasn't; everyone, when there is none |
+
+The permissions, in order: Manage Messages, Moderate Members, Kick Members, Ban Members, Manage Channels, Manage Roles,
+Manage Server. The role must have it by itself, server-wide; one with Administrator has them all. With a grant by hand, only
+that capability's own permission counts. So when `/warn` shows for everyone, a role that may use it has none of these.
+
+After a change of the access settings or of a role the commands are registered again within about 10 seconds, if the change makes a
+difference; at most 40 times a day. Switching a feature off [removes its commands](commands.md#commands-that-are-off), and with
+them what was set for them under Integrations. Each capability on the Access page names what its hidden commands are visible with.
 
 ## Scopes on settings pages
 

@@ -324,6 +324,37 @@ func TestRoles(t *testing.T) {
 	}
 }
 
+// TestGrantedTo: a capability's roles are the grant's own and its groups', @everyone and by hand apart; nobody
+// for a locked one, an undeclared one, and any while the document is invalid.
+func TestGrantedTo(t *testing.T) {
+	t.Parallel()
+	doc := baseDoc()
+	doc.Groups = []Group{{ID: "all", Name: "All", Roles: roles(guild, helpRole)}}
+	doc.Grants = []GrantRecord{{Capability: string(capStatus), Groups: []string{"all"}}, {Capability: string(capRead), Groups: []string{"moderators"}, Roles: roles(helpRole)}}
+	s := newService(t, doc)
+	invalid := New(testCatalog(t), nil, []core.FieldError{core.ErrText("staff_roles", "broken")}, slog.New(slog.DiscardHandler))
+	for _, tt := range []struct {
+		s              *Service
+		c              core.CapID
+		roles          []snowflake.ID
+		everyone, hand bool
+	}{
+		{s, capView, roles(staffRole, modRole, goneRole), false, false},
+		{s, capBan, roles(modRole), false, true},
+		{s, capRead, roles(modRole, helpRole), false, false},
+		{s, capStatus, roles(helpRole), true, false},
+		{s, capAdmin, nil, false, false},
+		{s, CapManage, nil, false, false},
+		{s, "test.nothing", nil, false, false},
+		{invalid, capView, nil, false, false},
+		{invalid, capBan, nil, false, false},
+	} {
+		if got, everyone, hand := tt.s.GrantedTo(tt.c); !slices.Equal(got, tt.roles) || everyone != tt.everyone || hand != tt.hand {
+			t.Errorf("%s: %v, everyone %v, hand %v; want %v, %v, %v", tt.c, got, everyone, hand, tt.roles, tt.everyone, tt.hand)
+		}
+	}
+}
+
 // TestInvalidDocument: a document failing Validate, or none stored validly, leaves the owner and
 // Administrators only, hand grants ignored too; scopes resolve through that Staff; health Down.
 func TestInvalidDocument(t *testing.T) {

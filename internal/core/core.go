@@ -45,6 +45,12 @@ type Command struct {
 	// autocomplete (ADR 0018 §1). Register fails for a path with no entry, a key that is none
 	// of the command's paths, and a capability nobody declared.
 	Caps map[string]CapID
+	// Offered says of a path whether the command can do anything with the settings in force. Without an
+	// entry a path always can. While it is false the path isn't in Discord's list (cmdsync), but
+	// stays mounted: a member with the old list still gets the handler's answer. For what a setting
+	// switches off or leaves out, not for a passing failure. Called every few seconds, so
+	// from memory only. Register fails for a key that is none of the command's paths.
+	Offered map[string]func() bool
 }
 
 // MessageCommander owns message context-menu commands (ADR 0022 §1).
@@ -65,6 +71,8 @@ type MessageCommand struct {
 	Handle handler.MessageCommandHandler
 	// Cap gates the path on a capability or Public, as a Command's Caps entry.
 	Cap CapID
+	// Offered is a Command's Offered entry for the path; nil: always.
+	Offered func() bool
 }
 
 // Interactive owns components and modals. The host mounts it under "/<name>", so its custom

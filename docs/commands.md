@@ -1,13 +1,13 @@
 # Commands
 
 Every slash command the bot registers, as guild commands, and its message commands (*Purge to here*,
-*Add emoji*, *Report to staff* and *Quote*, under right-click → Apps). Discord's picker shows `/timeout`, `/untimeout`, `/kick`, `/ban`,
-`/softban`, `/unban`, `/emoji`, *Add emoji* and `/emoji-manage` only to members with the command's
-Discord permission (Moderate Members, Kick Members, Ban Members, Create Expressions, Manage
-Expressions): the bot sets their
-`default_member_permissions` to the permission their capability requires ([ADR 0018](adr/0018-access-control.md)
-§6). Server admins can widen or narrow that under Server Settings → Integrations; widening grants
-nothing, the bot still checks the capability. Everyone sees the other commands. Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
+*Add emoji*, *Report to staff* and *Quote*, under right-click → Apps). Discord's
+picker shows a command only to members who may use it, as far as a Discord permission can say so
+([access.md](access.md#discords-command-permissions)). Server admins can widen or narrow that under Server Settings →
+Integrations; widening grants nothing, the bot still checks the capability. A command that can do nothing with the settings
+in force [isn't there](#commands-that-are-off).
+
+Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
 `/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank`, `/leaderboard`, `/emojis`, `/report`, *Report to staff*, `/quotes` and *Quote* answer everyone. A member
 without the capability gets `Not allowed.`, or `Missing: <permission>.` when they hold it but lack
 its required Discord permission (`Missing: Ban Members.`). Answers are ephemeral: only the member
@@ -56,6 +56,26 @@ set to be public or posted with [*Post here*](#post-here).
 | *Report to staff* (message) | Reports a message to staff, with a copy of it. | public | [reports.md](reports.md#reporting) |
 | *Quote* (message) | Posts a message as a picture, in its channel. | public | [quotes.md](quotes.md#quoting) |
 | `/quotes` | Whether others can quote you, with the button to change it. | public | [quotes.md](quotes.md#refusing) |
+
+## Commands that are off
+
+While a setting leaves a command nothing to do, Discord doesn't list it. It comes back within about 10 seconds of the
+setting's change, without a restart. A member whose list is old gets the answer in the last column.
+
+| Command | Isn't listed while | Answer |
+|---|---|---|
+| `/suggest-emoji` | `emoji` `vote_channel` is unset | `Off.` |
+| `/emoji 7tv` | `emoji` `seventv` is off | `Off.` |
+| `/report`, *Report to staff* | `reports` `channel` is unset | `Not sent. Try later.` |
+| `/ext` | `extensions` `repositories` is empty | `Not found.` |
+| `/issue search` | `github` `search` is off, `repositories` is empty, or there is no GitHub token | `Off.` |
+| `/issue new` | `filing` `mode` is off, or `forms` is empty | `Off.` or `No forms.` |
+| `/issue mine` | `filing` `forms` is empty | the member's last ten |
+
+Without any of its subcommands `/issue` is gone too. Discord forgets what was set for a removed command under Server
+Settings → Integrations. A failure that passes, a deleted channel or a permission the bot lacks
+leaves a command listed. The commands of a module that is Off or in Shadow aren't registered
+([ADR 0020](adr/0020-module-modes.md)).
 
 ## Post here
 

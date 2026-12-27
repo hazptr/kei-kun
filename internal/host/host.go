@@ -126,9 +126,10 @@ type Host struct {
 	mods     []*module
 	subs     map[reflect.Type][]subscriber
 	cmds     []discord.ApplicationCommandCreate
-	routes   []handler.Route // mounted on mux, in order, for the route check
-	groups   []group         // the command groups among routes
-	gates    []Gate          // every command path's and component pattern's gate
+	routes   []handler.Route        // mounted on mux, in order, for the route check
+	groups   []group                // the command groups among routes
+	gates    []Gate                 // every command path's and component pattern's gate
+	offered  map[string]func() bool // core.Command.Offered of every command, by path
 	mux      *handler.Mux
 	chain    *chain
 	running  running
@@ -200,6 +201,7 @@ func New(cfg Config, log *slog.Logger) *Host {
 		base:        context.Background(), // replaced by Start; no event runs before it
 	}
 	h.running.m = make(map[uint64]call)
+	h.offered = make(map[string]func() bool)
 	h.setupMux()
 	return h
 }
@@ -208,11 +210,18 @@ func New(cfg Config, log *slog.Logger) *Host {
 // at is shared, not held.
 func newSizer() *memsize.Sizer { return memsize.New(reflect.TypeFor[*bot.Client]()) }
 
-// Commands returns every registered slash and message command, to sync as guild commands.
+// Commands returns every registered slash and message command, offered now or not.
 func (h *Host) Commands() []discord.ApplicationCommandCreate {
 	out := make([]discord.ApplicationCommandCreate, len(h.cmds))
 	copy(out, h.cmds)
 	return out
+}
+
+// Offered is whether the command path p ("/tags/create") can do anything with the settings in force
+// (core.Command.Offered).
+func (h *Host) Offered(p string) bool {
+	offered, ok := h.offered[p]
+	return !ok || offered()
 }
 
 // Start starts the shards and jobs. Module contexts derive from ctx without its cancellation

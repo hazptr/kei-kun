@@ -32,7 +32,7 @@ func (m *Module) getSuggestions(r *http.Request) (Suggestions, error) {
 	if err != nil {
 		return Suggestions{}, err
 	}
-	out := Suggestions{Items: make([]Suggestion, len(list)), Open: m.set.Current().VoteChannel != 0}
+	out := Suggestions{Items: make([]Suggestion, len(list)), Open: m.votes()}
 	ids := make([]snowflake.ID, 0, len(list)+2*MaxCandidates)
 	for i := range list {
 		s := &list[i]

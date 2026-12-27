@@ -127,8 +127,9 @@ type Capability struct {
 	Locked     bool   `json:"locked"`
 	Sensitive  bool   `json:"sensitive"`
 	EveryoneOK bool   `json:"everyoneOk"` // a grant may reach @everyone
-	// Picker: it gates a command Discord's picker shows only to members with Permission.
-	Picker bool `json:"picker"`
+	// Picker: it gates a command Discord's picker shows only to members with one of these
+	// permissions, by Discord's names; [] none.
+	Picker []string `json:"picker"`
 }
 
 // Scope is one scope as the page shows it.

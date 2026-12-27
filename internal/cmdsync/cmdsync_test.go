@@ -7,25 +7,32 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/omit"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/permissions"
+	"github.com/hazptr/kei-kun/internal/restlimit"
 )
 
 // fakeHost is a host with one command and a required set.
@@ -40,10 +47,16 @@ func (fakeHost) CommandCap(p string) (core.CapID, bool) {
 	return core.Public, p == "/status"
 }
 
+func (fakeHost) Offered(string) bool { return true }
+
 // noCaps knows no capability.
 type noCaps struct{}
 
 func (noCaps) Capability(core.CapID) (core.Capability, bool) { return core.Capability{}, false }
+
+func (noCaps) GrantedTo(core.CapID) (roles []snowflake.ID, everyone, hand bool) {
+	return nil, false, false
+}
 
 // gatedHost has commands gated every way a root path or a set of subcommands can be.
 type gatedHost struct{ fakeHost }
@@ -96,7 +109,7 @@ func (gatedHost) CommandCap(p string) (core.CapID, bool) {
 
 // gatedCaps declares m.ban (Required Ban Members), m.warn (no permission) and m.manage (Manage
 // Messages, not required).
-type gatedCaps struct{}
+type gatedCaps struct{ noCaps }
 
 func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
 	cp, ok := map[core.CapID]core.Capability{
@@ -112,10 +125,11 @@ func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
 // one Permission of the Required capabilities gating every path it has (its root, or each
 // subcommand, in groups too), unset otherwise: no permission, a permission that only grants,
 // Public, an undeclared capability, a subcommand Public, ungated or without a required
-// permission, subcommands requiring different permissions (ADR 0018 §6, ADR 0022 §1).
+// permission, subcommands requiring different permissions (ADR 0018 §6, ADR 0022 §1). The roles aren't
+// cached, so no other command has a stand-in (TestStandIn).
 func TestCommandsPickerVisibility(t *testing.T) {
 	t.Parallel()
-	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, discordtest.Caches(), in{}, slog.New(slog.DiscardHandler))
 	got := map[string]string{}
 	for _, c := range m.Commands() {
 		var p omit.Omit[*discord.Permissions]
@@ -151,24 +165,22 @@ func TestCommandsPickerVisibility(t *testing.T) {
 // (m.ban: /ban, /emoji, Ban author), none of a command left visible.
 func TestPickerCaps(t *testing.T) {
 	t.Parallel()
-	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
-	if got, want := m.PickerCaps(), map[core.CapID]bool{"m.ban": true}; !maps.Equal(got, want) {
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, discordtest.Caches(), in{}, slog.New(slog.DiscardHandler))
+	if got, want := m.PickerCaps(), map[core.CapID][]discord.Permissions{"m.ban": {discord.PermissionBanMembers}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("PickerCaps = %v, want %v", got, want)
 	}
 }
 
 // TestSyncPayload: the commands go to Discord with their type and, for a command a Required
 // capability gates, default_member_permissions as Discord reads it; the others without the
-// field.
+// field; a command nobody is granted is for administrators.
 func TestSyncPayload(t *testing.T) {
 	t.Parallel()
-	r := &discordtest.Rest{}
-	m := New(r, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
-	if err := m.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	e := newEnv(t)
+	e.m.host, e.m.caps = gatedHost{}, gatedCaps{}
+	e.m.check(t.Context(), &changes{})
 	got := map[string]string{}
-	for _, c := range r.GuildCommands(discordtest.GuildID) {
+	for _, c := range e.r.GuildCommands(discordtest.GuildID) {
 		b, err := json.Marshal(c)
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +192,8 @@ func TestSyncPayload(t *testing.T) {
 		"Ban author": {`"type":3`, ban},
 		"ban":        {`"type":1`, ban},
 		"Quote":      {`"type":3`},
-		"warn":       {`"type":1`},
+		"warn":       {`"type":1`, `"default_member_permissions":"0"`},
+		"info":       {`"type":1`},
 	} {
 		for _, w := range want {
 			if !strings.Contains(got[name], w) {
@@ -196,29 +209,25 @@ func TestSyncPayload(t *testing.T) {
 const accessWarning = "not in the server or the bot lacks the applications.commands scope"
 
 // env is a module on a fake REST client whose SetGuildCommands fails while fail returns an
-// error, with its waits recorded instead of slept.
+// error, in a server whose roles are cached.
 type env struct {
-	m     *Module
-	r     *discordtest.Rest
-	logs  *logtest.Log
-	mu    sync.Mutex
-	fail  []error // the next calls' errors, in order; nil or empty: success
-	waits []time.Duration
+	m      *Module
+	r      *discordtest.Rest
+	logs   *logtest.Log
+	caches cache.Caches
+	server *membershipFake
+	mu     sync.Mutex
+	fail   []error // the next calls' errors, in order; nil or empty: success
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{r: &discordtest.Rest{}, logs: &logtest.Log{}}
-	for _, err := range []error{errAccess, errOther} {
+	e := &env{r: &discordtest.Rest{}, logs: &logtest.Log{}, caches: discordtest.Caches(), server: &membershipFake{}}
+	setRole(e.caches, discordtest.GuildID, 0)
+	for _, err := range []error{errAccess, errOther, errForm, errDown} {
 		e.r.FailWhere(discordtest.MethodSetGuildCommands, err, func(discordtest.Call) bool { return e.pop(err) })
 	}
-	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, noCaps{}, in{}, slog.New(e.logs))
-	e.m.sleep = func(_ context.Context, d time.Duration) error {
-		e.mu.Lock()
-		e.waits = append(e.waits, d)
-		e.mu.Unlock()
-		return nil
-	}
+	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, noCaps{}, e.caches, e.server, slog.New(e.logs))
 	return e
 }
 
@@ -270,13 +279,18 @@ func (e *env) health(t *testing.T) core.Health {
 }
 
 // in is a permissions check that finds the bot in the server.
-type in struct{ out bool }
+type in struct{}
 
-func (m in) Report() permissions.Report {
-	if m.out {
+func (in) Report() permissions.Report { return permissions.Report{Server: permissions.MembershipIn} }
+
+// membershipFake is one that finds the bot out of the server while out is set.
+type membershipFake struct{ out atomic.Bool }
+
+func (m *membershipFake) Report() permissions.Report {
+	if m.out.Load() {
 		return permissions.Report{Server: permissions.MembershipOut}
 	}
-	return permissions.Report{Server: permissions.MembershipIn}
+	return in{}.Report()
 }
 
 // wantHealth checks h's only problem, "" for none; the invite link fixes one that Discord refused the
@@ -301,40 +315,52 @@ func wantHealth(t *testing.T, h core.Health, want string) {
 }
 
 // TestHealth: the commands registered, not yet, refused for want of access while the bot is in the
-// server or not, and refused or unanswered for another reason.
+// server or not, refused or unanswered for another reason, and a change that failed or waits, each with
+// the next try.
 func TestHealth(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	pending := e.health(t)
-	e.failNext(errAccess)
-	_ = e.m.Sync(t.Context())
-	noAccess := e.health(t)
-	e.m.perms = in{out: true}
-	notIn := e.health(t)
-	e.failNext(errOther)
-	_ = e.m.Sync(t.Context())
-	refused := e.health(t)
-	e.m.mu.Lock()
-	e.m.state.Cause = ""
-	e.m.mu.Unlock()
-	noAnswer := e.health(t)
-	_ = e.m.Sync(t.Context())
-	healthtest.Golden(t, []healthtest.Case{
-		{Name: "registered", Health: e.health(t)},
-		{Name: "not yet", Health: pending},
-		{Name: "no access", Health: noAccess},
-		{Name: "not in the server", Health: notIn},
-		{Name: "refused", Health: refused},
-		{Name: "no answer", Health: noAnswer},
+	synctest.Test(t, func(t *testing.T) {
+		after := func(accepted map[string]entry, err error) core.Health {
+			e := newEnv(t)
+			e.failNext(err)
+			c := changes{seen: map[string]entry{"status": {paths: "/status"}}}
+			e.m.sent = accepted
+			e.m.check(t.Context(), &c)
+			return e.health(t)
+		}
+		old := map[string]entry{"gone": {}}
+		out := newEnv(t)
+		out.server.out.Store(true)
+		out.m.check(t.Context(), &changes{})
+		limited := newEnv(t)
+		limited.m.sent = old
+		limited.m.check(t.Context(), &changes{
+			seen: map[string]entry{"status": {paths: "/status"}}, made: slices.Repeat([]time.Time{time.Now()}, maxChanges),
+		})
+		healthtest.Golden(t, []healthtest.Case{
+			{Name: "registered", Health: after(nil, nil)},
+			{Name: "not yet", Health: newEnv(t).health(t)},
+			{Name: "no access", Health: after(nil, errAccess)},
+			{Name: "not in the server", Health: out.health(t)},
+			{Name: "failed", Health: after(nil, errOther)},
+			{Name: "refused", Health: after(nil, errForm)},
+			{Name: "no answer", Health: after(nil, errDown)},
+			{Name: "change failed", Health: after(old, errOther)},
+			{Name: "change refused", Health: after(old, errForm)},
+			{Name: "change without an answer", Health: after(old, errDown)},
+			{Name: "daily limit", Health: limited.health(t)},
+		})
 	})
 }
 
 var (
 	errAccess = &rest.Error{Code: rest.JSONErrorCodeMissingAccess, Message: "Missing Access"}
-	errOther  = &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody, Message: "Invalid Form Body"}
+	errOther  = &rest.Error{Response: &http.Response{StatusCode: http.StatusInternalServerError}, Message: "Internal Server Error"}
+	errForm   = discordtest.FormError(`{"0":{"options":{"2":{"description":{"_errors":[{"code":"BASE_TYPE_BAD_LENGTH","message":"Must be between 1 and 100 in length."}]}}}}}`)
+	errDown   = errors.New("connection reset")
 )
 
-const detailOther = "Commands not registered. Discord says: Invalid Form Body"
+const detailOther = "Commands not registered. Discord says: Internal Server Error"
 
 // startJob runs the module's job until the test ends.
 func (e *env) startJob(t *testing.T) {
@@ -354,112 +380,184 @@ func (e *env) startJob(t *testing.T) {
 	})
 }
 
-func TestSync(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	if e.m.Name() != "cmdsync" {
-		t.Errorf("Name = %q", e.m.Name())
-	}
-	wantHealth(t, e.health(t), "Commands not registered")
-	if err := e.m.Sync(t.Context()); err != nil {
+// ready handles a new session's GUILD_CREATE.
+func (e *env) ready(t *testing.T) {
+	t.Helper()
+	if err := handler[*events.GuildReady](t, e.m)(discordtest.GuildReady(nil, discordtest.GuildID)); err != nil {
 		t.Fatal(err)
 	}
-	if e.syncs() != 1 || len(e.r.GuildCommands(discordtest.GuildID)) != 1 {
-		t.Errorf("syncs = %d, commands = %v", e.syncs(), e.r.GuildCommands(discordtest.GuildID))
-	}
-	if st := e.m.State(); st != (State{Registered: true}) {
-		t.Errorf("State = %+v", st)
-	}
-	wantHealth(t, e.health(t), "ok")
+	synctest.Wait()
 }
 
-// TestSyncAtStart: an access refusal is no error, warns once over repeated refusals and leaves
-// the bot not in the server; another failure is returned.
-func TestSyncAtStart(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.failNext(errAccess, errAccess, errAccess)
-	for range 3 {
-		if err := e.m.Sync(t.Context()); err != nil {
-			t.Fatalf("refused Sync = %v, want nil", err)
-		}
+// wantSyncs checks how many registrations were tried, d from now.
+func (e *env) wantSyncs(t *testing.T, d time.Duration, want int) {
+	t.Helper()
+	time.Sleep(d)
+	synctest.Wait()
+	if n := e.syncs(); n != want {
+		t.Errorf("%d registrations tried after %v more, want %d", n, d, want)
 	}
-	if n := len(e.logs.At(slog.LevelWarn, accessWarning)); n != 1 {
-		t.Errorf("access warnings = %d, want 1", n)
-	}
-	if st := e.m.State(); st != (State{NotInServer: true}) {
-		t.Errorf("State = %+v", st)
-	}
-	wantHealth(t, e.health(t), "invite")
-
-	e2 := newEnv(t)
-	e2.failNext(errOther)
-	if err := e2.m.Sync(t.Context()); err == nil {
-		t.Error("Sync = nil, want the error")
-	}
-	if st := e2.m.State(); st != (State{Failed: true, Cause: "Invalid Form Body"}) {
-		t.Errorf("State = %+v", st)
-	}
-	wantHealth(t, e2.health(t), detailOther)
 }
 
-// TestJoinRetries: a GuildJoin wakes the job, which tries three times over a minute, logging
-// each try; a later try that works ends it.
-func TestJoinRetries(t *testing.T) {
+// TestSync: with the roles cached at the start (after the setup mode) the job registers at once, once.
+func TestSync(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t)
+		if e.m.Name() != "cmdsync" {
+			t.Errorf("Name = %q", e.m.Name())
+		}
+		wantHealth(t, e.health(t), "Commands not registered")
 		e.startJob(t)
-		e.failNext(errOther)
-		join := handler[*events.GuildJoin](t, e.m)
-		if err := join(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
-			t.Fatal(err)
+		e.wantSyncs(t, 0, 1)
+		if n := len(e.r.GuildCommands(discordtest.GuildID)); n != 1 {
+			t.Errorf("%d commands, want 1", n)
 		}
-		synctest.Wait()
-		if e.syncs() != 2 || !slices.Equal(e.waits, []time.Duration{20 * time.Second}) {
-			t.Errorf("syncs, waits = %d, %v", e.syncs(), e.waits)
+		if st := e.m.State(); st != (State{Registered: true}) {
+			t.Errorf("State = %+v", st)
 		}
-		if len(e.logs.At(slog.LevelWarn, "register commands failed")) != 1 || len(e.logs.At(slog.LevelInfo, "commands registered")) != 1 {
-			t.Errorf("logs = %q", e.logs.All())
+		wantHealth(t, e.health(t), "ok")
+		e.wantSyncs(t, time.Hour, 1)
+	})
+}
+
+// TestRefused: Discord refusing the bot access warns once with the invite link, however often it is
+// tried again, and ends once Discord lets it.
+func TestRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.failNext(errAccess, errAccess, errAccess, errAccess)
+		e.startJob(t)
+		e.wantSyncs(t, failedGap, 3)
+		if n := len(e.logs.At(slog.LevelWarn, accessWarning)); n != 1 {
+			t.Errorf("access warnings = %d, want 1", n)
 		}
+		if !e.m.State().NotInServer {
+			t.Errorf("State = %+v", e.m.State())
+		}
+		wantHealth(t, e.health(t), "invite")
+		e.wantSyncs(t, 2*failedGap, 5)
 		wantHealth(t, e.health(t), "ok")
 	})
 }
 
-// TestJoinFailsThenReady: a failure on every try of a GuildJoin is logged and leaves the
-// commands pending with the cause; every GuildReady registers them again.
-func TestJoinFailsThenReady(t *testing.T) {
+// TestNotInServer: out of the server at the start nothing is sent; it is said once with the invite link,
+// and the commands are registered once the bot is added.
+func TestNotInServer(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t)
+		e.server.out.Store(true)
 		e.startJob(t)
-		if err := e.m.Sync(t.Context()); err != nil {
+		e.wantSyncs(t, time.Hour, 0)
+		if n := len(e.logs.At(slog.LevelWarn, accessWarning)); n != 1 {
+			t.Errorf("access warnings = %d, want 1", n)
+		}
+		wantHealth(t, e.health(t), "invite")
+		e.server.out.Store(false)
+		if err := handler[*events.GuildJoin](t, e.m)(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
 			t.Fatal(err)
 		}
-		e.failNext(errOther, errOther, errOther)
-		join := handler[*events.GuildJoin](t, e.m)
-		ready := handler[*events.GuildReady](t, e.m)
-		if err := join(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		if e.syncs() != 4 || !slices.Equal(e.waits, []time.Duration{20 * time.Second, 40 * time.Second}) {
-			t.Errorf("syncs, waits = %d, %v; want 4, [20s 40s]", e.syncs(), e.waits)
-		}
-		if len(e.logs.At(slog.LevelWarn, "register commands failed")) != 2 || len(e.logs.At(slog.LevelError, "register commands failed")) != 1 {
-			t.Errorf("logs = %q", e.logs.All())
-		}
+		e.wantSyncs(t, 0, 1)
+		wantHealth(t, e.health(t), "ok")
+	})
+}
+
+// TestRetries: a registration that fails is tried again until it lands, after 20 s, 40 s and then every
+// failedGap, new sessions meanwhile or not, each try logged and health saying so.
+func TestRetries(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.failNext(errOther, errOther, errOther, errOther)
+		e.startJob(t)
+		time.Sleep(time.Second) // so no step below meets a check
+		e.wantSyncs(t, 0, 1)
 		wantHealth(t, e.health(t), detailOther)
-		for want := 5; want <= 6; want++ { // registered or not, each READY registers them
-			if err := ready(discordtest.GuildReady(nil, discordtest.GuildID)); err != nil {
-				t.Fatal(err)
-			}
-			synctest.Wait()
-			if e.syncs() != want {
-				t.Errorf("syncs = %d, want %d", e.syncs(), want)
-			}
-			wantHealth(t, e.health(t), "ok")
+		e.ready(t)
+		e.wantSyncs(t, 18*time.Second, 1)
+		e.wantSyncs(t, 5*time.Second, 2)
+		e.wantSyncs(t, 32*time.Second, 2)
+		e.wantSyncs(t, 10*time.Second, 3)
+		e.ready(t)
+		e.wantSyncs(t, failedGap-20*time.Second, 3)
+		wantHealth(t, e.health(t), detailOther)
+		e.wantSyncs(t, 20*time.Second, 4)
+		e.wantSyncs(t, failedGap+10*time.Second, 5)
+		wantHealth(t, e.health(t), "ok")
+		if w, x := len(e.logs.At(slog.LevelWarn, "register commands failed")), len(e.logs.At(slog.LevelError, "register commands failed")); w != 3 || x != 1 {
+			t.Errorf("%d warnings and %d errors, want 3 and 1", w, x)
 		}
+		e.wantSyncs(t, 24*time.Hour, 5)
+	})
+}
+
+// TestRefusedList: a list Discord refuses for what is in it is Down, naming the command and the reason, and
+// an error in the log on every try; it is OK again once Discord takes one.
+func TestRefusedList(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.failNext(errForm, errForm, errForm, errForm, errOther)
+		e.startJob(t)
+		e.wantSyncs(t, 3*failedGap/2, 4)
+		h := e.health(t)
+		const want = "Commands not registered. Discord says: status.options.2.description: Must be between 1 and 100 in length."
+		if h.Worst() != core.StateDown || healthtest.Problems(&h) != want {
+			t.Errorf("Health = %s, want Down %q", healthtest.Text(&h), want)
+		}
+		if w, x := len(e.logs.At(slog.LevelWarn, "register commands failed")), len(e.logs.At(slog.LevelError, "register commands failed")); w != 0 || x != 4 {
+			t.Errorf("%d warnings and %d errors, want 0 and 4", w, x)
+		}
+		e.wantSyncs(t, failedGap, 5)
+		wantHealth(t, e.health(t), detailOther) // Degraded
+		e.wantSyncs(t, failedGap, 6)
+		wantHealth(t, e.health(t), "ok")
+	})
+}
+
+// TestRefusal: Discord's reason, whatever its answer looks like.
+func TestRefusal(t *testing.T) {
+	t.Parallel()
+	cmds := []discord.ApplicationCommandCreate{discord.SlashCommandCreate{Name: "tags"}}
+	for errs, want := range map[string]string{
+		`{"0":{"name":{"_errors":[{"message":"Bad name"}]}}}`: "tags.name: Bad name",
+		`{"7":{"name":{"_errors":[{"message":"Bad name"}]}}}`: "7.name: Bad name",
+		`{"_errors":[{"message":"Too many"}]}`:                "Too many",
+		`{"0":{"_errors":[]}}`:                                "HTTP 400",
+		`{"0":"x"}`:                                           "HTTP 400",
+		`[`:                                                   "HTTP 400",
+	} {
+		if got := refusal(discordtest.FormError(errs), cmds); got != want {
+			t.Errorf("%s: %q, want %q", errs, got, want)
+		}
+	}
+	if got := refusal(discordtest.ErrInvalidForm, cmds); got != "Invalid Form Body" {
+		t.Errorf("without fields: %q", got)
+	}
+}
+
+// TestNewSession: a new session registers only what Discord hasn't accepted yet, or everything when the bot was
+// removed and added again while there was none.
+func TestNewSession(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		joined := func(at time.Time) {
+			e.caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}, JoinedAt: at})
+			e.ready(t)
+		}
+		first := time.Now()
+		e.startJob(t)
+		joined(first)
+		joined(first)
+		joined(time.Time{}) // a cache that doesn't say
+		e.wantSyncs(t, time.Hour, 1)
+		joined(first.Add(time.Hour))
+		e.wantSyncs(t, 0, 2)
+		joined(first.Add(time.Hour))
+		e.wantSyncs(t, time.Hour, 2)
 	})
 }
 
@@ -470,32 +568,90 @@ func TestKickThenReinvite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t)
 		e.startJob(t)
-		if err := e.m.Sync(t.Context()); err != nil {
+		e.wantSyncs(t, 0, 1)
+		e.server.out.Store(true)
+		if err := handler[*events.GuildLeave](t, e.m)(discordtest.GuildLeave(nil, discordtest.GuildID)); err != nil {
 			t.Fatal(err)
 		}
-		wantHealth(t, e.health(t), "ok")
-		leave := handler[*events.GuildLeave](t, e.m)
-		ready := handler[*events.GuildReady](t, e.m)
-		if err := leave(discordtest.GuildLeave(nil, discordtest.GuildID)); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		if len(e.logs.At(slog.LevelWarn, "removed from the server")) != 1 || e.syncs() != 1 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
+		e.wantSyncs(t, time.Hour, 1)
+		if len(e.logs.At(slog.LevelWarn, "removed from the server")) != 1 || len(e.logs.At(slog.LevelWarn, accessWarning)) != 0 {
+			t.Errorf("logs = %q", e.logs.All())
 		}
 		if st := e.m.State(); st != (State{NotInServer: true}) {
 			t.Errorf("State = %+v", st)
 		}
 		wantHealth(t, e.health(t), "invite")
-		if err := ready(discordtest.GuildReady(nil, discordtest.GuildID)); err != nil {
-			t.Fatal(err)
+		e.server.out.Store(false)
+		e.ready(t)
+		e.wantSyncs(t, 0, 2)
+		wantHealth(t, e.health(t), "ok")
+	})
+}
+
+// TestRemovedMeanwhile: a registration that ends after the bot was removed doesn't count as one.
+func TestRemovedMeanwhile(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	leave := handler[*events.GuildLeave](t, e.m)
+	e.r.FailWhere(discordtest.MethodSetGuildCommands, errOther, func(discordtest.Call) bool {
+		if err := leave(discordtest.GuildLeave(nil, discordtest.GuildID)); err != nil {
+			t.Error(err)
 		}
+		return false
+	})
+	e.m.check(t.Context(), &changes{})
+	if st := e.m.State(); e.syncs() != 1 || st != (State{NotInServer: true}) || e.m.sent != nil {
+		t.Errorf("%d registrations, state %+v, sent %v", e.syncs(), st, e.m.sent)
+	}
+}
+
+// TestDiscordsWait: after a 429 nothing is sent before the wait Discord named is over, health says why
+// meanwhile, and the call never holds the job up.
+func TestDiscordsWait(t *testing.T) {
+	t.Parallel()
+	limiter := discordsLimiter()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		api := &limitedAPI{until: time.Now().Add(45 * time.Minute)}
+		e.m.rest = clientOver(api, limiter)
+		e.startJob(t)
+		time.Sleep(44 * time.Minute)
 		synctest.Wait()
-		if e.syncs() != 2 || len(e.logs.At(slog.LevelInfo, "commands registered")) != 1 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
+		if n := api.hits.Load(); n != 1 {
+			t.Errorf("%d requests during the wait, want 1", n)
+		}
+		wantHealth(t, e.health(t), "Commands not registered. Discord says: Too many")
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if n := api.hits.Load(); n != 2 {
+			t.Errorf("%d requests, want 2", n)
 		}
 		wantHealth(t, e.health(t), "ok")
 	})
+}
+
+// limitedAPI answers 429 until until, and an empty list after.
+type limitedAPI struct {
+	until time.Time
+	hits  atomic.Int32
+}
+
+func (a *limitedAPI) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		_ = r.Body.Close()
+	}
+	a.hits.Add(1)
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Via", "1.1 google")
+	if wait := time.Until(a.until); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.WriteString(`{"message":"Too many","code":30034}`)
+	} else {
+		_, _ = w.WriteString("[]")
+	}
+	return w.Result(), nil
 }
 
 // TestWakeCoalesces: wakes while the job is busy leave one more registration, not one each.
@@ -513,32 +669,69 @@ func TestWakeCoalesces(t *testing.T) {
 	}
 }
 
-// TestJobStopsInWait: the job's context ending during a wait between tries ends the job at
-// once, with no error and no failure logged.
+// TestJobStopsInWait: the job's context ending while a try waits ends the job at once, with no error
+// and no failure logged.
 func TestJobStopsInWait(t *testing.T) {
 	t.Parallel()
+	limiter := discordsLimiter()
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t)
-		e.m.sleep = sleep
-		e.failNext(errOther)
+		api := &heldAPI{}
+		e.m.rest = clientOver(api, limiter)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error)
 		go func() { done <- e.m.Jobs()[0].Run(ctx) }()
-		e.m.wakeJob("guild_join")
-		synctest.Wait() // the job sleeps its 20 s
+		synctest.Wait()
 		start := time.Now()
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("job = %v, want nil", err)
 		}
-		if d := time.Since(start); d != 0 {
-			t.Errorf("job ended after %v, want at once", d)
+		if d := time.Since(start); d != 0 || api.hits.Load() != 1 || len(e.logs.All()) != 0 {
+			t.Errorf("job ended after %v and %d calls, want at once and 1; logs %q", d, api.hits.Load(), e.logs.All())
 		}
-		if e.syncs() != 1 || len(e.logs.At(slog.LevelError, "register commands failed")) != 0 {
-			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.All())
-		}
-		wantHealth(t, e.health(t), detailOther)
 	})
+}
+
+// TestNoAnswer: a try Discord doesn't answer ends after callTimeout, and another follows.
+func TestNoAnswer(t *testing.T) {
+	t.Parallel()
+	limiter := discordsLimiter()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		api := &heldAPI{}
+		e.m.rest = clientOver(api, limiter)
+		e.startJob(t)
+		time.Sleep(callTimeout + time.Second)
+		synctest.Wait()
+		wantHealth(t, e.health(t), "Commands not registered: no answer from Discord")
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if n := api.hits.Load(); n != 2 {
+			t.Errorf("%d requests, want 2", n)
+		}
+	})
+}
+
+// heldAPI never answers.
+type heldAPI struct{ hits atomic.Int32 }
+
+func (a *heldAPI) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.hits.Add(1)
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// discordsLimiter is disgo's limiter, built outside a synctest bubble: it has a goroutine that never stops.
+func discordsLimiter() rest.RateLimiter {
+	return rest.NewRateLimiter(rest.WithRateLimiterLogger(slog.New(slog.DiscardHandler)), rest.WithCleanupInterval(24*time.Hour))
+}
+
+// clientOver is a REST client as cmdsync gets it, over api.
+func clientOver(api http.RoundTripper, l rest.RateLimiter) rest.Rest {
+	log := slog.New(slog.DiscardHandler)
+	return rest.New(rest.NewClient("t", rest.WithHTTPClient(&http.Client{Transport: api}), rest.WithLogger(log),
+		rest.WithRateLimiter(restlimit.NoRetry(restlimit.New(l, time.Now, log)))))
 }
 
 func TestNotInGuild(t *testing.T) {

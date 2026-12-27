@@ -13,7 +13,7 @@ record.
 | *Report to staff* (message) | Right-click or long-press a message → Apps. Opens a form with *Reason*, optional, at most 200 characters |
 | `/report <member> <reason>` | For what has no message here: a DM, a name, voice. The reason is required. Takes the ID of someone who left |
 
-Both are open to everyone. The message is copied when the menu item is picked, so an edit or a delete
+Both are open to everyone, and [aren't listed](commands.md#commands-that-are-off) while no channel is set. The message is copied when the menu item is picked, so an edit or a delete
 while the reason is typed changes nothing. The copy waits in memory for 10 minutes, one a member; after
 that, or a restart: `Expired. Report it again.` A report that wasn't sent has used up its copy: pick the
 message again.
@@ -78,7 +78,8 @@ They are in memory, so a restart clears them. Member IDs and copies are dropped 
 later.
 
 **To stop someone from reporting**, switch the member or a role off for `/report` and *Report to staff* under
-Server Settings → Integrations → the bot.
+Server Settings → Integrations → the bot. Unsetting `channel`, or switching the module off, removes the two commands and drops that setting: set it again
+after switching reports back on.
 
 ## Privacy
 

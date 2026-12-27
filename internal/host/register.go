@@ -29,6 +29,7 @@ type staged struct {
 	routes     []handler.Router
 	groups     []group
 	gates      []Gate
+	offered    map[string]func() bool // by command path
 }
 
 // group is one command's router group, the module that owns it, the command's name and Caps,
@@ -43,7 +44,7 @@ type group struct {
 
 // Register adds modules: their subscriptions, commands, components and jobs. It fails, adding
 // none of mods, for a command path or component pattern without a gate entry, a gate entry
-// gating nothing, an undeclared capability, overlapping entries with different capabilities, a
+// gating nothing, an Offered entry that is nil or none of the command's paths, an undeclared capability, overlapping entries with different capabilities, a
 // Mount or With under a command's Mount or a module's Components (ADR 0018 §1), a core.Capable
 // module whose capabilities the access service doesn't know, an invalid or duplicate name, an event the host doesn't support or whose
 // intent isn't in Config.Intents, a command path its Mount doesn't handle, reaches through a
@@ -104,6 +105,7 @@ func (h *Host) Register(mods ...core.Module) error {
 		}
 		h.groups = append(h.groups, s.groups...)
 		h.gates = append(h.gates, s.gates...)
+		maps.Copy(h.offered, s.offered)
 	}
 	return nil
 }
@@ -300,6 +302,12 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	if err := h.checkCaps("command /"+cmd.Create.Name+" Caps", cmd.Caps, paths); err != nil {
 		return nil, err
 	}
+	for p, offered := range cmd.Offered {
+		if offered == nil || !slices.Contains(paths, p) {
+			return nil, fmt.Errorf("command %q: Offered entry %s is nil or none of its paths", cmd.Create.Name, p)
+		}
+		s.offer(p, offered)
+	}
 	if err := checkOptions(cmd.Create); err != nil {
 		return nil, fmt.Errorf("command %q: %w", cmd.Create.Name, err)
 	}
@@ -321,6 +329,14 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	s.groups = append(s.groups, group{owner: s.m.name, cmd: cmd.Create.Name, caps: cmd.Caps, r: g, rec: rec})
 	s.cmds = append(s.cmds, cmd.Create)
 	return g, nil
+}
+
+// offer keeps a path's Offered.
+func (s *staged) offer(p string, offered func() bool) {
+	if s.offered == nil {
+		s.offered = make(map[string]func() bool)
+	}
+	s.offered[p] = offered
 }
 
 // commandOption is what checkOptions reads of an option: every type sends these under the same keys.
@@ -487,6 +503,9 @@ func (h *Host) stageMessageCommand(s *staged, cmd *core.MessageCommand, roots ma
 	}
 	s.routes = append(s.routes, g)
 	s.gates = append(s.gates, Gate{Module: s.m.name, Kind: GateCommand, Key: p, Cap: cmd.Cap})
+	if cmd.Offered != nil {
+		s.offer(p, cmd.Offered)
+	}
 	s.cmds = append(s.cmds, cmd.Create)
 	return g, nil
 }

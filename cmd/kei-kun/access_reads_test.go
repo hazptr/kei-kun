@@ -59,6 +59,11 @@ func accessReadExceptions() []string {
 		"botmsg/botmsg.go:pingPermission: discord.Permission", // the bot's in a channel, before a ping
 		"github/references.go:mayReply: discord.Permission",   // the bot's in a channel, before a reply
 		"cmdsync/cmdsync.go:invite: Permissions",
+		// Whom Discord shows a command to: the permissions of the roles granted it, no member's (§6).
+		"cmdsync/listing.go:PickerCaps: discord.Permission",
+		"cmdsync/listing.go:standIns: discord.Permission",
+		"cmdsync/listing.go:holds: Permissions",
+		"cmdsync/listing.go:holds: discord.Permission",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		"mod/native.go:nativeHealth: discord.Permission",           // the bot's, named when it's missing
 		"mod/native.go:auditLogDenied: discord.Permission",

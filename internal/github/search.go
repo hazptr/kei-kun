@@ -78,6 +78,10 @@ func (m *Module) Commands() []core.Command {
 			}},
 		},
 		Caps: map[string]core.CapID{"/issue/search": core.Public},
+		Offered: map[string]func() bool{"/issue/search": func() bool {
+			s := m.settings.Current()
+			return m.searching(&s)
+		}},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/issue/search", m.slashSearch)
 			r.Autocomplete("/issue/search", m.autocomplete)
@@ -86,6 +90,7 @@ func (m *Module) Commands() []core.Command {
 	if m.filing != nil {
 		cmd.Create.Options = append(cmd.Create.Options, m.filing.Subcommands()...)
 		maps.Copy(cmd.Caps, filing.CommandCaps(cmdIssue))
+		maps.Copy(cmd.Offered, m.filing.Offered(cmdIssue))
 		search := cmd.Mount
 		cmd.Mount = func(r handler.Router) {
 			search(r)

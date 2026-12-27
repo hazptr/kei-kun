@@ -121,11 +121,6 @@ func (h stepHost) Shutdown(ctx context.Context) error {
 	return h.runHost.Shutdown(ctx)
 }
 
-// syncFake is a command sync failing with err.
-type syncFake struct{ err error }
-
-func (s syncFake) Sync(context.Context) error { return s.err }
-
 // postsFake closes as a step of o.
 type postsFake struct{ o *order }
 
@@ -196,7 +191,7 @@ func TestConnectOpensGatewayUnlessOpened(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			gw := &gatewayFake{o: &order{}, err: tt.err}
-			err := connect(t.Context(), syncFake{}, gw, tt.opened)
+			err := connect(t.Context(), gw, tt.opened)
 			if gw.opens != tt.opens || !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
 				t.Errorf("connect = %v with %d opens; want %v with %d", err, gw.opens, tt.want, tt.opens)
 			}
@@ -308,17 +303,16 @@ func TestSetupGatewayFails(t *testing.T) {
 
 // TestFailuresAfterBind: with no live host (settings load, building or starting the full host
 // failing), the gateway the setup mode opened, the REST client and the pool are closed and the
-// error ends the start; a failed Sync takes the full shutdown path. A step failing on a signal
+// error ends the start. A step failing on a signal
 // during the handover is a clean stop. Bound at start, the gateway was never opened.
 func TestFailuresAfterBind(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("boom")
-	full := func(o *order, startErr, syncErr error) func(context.Context, binding.Binding) (fullBot, error) {
+	full := func(o *order) func(context.Context, binding.Binding) (fullBot, error) {
 		return func(context.Context, binding.Binding) (fullBot, error) {
 			o.add("build")
 			return fullBot{
-				host: hostFake{o: o, name: "host", startErr: startErr}, posts: postsFake{o: o}, shadow: shadowFake{o: o},
-				sync: syncFake{err: syncErr},
+				host: hostFake{o: o, name: "host", startErr: failed}, posts: postsFake{o: o}, shadow: shadowFake{o: o},
 			}, nil
 		}
 	}
@@ -353,19 +347,13 @@ func TestFailuresAfterBind(t *testing.T) {
 		},
 		{
 			"host start", true,
-			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, failed, nil) },
+			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o) },
 			[]string{"build", "host start", "gateway", "rest", "pool"},
 			"start host: boom",
 		},
 		{
-			"sync", true,
-			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, nil, failed) },
-			[]string{"build", "host start", "gateway", "host", "shadowlog", "logpost", "rest", "pool"},
-			"boom",
-		},
-		{
 			"bound at start", false,
-			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, failed, nil) },
+			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o) },
 			[]string{"build", "host start", "rest", "pool"},
 			"start host: boom",
 		},
@@ -495,16 +483,18 @@ func TestSetupSequence(t *testing.T) {
 		t.Errorf("setup warnings = %v", w)
 	}
 
-	join := func() *events.GuildJoin {
+	client.Caches.AddRole(discord.Role{ID: guild, GuildID: guild}) // @everyone
+	join := func(after time.Duration) *events.GuildJoin {
+		g := discord.CacheGuild{Guild: discord.Guild{ID: guild}, JoinedAt: date.Add(after)}
+		client.Caches.AddGuild(g)
 		return &events.GuildJoin{
-			GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(client, 0, 0), GuildID: guild},
-			Guild:        discord.CacheGuild{Guild: discord.Guild{ID: guild}, JoinedAt: date.Add(time.Minute)},
+			GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(client, 0, 0), GuildID: guild}, Guild: g,
 		}
 	}
 	o := &order{}
 	gw := &gatewayFake{o: o, onOpen: func(context.Context) { // READY, then the operator's add
 		client.EventManager.DispatchEvent(&events.Ready{GenericEvent: events.NewGenericEvent(client, 0, 0)})
-		client.EventManager.DispatchEvent(join())
+		client.EventManager.DispatchEvent(join(time.Minute))
 	}}
 	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, nil, log, nil, presence)
 	built := make(chan binding.Binding, 1)
@@ -536,10 +526,8 @@ func TestSetupSequence(t *testing.T) {
 	if s := logs.At(slog.LevelInfo, "binding: server"); len(s) != 1 || s[0].Attrs["guild_id"] != guild.String() {
 		t.Errorf("binding: server records = %v", s)
 	}
-	if n := puts.Load(); n != 1 {
-		t.Errorf("commands registered %d times at start, want once", n)
-	}
-	client.EventManager.DispatchEvent(join()) // reaches the full host: cmdsync registers again
+	waitFor(t, "the start's registration", func() bool { return puts.Load() == 1 })
+	client.EventManager.DispatchEvent(join(time.Hour)) // added again; it reaches the full host: cmdsync registers again
 	waitFor(t, "the full host's registration", func() bool { return puts.Load() == 2 })
 
 	cancel()

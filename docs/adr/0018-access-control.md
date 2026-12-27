@@ -108,12 +108,37 @@ one tag, auto response or saved command are the other exception (§5). A test li
 
 ### 6. Discord's own command permissions
 
-Discord's gate runs first, the bot's second, and both must pass. `cmdsync` derives `default_member_permissions`: a command is
-hidden from members without a permission when every path of it needs a capability that requires that same permission. Any
-other command stays visible, because Discord can't express a group and hiding a public subcommand would be wrong.
+Discord's gate runs first, the bot's second, and both must pass. The bot's decides; Discord's only keeps out of a member's
+`/` list what they can't use. Discord can't express a group, but it can hide a command from members without a permission
+(`default_member_permissions`), and the roles in a group usually share one that members don't have. `cmdsync` derives it, in
+this order:
+
+1. **One required permission** on every path: that permission. It can hide the command from someone with a grant, but they
+   couldn't run it either.
+2. **A path that is public or granted to `@everyone`**: the command stays visible to everyone. Discord can't hide a
+   subcommand by itself.
+3. **Nobody but administrators** may use it, as no role is granted it: Discord's `0`, administrators only.
+4. **A stand-in**: the first of Manage Messages, Moderate Members, Kick Members, Ban Members, Manage Channels, Manage Roles
+   and Manage Server that every role granted one of the paths has by itself and `@everyone` hasn't. A grant by hand counts
+   as its own permission, so nothing else can stand in for it.
+5. **None fits**: visible. A person who may use a command must never lose it, while one listed too many is only refused.
+
+A role's permissions are read on the role alone. That a member may have the missing one from another role isn't known
+without looking at every member.
+
+**A command that can do nothing** with the settings in force isn't registered at all, or loses that subcommand: its module
+says so beside the command (`core.Command.Offered`), from its settings alone, so a failure that passes changes nothing. The
+route stays, for members whose list is old.
+
+**Registering again.** `cmdsync` compares the commands with what Discord last accepted every 5 seconds, from memory, and sends
+them when two checks in a row found the same other list. So every source of a change is covered, settings from the
+dashboard or the CLI and roles alike, no handler has work, a burst is one write, and what changes nothing sends nothing. At most 40
+changes a day go out, as Discord allows 200 created commands and a change can bring back several; past that the row is Degraded.
+While the roles aren't cached nothing is sent, so nothing is guessed. The start and failures are in
+[ADR 0009](0009-required-permissions.md).
 
 An admin who widens a command under Integrations gains nothing, the bot still refuses; one who narrows it wins for the
-command but not for the dashboard. The Access page marks these capabilities. A grant change registers nothing.
+command but not for the dashboard. The Access page names the permission under each capability whose command is hidden.
 
 ### 7. Storage: the `access` settings group
 

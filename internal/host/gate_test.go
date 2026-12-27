@@ -347,6 +347,22 @@ func TestGateRegister(t *testing.T) {
 			"empty capability", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": ""}, both, "a", "b")}},
 			"entry /x/b names no capability",
 		},
+		{
+			"offered key no path", &gatedCmds{cmds: []core.Command{func() core.Command {
+				c := cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, both, "a", "b")
+				c.Offered = map[string]func() bool{"/x/c": func() bool { return true }}
+				return c
+			}()}},
+			"Offered entry /x/c is nil or none of its paths",
+		},
+		{
+			"offered nil", &gatedCmds{cmds: []core.Command{func() core.Command {
+				c := cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, both, "a", "b")
+				c.Offered = map[string]func() bool{"/x/a": nil}
+				return c
+			}()}},
+			"Offered entry /x/a is nil or none of its paths",
+		},
 		{"Mount in a command", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x": core.Public}, func(r handler.Router) {
 			r.Mount("/x", handler.New())
 		})}}, "Mount(\"/x\"): refused"},

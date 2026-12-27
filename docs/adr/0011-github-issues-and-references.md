@@ -149,7 +149,7 @@ It reads the index only, so nothing past the first read's cap. [github.md](../gi
 
 - **Words match the start of a title's words**, without stemming, so it works alike in every language. A number puts that
   item first in any state.
-- **Without a token or with `search` off** it answers `Off.`: commands are registered at start, so it can't go away.
+- **Without a token or with `search` off** it isn't registered ([ADR 0018](0018-access-control.md) §6); called from an old list it answers `Off.`
 
 ### 8. Names and the catalog
 

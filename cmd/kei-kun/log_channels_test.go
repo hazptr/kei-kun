@@ -106,7 +106,8 @@ func TestLogChannelsThroughHost(t *testing.T) {
 	}
 	stopHost(t, s.h, s.posts)
 	for _, w := range s.writes() {
-		if w.Method != discordtest.MethodUpdateInteractionResponse { // /purge's answer
+		// /purge's answer, and the commands at the start.
+		if w.Method != discordtest.MethodUpdateInteractionResponse && w.Method != discordtest.MethodSetGuildCommands {
 			t.Errorf("Discord write: %+v", w)
 		}
 	}

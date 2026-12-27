@@ -151,10 +151,14 @@ func (m *Module) Commands() []core.Command {
 				},
 			},
 		},
-		Caps:  map[string]core.CapID{"/" + cmdReport: core.Public},
-		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdReport, m.slashReport) },
+		Caps:    map[string]core.CapID{"/" + cmdReport: core.Public},
+		Offered: map[string]func() bool{"/" + cmdReport: m.taken},
+		Mount:   func(r handler.Router) { r.SlashCommand("/"+cmdReport, m.slashReport) },
 	}}
 }
+
+// taken reports whether reports have somewhere to go: a channel is set.
+func (m *Module) taken() bool { return m.settings.Current().Channel != 0 }
 
 // MessageCommands implements core.MessageCommander: Report to staff, open to everyone.
 func (m *Module) MessageCommands() []core.MessageCommand {
@@ -163,8 +167,9 @@ func (m *Module) MessageCommands() []core.MessageCommand {
 			Name: CmdReport, NameLocalizations: m.locales.Descriptions(msgCmdReportMessage()),
 			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 		},
-		Handle: m.reportMessage,
-		Cap:    core.Public,
+		Handle:  m.reportMessage,
+		Cap:     core.Public,
+		Offered: m.taken,
 	}}
 }
 

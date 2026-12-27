@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access"
@@ -43,7 +44,7 @@ func ownPages(guild snowflake.ID, set botSettings, pick *i18n.Locales, acc *acce
 // capability stands with its group's module, and
 // the picker note comes from the commands' registration.
 func accessPage(guild snowflake.ID, set botSettings, acc *access.Service, client *bot.Client, ppl *people.Resolver,
-	posts *logpost.Poster, pick *i18n.Locales, picker func() map[core.CapID]bool, log *slog.Logger,
+	posts *logpost.Poster, pick *i18n.Locales, picker func() map[core.CapID][]discord.Permissions, log *slog.Logger,
 ) (*accessapi.API, error) {
 	var g *settings.Group
 	titles, homes := map[string]core.Msg{}, map[core.CapID]string{}

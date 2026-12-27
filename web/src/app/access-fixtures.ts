@@ -22,7 +22,7 @@ function cap(over: Partial<Capability> & { id: string; label: string }): Capabil
     locked: false,
     sensitive: false,
     everyoneOk: false,
-    picker: false,
+    picker: [],
     ...over,
   };
 }
@@ -63,11 +63,12 @@ export function accessDoc(over: Partial<Access> = {}): Access {
             permission: "Ban Members",
             required: true,
             dangerous: true,
-            picker: true,
+            picker: ["Ban Members"],
           }),
           cap({
             id: "mod.read",
             label: "Read",
+            picker: ["Manage Messages"],
             sensitive: true,
             changed: true,
             grant: { groups: ["helpers"], roles: [], hand: false },

@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -18,65 +20,47 @@ import (
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
-// opener records that the gateway was opened.
-type opener struct{ opened bool }
-
-func (o *opener) OpenGateway(context.Context) error {
-	o.opened = true
-	return nil
-}
-
 // noReport is a permissions check that knows nothing yet.
 type noReport struct{}
 
 func (noReport) Report() permissions.Report { return permissions.Report{} }
 
-// TestConnectNotInGuild: Discord refusing the commands with Missing Access (50001) is no fatal
-// error: one warning with the guild and the invite link, the gateway opens, and the server's
-// GUILD_CREATE (a join) wakes cmdsync's job, which registers the commands.
-func TestConnectNotInGuild(t *testing.T) {
-	t.Parallel()
-	r := &discordtest.Rest{}
-	refused := true
-	r.FailWhere(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeMissingAccess},
-		func(discordtest.Call) bool { return refused })
+// syncHost starts a host with cmdsync alone over r, in a server whose roles are cached.
+func syncHost(t *testing.T, r *discordtest.Rest) (*host.Host, *logtest.Log) {
+	t.Helper()
 	logs := &logtest.Log{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
-	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)
-	if err := h.Register(cs); err != nil {
+	caches := discordtest.Caches()
+	joinGuild(caches, discordtest.GuildID, 0)
+	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, caches, noReport{}, log)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	return h, logs
+}
+
+// TestStartNoAccess: Discord refusing the commands with Missing Access (50001) ends no start: one warning
+// with the guild and the invite link, the health with it, and the bot runs on.
+func TestStartNoAccess(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	r.Fail(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeMissingAccess})
+	h, logs := syncHost(t, r)
 	t.Cleanup(func() { _ = h.Shutdown(context.WithoutCancel(t.Context())) })
-
-	gw := &opener{}
-	if err := connect(t.Context(), cs, gw, false); err != nil {
-		t.Fatalf("connect = %v, want nil", err)
-	}
-	if !gw.opened {
-		t.Error("gateway not opened")
-	}
-	warns := logs.At(slog.LevelWarn, "not in the server or the bot lacks the applications.commands scope")
+	const refused = "not in the server or the bot lacks the applications.commands scope"
+	waitFor(t, "the warning", func() bool { return len(logs.At(slog.LevelWarn, refused)) == 1 })
+	warn := logs.At(slog.LevelWarn, refused)[0]
 	wantURL := "https://discord.com/oauth2/authorize?client_id=" + discordtest.SelfID.String()
-	if len(warns) != 1 || warns[0].Attrs["guild_id"] != discordtest.GuildID.String() ||
-		!strings.HasPrefix(warns[0].Attrs["invite_url"], wantURL) {
-		t.Errorf("warnings = %v", warns)
+	if warn.Attrs["guild_id"] != discordtest.GuildID.String() || !strings.HasPrefix(warn.Attrs["invite_url"], wantURL) {
+		t.Errorf("warning = %v", warn)
 	}
-	if st := cmdsyncState(t, h); st != core.StateDegraded {
-		t.Errorf("cmdsync state = %v, want degraded", st)
-	}
-
-	refused = false // invited
-	h.OnEvent(discordtest.GuildJoin(nil, discordtest.GuildID))
-	waitFor(t, "the join's registration", func() bool { return len(logs.At(slog.LevelInfo, "commands registered")) == 1 })
-	if n := setGuildCommands(r); n != 2 {
-		t.Errorf("SetGuildCommands calls = %d, want 2 (start, then the join)", n)
-	}
-	if st := cmdsyncState(t, h); st != core.StateOK {
-		t.Errorf("cmdsync state = %v, want ok", st)
+	rows := h.Health(t.Context())
+	i := slices.IndexFunc(rows, func(r core.ModuleHealth) bool { return r.Module == "cmdsync" })
+	if i < 0 || rows[i].State != core.StateDegraded || len(rows[i].Health.Problems) != 1 || rows[i].Health.Problems[0].Fix == nil {
+		t.Errorf("health = %+v, want cmdsync Degraded with the invite", rows)
 	}
 }
 
@@ -86,16 +70,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 	t.Parallel()
 	r := &discordtest.Rest{}
 	r.Fail(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody})
-	logs := &logtest.Log{}
-	log := slog.New(logs)
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents}, log)
-	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	h.OnEvent(discordtest.GuildJoin(nil, discordtest.GuildID))
+	h, logs := syncHost(t, r)
 	waitFor(t, "the first failed try", func() bool { return len(logs.At(slog.LevelWarn, "register commands failed")) == 1 })
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), drainTimeout)
@@ -137,20 +112,11 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// cmdsyncState is the cmdsync row's state in h's health report.
-func cmdsyncState(t *testing.T, h *host.Host) core.State {
-	t.Helper()
-	rows := h.Health(t.Context())
-	for i := range rows {
-		if rows[i].Module == "cmdsync" {
-			return rows[i].State
-		}
-	}
-	t.Fatal("no cmdsync row")
-	return 0
-}
-
 // noCaps knows no capability: no command is hidden from the picker.
 type noCaps struct{}
 
 func (noCaps) Capability(core.CapID) (core.Capability, bool) { return core.Capability{}, false }
+
+func (noCaps) GrantedTo(core.CapID) (roles []snowflake.ID, everyone, hand bool) {
+	return nil, false, false
+}

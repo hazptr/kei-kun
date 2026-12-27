@@ -238,26 +238,14 @@ func run() error {
 	return restart.after(p.run(ctx, b, stop), log)
 }
 
-// The start's steps after the host: registering the commands (cmdsync.Module) and opening the
-// gateway (the client).
-type (
-	commandSyncer interface {
-		Sync(ctx context.Context) error
-	}
-	gatewayOpener interface {
-		OpenGateway(ctx context.Context) error
-	}
-)
+// gatewayOpener opens the gateway (the client).
+type gatewayOpener interface {
+	OpenGateway(ctx context.Context) error
+}
 
-// connect registers the host's commands for the guild and opens the gateway, unless the setup
-// mode opened it (opened). An access refusal isn't an error (cmdsync warns with the invite link
-// and registers the commands on the server's GUILD_CREATE), so the gateway opens; any other
-// registration failure is returned and ends the start. A gateway already connected counts as
-// opened.
-func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened bool) error {
-	if err := cs.Sync(ctx); err != nil {
-		return err //nolint:wrapcheck // Sync's error names the step
-	}
+// connect opens the gateway, unless the setup mode opened it (opened). A gateway already connected
+// counts as opened. The commands are cmdsync's job's to register, so nothing waits for them.
+func connect(ctx context.Context, gw gatewayOpener, opened bool) error {
 	if opened {
 		return nil
 	}
@@ -319,8 +307,8 @@ type gatewayState interface {
 	Status() gateway.Status
 }
 
-// builtHost is what buildHost builds: the host, the poster, the shadow log and cmdsync the shutdown and
-// the start use, the orders and the deletion tests check, and started, which saves the feature modules' runs and posts the
+// builtHost is what buildHost builds: the host, the poster and the shadow log the shutdown closes, cmdsync,
+// the orders and the deletion tests check, and started, which saves the feature modules' runs and posts the
 // changed modes once the host has started (featureBuild.afterStart).
 type builtHost struct {
 	host    *host.Host
@@ -366,7 +354,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err != nil {
 		return builtHost{}, err
 	}
-	// The no-retry client is the emoji module's, the starboard's and the bot profile's; tests' hosts have
+	// The no-retry client is the emoji module's, the starboard's, the bot profile's and cmdsync's; tests' hosts have
 	// none and use the client's (a fake).
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, noRetry: noRetry, posts: posts}, started, text, log)
@@ -403,7 +391,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	}, log)
 	st := status.New(version, started, h, gw, pick, text.silentLabel)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
-	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, pc, log)
+	sync := cmdsync.New(noRetry, client.ApplicationID, guild, h, acc, client.Caches, pc, log)
 	if ops.presence == nil { // the status would be missing without a sign
 		return builtHost{}, errors.New("bot profile: no presence")
 	}
@@ -802,8 +790,8 @@ func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.Me
 	return s.c.Gateway.Send(ctx, op, d) //nolint:wrapcheck // the gateway's own error, which the service reads
 }
 
-// noRetryREST is the REST client the emoji module (ADR 0022 §3), the starboard and the bot profile
-// call Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
+// noRetryREST is the REST client the emoji module (ADR 0022 §3), the starboard, the bot profile
+// and cmdsync call Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
 	return rest.New(rest.NewClient(token, rest.WithHTTPClient(c.HTTPClient()),

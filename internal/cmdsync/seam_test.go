@@ -64,6 +64,9 @@ func TestHandlersNeverCallDiscord(t *testing.T) {
 		if e.syncs() != 0 || len(e.m.wake) != 1 {
 			t.Fatalf("syncs, wakes = %d, %d; want 0, 1", e.syncs(), len(e.m.wake))
 		}
+		if st := e.m.State(); st != (State{NotInServer: true}) {
+			t.Errorf("State = %+v", st)
+		}
 		if len(e.logs.At(slog.LevelWarn, "removed from the server")) != 1 {
 			t.Errorf("logs = %q", e.logs.All())
 		}

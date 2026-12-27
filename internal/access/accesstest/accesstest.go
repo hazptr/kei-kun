@@ -46,6 +46,13 @@ func Roles(staff, mods []snowflake.ID) access.Settings {
 	return access.Settings{StaffRoles: staff, ModeratorRoles: mods}
 }
 
+// InServer is doc in the server guild, whose ID is @everyone's: without it no role is @everyone.
+func InServer(guild snowflake.ID, doc access.Settings) access.Settings {
+	out := access.SettingsSpec(guild).Default()
+	out.StaffRoles, out.ModeratorRoles, out.Groups, out.Grants, out.Scopes = doc.StaffRoles, doc.ModeratorRoles, doc.Groups, doc.Grants, doc.Scopes
+	return out
+}
+
 // New returns the service over doc with the declarations of mods (and the dashboard's
 // dashboard.use, which sections name, unless a module named dashboard declares its own), plus
 // settings.<group> for each settings group that edits a scope of theirs. It fails tb on a catalog error.

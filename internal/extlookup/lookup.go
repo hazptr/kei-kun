@@ -53,6 +53,7 @@ type index interface {
 	Row(ctx context.Context, q db.DBTX, id int64, f extindex.Filter) (extindex.Found, bool, error)
 	Filter() extindex.Filter
 	Sources() []string
+	Configured() (n int, valid bool)
 }
 
 // IssueFinder finds the open issues that name the extension pkg, in memory (ADR 0011 §8, §10):
@@ -147,6 +148,10 @@ func (m *Module) Commands() []core.Command {
 			},
 		},
 		Caps: map[string]core.CapID{"/" + cmdExt: core.Public},
+		Offered: map[string]func() bool{"/" + cmdExt: func() bool {
+			n, _ := m.idx.Configured()
+			return n > 0
+		}},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/"+cmdExt, m.slashExt)
 			r.Autocomplete("/"+cmdExt, m.autocomplete)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/disgoorg/disgo/rest"
 
@@ -226,6 +227,39 @@ func TestUnknownMember(t *testing.T) {
 	for _, tt := range tests {
 		if got := UnknownMember(tt.err); got != tt.want {
 			t.Errorf("%s: UnknownMember = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	t.Parallel()
+	answer := func(status int, header, body string) error {
+		e := &rest.Error{Response: &http.Response{StatusCode: status, Header: http.Header{}}, RsBody: []byte(body)}
+		if header != "" {
+			e.Response.Header.Set("Retry-After", header)
+		}
+		return fmt.Errorf("call: %w", e)
+	}
+	tests := []struct {
+		name string
+		err  error
+		want time.Duration
+	}{
+		{"header", answer(429, "43", `{"retry_after":2}`), 43 * time.Second},
+		{"body", answer(429, "", `{"retry_after":2.5}`), 2500 * time.Millisecond},
+		{"unreadable header", answer(429, "soon", `{"retry_after":2}`), 2 * time.Second},
+		{"neither", answer(429, "", ""), 0},
+		{"negative", answer(429, "-1", ""), 0},
+		{"not a number", answer(429, "NaN", ""), 0},
+		{"absurd", answer(429, "1e300", ""), 24 * time.Hour},
+		{"not a 429", answer(503, "43", ""), 0},
+		{"no response", &rest.Error{}, 0},
+		{"no REST error", errors.New("boom"), 0},
+		{"nil", nil, 0},
+	}
+	for _, tt := range tests {
+		if got := RetryAfter(tt.err); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }

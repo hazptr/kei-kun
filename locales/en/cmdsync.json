@@ -18,5 +18,23 @@
         "example": "Invalid Form Body"
       }
     }
+  },
+  "health.outdated_no_answer": "Commands not updated: no answer from Discord",
+  "@health.outdated_no_answer": {
+    "description": "Health problem: the commands work, but a change of which there are, or of who sees them, is not in Discord yet."
+  },
+  "health.limited": "Commands not updated: daily limit reached",
+  "@health.limited": {
+    "description": "Health problem: the commands work, but they changed too often today, so a change of which there are, or of who sees them, waits."
+  },
+  "health.outdated": "Commands not updated. Discord says: {cause}",
+  "@health.outdated": {
+    "description": "Health problem: the commands work, but a change of which there are, or of who sees them, is not in Discord yet.",
+    "placeholders": {
+      "cause": {
+        "type": "String",
+        "example": "Invalid Form Body"
+      }
+    }
   }
 }

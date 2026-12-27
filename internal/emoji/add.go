@@ -2,7 +2,6 @@ package emoji
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -549,7 +548,7 @@ func (m *Module) backoffFrom(ctx context.Context, err error) (time.Time, bool) {
 	var re *rest.Error
 	switch {
 	case errors.As(err, &re) && re != nil && re.Response != nil && re.Response.StatusCode == http.StatusTooManyRequests:
-		wait = retryAfter(re)
+		wait = min(max(discorderr.RetryAfter(err), minBackoff), maxBackoff)
 	case errors.Is(err, restlimit.ErrNotSent) && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		wait = limiterBackoff
 	default:
@@ -566,20 +565,6 @@ func (m *Module) backoffFrom(ctx context.Context, err error) (time.Time, bool) {
 	return until, true
 }
 
-// retryAfter is a 429's wait: Retry-After in seconds, else the body's retry_after, within
-// [minBackoff, maxBackoff].
-func retryAfter(re *rest.Error) time.Duration {
-	secs, ok := seconds(re.Response.Header.Get("Retry-After"))
-	if !ok {
-		secs, ok = bodyRetryAfter(re.RsBody)
-	}
-	if !ok {
-		return minBackoff
-	}
-	d := time.Duration(math.Min(secs, maxBackoff.Seconds()) * float64(time.Second))
-	return min(max(d, minBackoff), maxBackoff)
-}
-
 // seconds reads a non-negative number of seconds.
 func seconds(s string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
@@ -587,17 +572,6 @@ func seconds(s string) (float64, bool) {
 		return 0, false
 	}
 	return f, true
-}
-
-// bodyRetryAfter reads retry_after from a 429's JSON body.
-func bodyRetryAfter(body []byte) (float64, bool) {
-	var v struct {
-		RetryAfter *float64 `json:"retry_after"`
-	}
-	if err := json.Unmarshal(body, &v); err != nil || v.RetryAfter == nil {
-		return 0, false
-	}
-	return seconds(strconv.FormatFloat(*v.RetryAfter, 'f', -1, 64))
 }
 
 // pausedUntil is the emoji writes' backoff end, zero once passed.

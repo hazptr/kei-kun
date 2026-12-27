@@ -35,9 +35,8 @@ On start, `cmd/kei-kun/main.go`:
    modes](#module-modes));
 6. registers the modules on the full [host](#the-module-host), sets the order of the message chain, and adds the host
    as the client's last listener;
-7. starts the host, registers the slash commands for the server, and opens the gateway unless setup mode did. If
-   Discord refuses the commands because the bot isn't in the server, the bot logs one warning with the invite link and
-   the start goes on; any other refusal ends it;
+7. starts the host and opens the gateway unless setup mode did. The slash commands are registered once Discord has sent
+   the server; a refusal is Degraded and doesn't end the start;
 8. runs until SIGINT or SIGTERM, then shuts down.
 
 A failure in a step ends the process with status 1. A signal during the start is a clean stop. A second signal
@@ -298,8 +297,8 @@ A module that calls Discord declares the server permissions it needs (`core.Perm
   gateway's caches, each time health is read. What is missing is Degraded and names the bot's role: the invite link
   doesn't change the role of a bot in the server. It looks at the server's roles only; a
   channel's own overwrites aren't part of it.
-- **Commands** are registered at start, and again each time the server becomes available. If Discord refuses since
-  the bot isn't in the server, the row *Commands* says so and carries the link.
+- **Commands** are registered once Discord has sent the server after a start, and again when they changed or the bot was added
+  again. A failed try is made again until it lands. If the bot isn't in the server or lacks the scope, the row *Commands* says so and carries the link.
 
 ## Health check
 

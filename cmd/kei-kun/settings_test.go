@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extlookup"
@@ -64,6 +65,7 @@ func defaultSettings(tb testing.TB) botSettings {
 		welcome:     group[welcome.Settings]{src: core.Fixed(welcome.DefaultSettings())},
 		levels:      group[levels.Settings]{src: core.Fixed(levels.DefaultSettings())},
 		mod:         group[mod.Settings]{src: core.Fixed(mod.DefaultSettings())},
+		emoji:       group[emoji.Settings]{src: core.Fixed(emoji.DefaultSettings())},
 		reports:     group[reports.Settings]{src: core.Fixed(reports.Settings{Channel: 7})},
 		quotes:      group[quotes.Settings]{src: core.Fixed(quotes.DefaultSettings())},
 		starboard:   group[starboard.Settings]{src: core.Fixed(starboard.DefaultSettings())},

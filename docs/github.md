@@ -922,8 +922,8 @@ repository.`
 **Private by default**, with [*Post here*](commands.md#post-here) on an answer that shows an item. `search_answers` `public` posts it
 at once, in any channel the member may write in, whether references are answered there or not.
 
-**Off**: with `search` off, no token or no repository, `/issue search` answers `Off.` (ephemeral) and
-autocomplete offers nothing. The command stays registered (commands are synced at start).
+**Off**: with `search` off, no token or no repository, `/issue search` [isn't listed](commands.md#commands-that-are-off); from an old list it answers `Off.` (ephemeral) and
+autocomplete offers nothing.
 
 **Database**: each answer and autocomplete runs its reads in one `db.Read` under `db.Bound` (2 s).
 Indexes: `github_items_title` (GIN on `title_tsv`), `github_items_state` for one state and

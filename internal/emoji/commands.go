@@ -78,6 +78,7 @@ func (m *Module) Commands() []core.Command {
 		Caps: map[string]core.CapID{
 			"/emoji/" + subAdd: CapAdd, "/emoji/" + subUpload: CapAdd, "/emoji/" + sub7TV: CapAdd,
 		},
+		Offered: map[string]func() bool{"/emoji/" + sub7TV: func() bool { return m.set.Current().SevenTV }},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/emoji/"+subAdd, m.slashAdd)
 			r.SlashCommand("/emoji/"+subUpload, m.slashUpload)

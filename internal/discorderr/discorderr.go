@@ -18,6 +18,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/disgoorg/disgo/rest"
 )
@@ -113,6 +116,32 @@ func (f Failure) Transient() bool {
 	}
 	return false
 }
+
+// RetryAfter is how long a 429 asks to wait: Retry-After in seconds, else the body's retry_after. Zero
+// for any other error, and for a 429 that doesn't say.
+func RetryAfter(err error) time.Duration {
+	var re *rest.Error
+	if !errors.As(err, &re) || re == nil || re.Response == nil || re.Response.StatusCode != http.StatusTooManyRequests {
+		return 0
+	}
+	secs, err := strconv.ParseFloat(strings.TrimSpace(re.Response.Header.Get("Retry-After")), 64)
+	if err != nil {
+		var v struct {
+			RetryAfter float64 `json:"retry_after"`
+		}
+		if json.Unmarshal(re.RsBody, &v) != nil {
+			return 0
+		}
+		secs = v.RetryAfter
+	}
+	if !(secs > 0) { // NaN too
+		return 0
+	}
+	return time.Duration(min(secs, maxRetryAfter.Seconds()) * float64(time.Second))
+}
+
+// maxRetryAfter is the longest wait RetryAfter gives, whatever Discord says.
+const maxRetryAfter = 24 * time.Hour
 
 // The form errors Discord gives a reply whose referenced message doesn't exist (deleted
 // meanwhile), under message_reference in a 50035's errors: the current code and an older one for

@@ -68,6 +68,17 @@ func CommandCaps(command string) map[string]core.CapID {
 	return map[string]core.CapID{"/" + command + "/" + subNew: core.Public, "/" + command + "/" + subMine: core.Public}
 }
 
+// Offered are when they can do anything: new while members may file and a form is on, mine whatever the
+// mode, as it shows what was filed before, and while the settings are invalid. Without a form mine goes
+// too, or it would be all there is of /issue on a server that never set up filing.
+func (s *Service) Offered(command string) map[string]func() bool {
+	forms := func() bool { return s.Settings == nil || len(s.Settings.Current().Forms) > 0 }
+	return map[string]func() bool{
+		"/" + command + "/" + subNew:  func() bool { return s.mode() != ModeOff && forms() },
+		"/" + command + "/" + subMine: forms,
+	}
+}
+
 // Mount registers the subcommands under command.
 func (s *Service) Mount(r handler.Router, command string) {
 	r.SlashCommand("/"+command+"/"+subNew, s.slashNew)

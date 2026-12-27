@@ -86,6 +86,7 @@ func (m *Module) suggestCommand() core.Command {
 		},
 		Timeout: suggestTimeout,
 		Caps:    map[string]core.CapID{path: core.Public},
+		Offered: map[string]func() bool{path: m.votes},
 		Mount:   func(r handler.Router) { r.SlashCommand(path, m.slashSuggest) },
 	}
 }
@@ -109,9 +110,12 @@ func (m *Module) slashSuggest(data discord.SlashCommandInteractionData, e *handl
 	})
 }
 
+// votes reports whether emoji can be suggested: there is a vote channel.
+func (m *Module) votes() bool { return m.set.Current().VoteChannel != 0 }
+
 // suggested reads the command's options: the one emoji and its name as checkInput returns it.
 func (m *Module) suggested(data discord.SlashCommandInteractionData) (Input, string, core.Msg) {
-	if m.set.Current().VoteChannel == 0 {
+	if !m.votes() {
 		return Input{}, "", msgOff()
 	}
 	text, typed := data.OptString(optEmoji)

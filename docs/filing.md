@@ -170,7 +170,8 @@ repository, account and name. The text is written again and compared; when anyth
 characters, and 5000 per server (`Full`). When the form changes, answers follow their field by its `id`,
 else its label.
 
-`/issue mine` lists the member's last ten with their state. A result that comes when the card can't be
+`/issue mine` lists the member's last ten with their state. `/issue new` [isn't listed](commands.md#commands-that-are-off)
+while filing is off, neither of the two while no form is on. A result that comes when the card can't be
 edited any more (after 15 minutes, or a restart) is a DM in the server's language; with DMs closed only
 `/issue mine` has it. A DM that fails for another reason is sent again after 1 minute, doubling to 1 hour,
 ten times at most. Every try carries the same nonce, made of the filing's number and when it ended: one

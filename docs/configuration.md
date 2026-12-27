@@ -429,7 +429,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`, or in every channel. |
 | `github` `reference_scope` | `selected` | `all`, `selected` | Where references are answered: in every channel, thread and forum post the bot may reply in, later ones included, or only in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on and `reference_scope` is `selected` | Where issue links are posted, their threads included. Kept but not used with `reference_scope` `all`. |
-| `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
+| `github` `search` | `true` | | `/issue search`; off, [it isn't listed](commands.md#commands-that-are-off) |
 | `github` `search_answers` | `private` | `private`, `public` | Where `/issue search` answers: only the member sees it, with [*Post here*](commands.md#post-here), or in the channel. |
 | `github` `embed_image` | `true` | | GitHub's card image on the compact embed (references and a picked search choice) ([github.md](github.md#replies)). |
 | `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (shown as Shadow: *Issue hints: Shadow*; and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
@@ -531,9 +531,9 @@ its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `emoji` `seventv` | `true` | | 7TV: `/emoji 7tv`, its autocomplete, 7TV links and the dashboard's Search. Off: `Off.`. |
+| `emoji` `seventv` | `true` | | 7TV: `/emoji 7tv`, its autocomplete, 7TV links and the dashboard's Search. Off: `Off.`, and `/emoji 7tv` [isn't listed](commands.md#commands-that-are-off). |
 | `emoji` `bttv` | `true` | | BTTV links. Off: `Off.`. |
-| `emoji` `vote_channel` | none | a text channel | *Vote channel*. Where [votes](emoji.md#votes) are posted. Members can [suggest emoji](emoji.md#suggestions) while one is set. Unset: `/suggest-emoji` answers `Off.` and no vote starts. |
+| `emoji` `vote_channel` | none | a text channel | *Vote channel*. Where [votes](emoji.md#votes) are posted. Members can [suggest emoji](emoji.md#suggestions) while one is set. Unset: `/suggest-emoji` [isn't listed](commands.md#commands-that-are-off) and no vote starts. |
 
 ## Welcome
 

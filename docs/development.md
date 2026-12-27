@@ -362,6 +362,7 @@ page). A test checks that each link still holds what it names (`TestPatternLinks
 | Build in a mode | One function in `main`, over `featureDeps`. `featureBuild.feature` gives it a stand-in while Off and refusing clients in Shadow, and finds its chain step and its page by type. `featureOrOffPage` keeps the page while Off. | [`welcomeModule`](../cmd/kei-kun/main.go), [`stickyModule`](../cmd/kei-kun/main.go), [`feature`](../cmd/kei-kun/modes.go), [`featureOrOffPage`](../cmd/kei-kun/modes.go) |
 | Reach Discord | A small interface of the module's own, with only the calls it makes. | [`discordREST`](../internal/sticky/sticky.go) |
 | Answer a command | `Command.Caps` names each path's capability. One that only reads a few rows answers at once, on one `db.Bound`. The answer only its user sees is an `answer.Text`. | [`Commands`](../internal/extlookup/lookup.go), [`slashExt`](../internal/extlookup/lookup.go) |
+| Leave out a command that is off | `Command.Offered`, from the settings in memory. Discord doesn't list the path while it is false; the handler still answers. | [`suggestCommand`](../internal/emoji/suggest.go), [`votes`](../internal/emoji/suggest.go) |
 | Answer a slow command | Defer first, then draw or call Discord. | [`answerCard`](../internal/levels/rank.go) |
 | Act on messages | A step of the message chain. It decides from memory and queues the answer. | [`OnMessage`](../internal/autoresp/step.go) |
 | Watch events | `core.On` with a key that keeps the right events in order. | [`Listen`](../internal/sticky/sticky.go) |
@@ -411,7 +412,7 @@ between. For a record in our own database one checked write is enough.
 
 | Interface | For |
 |---|---|
-| `core.Commander` | Slash commands. `Mount` registers every full path and its autocomplete; `Caps` names each path's capability, or `core.Public`. |
+| `core.Commander` | Slash commands. `Mount` registers every full path and its autocomplete; `Caps` names each path's capability, or `core.Public`; `Offered` says of a path whether it can do anything with the settings in force. |
 | `core.MessageCommander` | Commands in a message's menu, at most 5 per server ([ADR 0022](adr/0022-emoji.md) §1). |
 | `core.Interactive` | Buttons, selects and modals, mounted under `/<name>`. `ComponentCaps` names each pattern's capability. |
 | `core.Capable`, `core.Scoped` | The capabilities and scopes it declares ([access.md](access.md)). |

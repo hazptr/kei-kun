@@ -57,7 +57,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "dashboard.health",
@@ -86,7 +86,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "dashboard.audit",
@@ -115,7 +115,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "dashboard.features",
@@ -140,7 +140,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "dashboard.member_data",
@@ -165,7 +165,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "dashboard.setup",
@@ -190,7 +190,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -226,7 +226,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -262,7 +262,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": true,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -298,7 +298,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.cases.edit",
@@ -327,7 +327,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.warn",
@@ -356,7 +356,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.timeout",
@@ -385,7 +385,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.kick",
@@ -414,7 +414,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.ban",
@@ -443,7 +443,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.purge",
@@ -472,7 +472,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.channels",
@@ -501,7 +501,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "mod.lockdown",
@@ -530,7 +530,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.mod",
@@ -559,7 +559,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": [
@@ -640,7 +640,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "modlog.files.remove",
@@ -665,7 +665,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.modlog",
@@ -694,7 +694,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -730,7 +730,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.antispam",
@@ -759,7 +759,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": [
@@ -818,7 +818,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "tags.import",
@@ -843,7 +843,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.tags",
@@ -872,7 +872,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -908,7 +908,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "autoresp.import",
@@ -933,7 +933,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": [
@@ -988,7 +988,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1024,7 +1024,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1060,7 +1060,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1096,7 +1096,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "levels.rewards",
@@ -1125,7 +1125,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "levels.cards",
@@ -1154,7 +1154,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "levels.import",
@@ -1179,7 +1179,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.levels",
@@ -1208,7 +1208,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": [
@@ -1259,7 +1259,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "github.filing",
@@ -1288,7 +1288,7 @@
           "locked": false,
           "sensitive": true,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.github",
@@ -1317,7 +1317,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.filing",
@@ -1346,7 +1346,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": [
@@ -1489,7 +1489,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1525,7 +1525,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1561,7 +1561,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "emoji.manage",
@@ -1590,7 +1590,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.emoji",
@@ -1619,7 +1619,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1655,7 +1655,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.reports",
@@ -1684,7 +1684,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1720,7 +1720,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1756,7 +1756,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1792,7 +1792,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.shared",
@@ -1821,7 +1821,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.extensions",
@@ -1850,7 +1850,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         },
         {
           "id": "settings.protected",
@@ -1875,7 +1875,7 @@
           "locked": false,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
@@ -1907,7 +1907,7 @@
           "locked": true,
           "sensitive": false,
           "everyoneOk": false,
-          "picker": false
+          "picker": []
         }
       ],
       "scopes": []
