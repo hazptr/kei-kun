@@ -1,8 +1,9 @@
-// Package imagetext reads the text in members' images (ADR 0028 §3): as a step of the message chain it
-// asks the features whether they want a message's image, downloads it from Discord, asks the reader, a
-// container of its own (ocr/) on a Unix socket, and hands them the text, one after the other until one
-// answers. A shared service, registered as a module for its step, its jobs and its health; it knows no
-// feature, has no settings, and keeps neither an image nor its text.
+// Package imagetext reads the text in members' images and the start of their log files (ADR 0028 §3): as
+// a step of the message chain it asks the features whether they want a message's files, downloads them
+// from Discord, has an image read by the reader, a container of its own (ocr/) on a Unix socket, and hands
+// them the text, one after the other until one answers. A shared service, registered as a module for its
+// step, its jobs and its health; it knows no feature, has no settings, and keeps neither a file nor its
+// text.
 package imagetext
 
 import (
@@ -24,10 +25,10 @@ const Name = "imagetext"
 
 // The service's bounds (ADR 0028 §3).
 const (
-	maxQueued      = 20               // images waiting
-	authorEvery    = 15 * time.Second // one image per author in this time
+	maxQueued      = 20               // messages waiting
+	authorEvery    = 15 * time.Second // one message per author in this time
 	maxAuthors     = 1000             // authors remembered for it
-	startWithin    = 30 * time.Second // of being posted, or the image is skipped
+	startWithin    = 30 * time.Second // of being posted, or the files are skipped
 	answerWithin   = 60 * time.Second // of being posted, or the result is thrown away
 	downloadBudget = 10 * time.Second
 	readBudget     = 25 * time.Second
@@ -44,35 +45,57 @@ var (
 	// ErrRefused is an image the reader doesn't take: too large, not a PNG, JPEG or WebP it reads,
 	// damaged, or made to take long.
 	ErrRefused = errors.New("image refused")
-	// ErrLate is an image that was too old before it was read, or by the time it was.
-	ErrLate = errors.New("image too old")
+	// ErrLate is a file that was too old before it was read, or by the time it was.
+	ErrLate = errors.New("file too old")
+
+	errNotText = errors.New("not UTF-8 text")
 )
 
-// Taker may want the text in a message's image.
+// Source is the kind of file a text was read in.
+type Source int
+
+const (
+	// FromImage is an image, read by the reader.
+	FromImage Source = iota + 1
+	// FromLog is a text file, read as it is.
+	FromLog
+)
+
+// String names the source for logs; "" for none.
+func (s Source) String() string {
+	switch s {
+	case FromImage:
+		return "image"
+	case FromLog:
+		return "log"
+	default:
+		return ""
+	}
+}
+
+// Taker may want the text in a message's files.
 type Taker interface {
-	// TakeImage returns what to call with the text, nil when msg's image isn't wanted. That reports
-	// whether it answered; then no later taker is asked. TakeImage runs in the message chain: it reads
-	// memory only. What it returns runs on the service's worker, which reads no other image meanwhile:
-	// it may read the database under db.Bound, and waits for nothing else.
-	TakeImage(msg *core.Message) func(ctx context.Context, text Text) (answered bool)
+	// TakeText returns what it wants of msg's files. It runs in the message chain: it reads memory only.
+	TakeText(msg *core.Message) Take
 }
 
-// image is a message's image to read (fromMessage).
-type image struct {
-	url    string
-	author snowflake.ID
-	posted time.Time
-	// several: its message has more images that could be read; counted in the health.
-	several bool
+// Take is what a feature wants of a message's files; the zero Take is nothing.
+type Take struct {
+	Log, Image bool
+	// Read is called with each file's text that was wanted, the log's first, and reports whether it
+	// answered; then no later taker is asked and no other file is read. It runs on the service's worker,
+	// which reads nothing else meanwhile: it may read the database under db.Bound, and waits for nothing
+	// else.
+	Read func(ctx context.Context, from Source, text Text) (answered bool)
 }
 
-// Line is one line of text and how sure the reader is of it, 0 to 1.
+// Line is one line of text and how sure the reader is of it, 0 to 1; 1 in a log.
 type Line struct {
 	Text       string  `json:"text"`
 	Confidence float64 `json:"confidence"`
 }
 
-// Text is what an image says, its lines in reading order.
+// Text is what a file says, its lines in reading order.
 type Text struct {
 	Lines []Line `json:"lines"`
 }
@@ -83,8 +106,9 @@ type reader interface {
 	Check(ctx context.Context) (State, string, error)
 }
 
-// fetcher downloads an image (cdnfetch.Fetcher).
+// fetcher downloads files (cdnfetch.Fetcher).
 type fetcher interface {
+	FetchPrefix(ctx context.Context, rawURL string, n int64) ([]byte, error)
 	Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error)
 }
 
@@ -110,14 +134,19 @@ type Service struct {
 	mu      sync.Mutex
 	state   State
 	version string                     // the reader's, while it runs
-	authors map[snowflake.ID]time.Time // when an image of theirs was last taken, at most maxAuthors
+	authors map[snowflake.ID]time.Time // when a file of theirs was last taken, at most maxAuthors
 	stats   stats
 }
 
-// job is an image waiting and who gets its text, in order.
+// job is a message's files waiting and who gets their text, in order.
 type job struct {
-	img   image
-	takes []func(context.Context, Text) bool
+	author snowflake.ID
+	posted time.Time
+	// log and image are the URLs of the files to read; "" for none.
+	log, image string
+	// several: the message has more images that could be read; counted in the health.
+	several bool
+	takes   []Take
 }
 
 var (
@@ -139,55 +168,64 @@ func New(d Deps) *Service {
 	return s
 }
 
-// SetTakers sets who may want an image's text, in the order they get it: the first that answers is
+// SetTakers sets who may want a file's text, in the order they get it: the first that answers is
 // the last asked. Called once, before the host starts the service.
 func (s *Service) SetTakers(takers ...Taker) { s.takers = takers }
 
 // Name implements core.Module.
 func (*Service) Name() string { return Name }
 
-// Jobs implements core.Worker: the one worker, and the reader's check once a minute; none without
-// a socket.
+// Jobs implements core.Worker: the one worker, and with a socket the reader's check once a minute.
 func (s *Service) Jobs() []core.Job {
-	if s.reader == nil {
-		return nil
+	jobs := []core.Job{{Name: "read", Run: s.work}}
+	if s.reader != nil {
+		jobs = append(jobs, core.Every("check", func() time.Duration { return checkEvery }, s.check))
 	}
-	return []core.Job{
-		core.Every("check", func() time.Duration { return checkEvery }, s.check),
-		{Name: "read", Run: s.work},
-	}
+	return jobs
 }
 
-// OnMessage implements core.Trigger: it queues the image of a message no step before answered, once
-// for all the takers that want it, and always passes. Without a running reader or an image it asks no
-// taker.
+// OnMessage implements core.Trigger: it queues the files of a message no step before answered, once for
+// all the takers that want them, and always passes. An image counts only while the reader runs. Without a
+// file it asks no taker.
 func (s *Service) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, error) {
-	if msg.Claimed != "" || s.State() != StateRunning {
+	if msg.Claimed != "" {
 		return core.Pass, nil
 	}
-	img, ok := fromMessage(&msg.Event.Message)
-	if !ok {
+	j := fromMessage(&msg.Event.Message)
+	if s.State() != StateRunning {
+		j.image = ""
+	}
+	if j.log == "" && j.image == "" {
 		return core.Pass, nil
 	}
-	var takes []func(context.Context, Text) bool
+	var log, image bool // wanted
 	for _, t := range s.takers {
-		if take := t.TakeImage(msg); take != nil {
-			takes = append(takes, take)
+		take := t.TakeText(msg)
+		take.Log, take.Image = take.Log && j.log != "", take.Image && j.image != ""
+		if take.Log || take.Image {
+			j.takes = append(j.takes, take)
 		}
+		log, image = log || take.Log, image || take.Image
 	}
-	if len(takes) > 0 {
-		s.submit(&job{img: img, takes: takes})
+	if !log {
+		j.log = ""
+	}
+	if !image {
+		j.image = ""
+	}
+	if len(j.takes) > 0 {
+		s.submit(&j)
 	}
 	return core.Pass, nil
 }
 
-// submit queues j and never blocks; false when it wasn't taken: the reader isn't running, its
-// author had one taken in the last 15 s, or the queue is full.
+// submit queues j and never blocks; false when it wasn't taken: its author had one taken in the last
+// 15 s, or the queue is full.
 func (s *Service) submit(j *job) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if s.state != StateRunning || now.Sub(s.authors[j.img.author]) < authorEvery {
+	if now.Sub(s.authors[j.author]) < authorEvery {
 		return false
 	}
 	if !s.authorRoomLocked(now) {
@@ -200,8 +238,8 @@ func (s *Service) submit(j *job) bool {
 		s.stats.full++
 		return false
 	}
-	s.authors[j.img.author] = now
-	if j.img.several {
+	s.authors[j.author] = now
+	if j.image != "" && j.several {
 		s.stats.several++
 	}
 	return true
@@ -221,7 +259,7 @@ func (s *Service) authorRoomLocked(now time.Time) bool {
 	return len(s.authors) < maxAuthors
 }
 
-// work reads the queued images one after the other until ctx ends; what still waits then is
+// work reads the queued files one message after the other until ctx ends; what still waits then is
 // dropped.
 func (s *Service) work(ctx context.Context) error {
 	for {
@@ -234,63 +272,96 @@ func (s *Service) work(ctx context.Context) error {
 	}
 }
 
-// handle reads one image and hands its text to who wanted it, in order until one answers; none when it
-// failed, which is counted and logged, or ctx has ended.
+// handle reads j's files within its age limits, the log first, and hands each one's text to who wanted
+// it. The image is read only when nobody answered the log, or it couldn't be read.
 func (s *Service) handle(ctx context.Context, j *job) {
-	text, took, err := s.process(ctx, &j.img)
-	if ctx.Err() != nil {
+	age := max(0, s.now().Sub(j.posted)) // Discord's clock may be ahead
+	if age > startWithin {
+		from := FromLog
+		if j.image != "" {
+			from = FromImage
+		}
+		s.finish(ctx, j, from, Text{}, 0, ErrLate)
 		return
 	}
-	s.mu.Lock()
-	s.stats.add(took, err)
-	s.mu.Unlock()
-	user := slog.Uint64("user", uint64(j.img.author))
-	switch {
-	case err == nil:
-		s.log.DebugContext(ctx, "image read", user, slog.Int64("ms", took.Milliseconds()), slog.Int("lines", len(text.Lines)))
-	case errors.Is(err, ErrLate):
-		s.log.InfoContext(ctx, "image skipped, too old", user)
-		return
-	default:
-		s.log.WarnContext(ctx, "image not read", user, slog.Any("err", err))
-		return
-	}
-	for _, take := range j.takes {
-		if take(ctx, text) {
+	jctx, cancel := context.WithTimeoutCause(ctx, answerWithin-age, ErrLate)
+	defer cancel()
+	if j.log != "" {
+		text, err := s.readLog(jctx, j.log)
+		if s.finish(ctx, j, FromLog, text, 0, ended(jctx, err)) {
 			return
 		}
 	}
+	if j.image != "" {
+		text, took, err := s.readImage(jctx, j.image)
+		s.finish(ctx, j, FromImage, text, took, ended(jctx, err))
+	}
 }
 
-// process downloads img and reads it, within its age limits; took is the reader's time.
-func (s *Service) process(ctx context.Context, img *image) (text Text, took time.Duration, err error) {
-	age := max(0, s.now().Sub(img.posted)) // Discord's clock may be ahead
-	if age > startWithin {
-		return Text{}, 0, ErrLate
+// finish hands the text of one of j's files to who wanted it, in order until one answers. One that failed,
+// which is counted and logged, or that ctx's end cut off, reaches nobody. It reports whether j is over:
+// answered, too old, or ctx has ended.
+func (s *Service) finish(ctx context.Context, j *job, from Source, text Text, took time.Duration, err error) (over bool) {
+	if ctx.Err() != nil {
+		return true
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin-age, ErrLate)
-	defer cancel()
-	file, err := s.fetch.Fetch(ctx, img.url, MaxBytes)
+	s.mu.Lock()
+	s.stats.add(from, took, err)
+	s.mu.Unlock()
+	attrs := []slog.Attr{slog.String("source", from.String()), slog.Uint64("user", uint64(j.author))}
+	switch {
+	case err == nil:
+		s.log.LogAttrs(ctx, slog.LevelDebug, "file read", append(attrs, slog.Int64("ms", took.Milliseconds()), slog.Int("lines", len(text.Lines)))...)
+	case errors.Is(err, ErrLate):
+		s.log.LogAttrs(ctx, slog.LevelInfo, "file skipped, too old", attrs...)
+		return true
+	default:
+		level := slog.LevelWarn
+		if errors.Is(err, errNotText) { // the member's file, not a fault
+			level = slog.LevelDebug
+		}
+		s.log.LogAttrs(ctx, level, "file not read", append(attrs, slog.Any("err", err))...)
+		return false
+	}
+	for _, t := range j.takes {
+		if (from == FromLog && t.Log || from == FromImage && t.Image) && t.Read(ctx, from, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// readLog downloads the start of the text file at url and takes its text. It never takes the reader's turn.
+func (s *Service) readLog(ctx context.Context, url string) (Text, error) {
+	file, err := s.fetch.FetchPrefix(ctx, url, maxLogBytes)
 	if err != nil {
-		return Text{}, 0, ended(ctx, fmt.Errorf("download image: %w", err))
+		return Text{}, fmt.Errorf("download log: %w", err)
+	}
+	text, ok := ParseLog(file)
+	if !ok {
+		return Text{}, errNotText
+	}
+	return text, nil
+}
+
+// readImage downloads the image at url and has it read; took is the reader's time.
+func (s *Service) readImage(ctx context.Context, url string) (text Text, took time.Duration, err error) {
+	file, err := s.fetch.Fetch(ctx, url, MaxBytes)
+	if err != nil {
+		return Text{}, 0, fmt.Errorf("download image: %w", err)
 	}
 	select {
 	case s.turn <- struct{}{}:
 	case <-ctx.Done():
-		return Text{}, 0, ended(ctx, context.Cause(ctx))
+		return Text{}, 0, fmt.Errorf("wait for image reader: %w", context.Cause(ctx))
 	}
 	defer func() { <-s.turn }()
 	start := s.now()
 	text, err = s.read(ctx, file)
-	took = s.now().Sub(start)
-	err = ended(ctx, err)
-	if err != nil {
-		return Text{}, took, err
-	}
-	return text, took, nil
+	return text, s.now().Sub(start), err
 }
 
-// ended is err, or ErrLate once ctx, an image's, ran out: a result is as late as a failure.
+// ended is err, or ErrLate once ctx, a message's, ran out: a result is as late as a failure.
 func ended(ctx context.Context, err error) error {
 	if errors.Is(context.Cause(ctx), ErrLate) {
 		return ErrLate

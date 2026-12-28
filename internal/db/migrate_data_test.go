@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -126,5 +127,55 @@ func TestMigrateRetiredSettings(t *testing.T) {
 				FROM guild_settings_audit`,
 				`1 antispam 3 {"shadow": true, "window": "10s", "exempt_roles": ["5"]} 9 dashboard; `+
 					`1 antispam 4 {"window": "10s"} upgrade; 2 shared 2 {} upgrade`)
+		})
+}
+
+// TestMigrateReadImages (00095): a rule goes on reading images where its channels for them were its channels
+// for text, in any order; one that would read them in more or other channels stops. None reads logs. Taken
+// back, the channels for images are those for text.
+func TestMigrateReadImages(t *testing.T) {
+	t.Parallel()
+	insert := func(values string) string {
+		return `INSERT INTO autoresponses (guild_id, name, match_type, pattern, case_insensitive, response_text, reply, delete_trigger,
+			cooldown_seconds, enabled, created_by, allow_channel_ids, image_channel_ids)
+			SELECT 1, name, 'contains', 'some error', true, 'x', true, false, 0, true, 9, text_in::bigint[], images_in::bigint[]
+			FROM (VALUES ` + values + `) AS v (name, text_in, images_in)`
+	}
+	first := true
+	testDataMigration(t, 95, insert(`('a none', '{5}', '{}'), ('b same', '{5}', '{5}'), ('c order', '{5,6}', '{6,5}'),
+		('d every', '{}', '{5}'), ('e fewer', '{5,6}', '{5}'), ('f more', '{5}', '{5,6}'), ('g other', '{5}', '{6}'), ('h neither', '{}', '{}')`),
+		func(t *testing.T, pool *pgxpool.Pool) {
+			t.Helper()
+			wantText(t, pool, `SELECT string_agg(left(name, 1) || CASE WHEN read_images THEN ' images' ELSE '' END ||
+				CASE WHEN read_logs THEN ' logs' ELSE '' END, ', ' ORDER BY name) FROM autoresponses`,
+				"a, b images, c images, d, e, f, g, h")
+			if first {
+				first = false
+				return
+			}
+			// A rule for every channel that reads images reads none in an older version, whose list means none.
+			if _, err := pool.Exec(t.Context(), `UPDATE autoresponses SET read_images = true, read_logs = true WHERE name = 'h neither'`); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile("migrations/00095_autoresp_files.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, down, _ := strings.Cut(string(b), "-- +goose Down")
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(t.Context()) }() // the caller takes it back itself
+			if _, err := tx.Exec(t.Context(), down); err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			if err := tx.QueryRow(t.Context(), `SELECT string_agg(left(name, 1) || image_channel_ids::text, ' ' ORDER BY name) FROM autoresponses`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if want := "a{} b{5} c{5,6} d{} e{} f{} g{} h{}"; got != want {
+				t.Errorf("taken back: %s, want %s", got, want)
+			}
 		})
 }

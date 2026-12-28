@@ -358,6 +358,9 @@ func TestHealth(t *testing.T) {
 		}
 		cases = append(cases, healthtest.Case{Name: r.name, Health: e.m.Health(t.Context())})
 	}
+	e.resave(reads, logRule("reads", "HTTP error 403", "x"), "0s", true)
+	e.images.state = imagetext.StateNotRunning
+	cases = append(cases, healthtest.Case{Name: "a log rule, no reader", Health: e.m.Health(t.Context())})
 	e.resave(reads, image("reads", "HTTP error 403", "x"), "0s", false)
 	for i := range core.MaxListed + 2 {
 		bad := fields{Name: fmt.Sprintf("broken %02d", i), MatchType: MatchRegex, Pattern: "(", Response: "x", Enabled: true}

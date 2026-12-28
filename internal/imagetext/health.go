@@ -70,26 +70,32 @@ func (s *Service) check(ctx context.Context) error {
 // recent is how many images the median time and the late share are taken over.
 const recent = 50
 
-// stats count what became of the images since the start.
+// stats count what became of the files since the start.
 type stats struct {
-	read, failed, full, late, several int64
-	times                             []time.Duration // the reader's, of the last images read
-	lates                             []bool          // of the last images, whether each was late
+	read, logs         int64 // images and logs read
+	failed, full, late int64
+	several            int64
+	times              []time.Duration // the reader's, of the last images read
+	lates              []bool          // of the last images, whether each was late
 }
 
-// add counts an image read in took, or failed with err.
-func (t *stats) add(took time.Duration, err error) {
+// add counts a file from from, an image read in took, or failed with err.
+func (t *stats) add(from Source, took time.Duration, err error) {
 	late := errors.Is(err, ErrLate)
 	switch {
 	case late:
 		t.late++
 	case err != nil:
 		t.failed++
+	case from == FromLog:
+		t.logs++
 	default:
 		t.read++
 		t.times = push(t.times, took)
 	}
-	t.lates = push(t.lates, late)
+	if from == FromImage {
+		t.lates = push(t.lates, late)
+	}
 }
 
 // push appends v to list, keeping the last ones.
@@ -119,7 +125,7 @@ func (t *stats) median() time.Duration {
 	return sorted[len(sorted)/2]
 }
 
-// Health implements core.Reporter: the reader's state and what became of the images (ADR 0028 §9).
+// Health implements core.Reporter: the reader's state and what became of the files (ADR 0028 §9).
 // A reader that isn't running is no loss of this service's: a feature that needs it says so.
 func (s *Service) Health(context.Context) core.Health {
 	s.mu.Lock()
@@ -130,6 +136,9 @@ func (s *Service) Health(context.Context) core.Health {
 	}
 	h.Headline(msgHealthReader(), s.state.msg())
 	h.Headline(msgHealthRead(), core.Count(s.stats.read))
+	if s.stats.logs > 0 {
+		h.Headline(msgHealthLogs(), core.Count(s.stats.logs))
+	}
 	if len(s.stats.times) > 0 {
 		h.Groups[0].Figures = append(h.Groups[0].Figures, core.Figure{
 			Label: msgHealthMedian(), Value: core.Literal(duration.Format(s.stats.median().Round(time.Millisecond))), Technical: true,
@@ -141,7 +150,7 @@ func (s *Service) Health(context.Context) core.Health {
 		h.Figure(msgHealthVersion(), core.Literal(s.version))
 	}
 	h.Queues = []core.QueueHealth{{
-		Label: msgHealthImages(), Waiting: len(s.queue), Max: cap(s.queue), Dropped: s.stats.full, Failed: s.stats.failed,
+		Label: msgHealthFiles(), Waiting: len(s.queue), Max: cap(s.queue), Dropped: s.stats.full, Failed: s.stats.failed,
 	}}
 	return h
 }

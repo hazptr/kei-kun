@@ -111,6 +111,10 @@ export interface Detail {
    */
   image?: boolean;
   /**
+   * Log: the message's log file led to it, not its text.
+   */
+  log?: boolean;
+  /**
    * Deleted: the message was deleted in Discord, so neither it nor the answer is kept any longer.
    */
   deleted?: boolean;

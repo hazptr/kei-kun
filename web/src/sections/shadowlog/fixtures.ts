@@ -82,6 +82,13 @@ export const everything: Row[] = [
     content: "",
     detail: { name: "403 error", image: true, deletes: true, private: true },
   }),
+  row({
+    id: 2,
+    module: "autoresp",
+    label: "Auto response",
+    content: "",
+    detail: { name: "Known crash", text: "Update the app.", log: true },
+  }),
   row(),
 ];
 

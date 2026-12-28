@@ -17,6 +17,7 @@ Discord sends the bot the messages and reactions in the channels it can see, and
 - Stickies counts messages in its channels, but doesn't read them.
 - Welcome reads the names and avatars of new members.
 - The bot can also read the text in images. That happens on its own machine, and the text isn't kept.
+- The bot can also read the start of text files. The text isn't kept.
 - The server's emoji you use in messages and reactions, to count them. Who used them is forgotten when the day ends.
 - Quotes reads a message someone quotes, to draw it.
 - Reactions, to count them. Who reacted isn't kept.
@@ -82,7 +83,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-27
+Text last changed: 2026-12-28
 
 === Every feature off, every table with rows ===
 
@@ -147,7 +148,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-27
+Text last changed: 2026-12-28
 
 === Every feature off, no rows ===
 
@@ -181,5 +182,5 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-27
+Text last changed: 2026-12-28
 

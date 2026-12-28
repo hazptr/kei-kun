@@ -19,6 +19,11 @@ queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, e
 Rules reading images: 1
 queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
 
+== a log rule, no reader: ok
+* Active rules: 2/3
+Rules reading logs: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
 == broken rules: degraded
 ! degraded Latest changes not in use yet
 ! degraded broken 00: Pattern not valid: skipped. Edit or switch it off

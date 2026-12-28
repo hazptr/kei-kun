@@ -769,7 +769,7 @@ for the thread's limits, so it isn't given again, and a [fixed reply](#fixed-rep
 ### From images
 
 With the [image reader](imagetext.md) running, a screenshot gets the same hint ([ADR 0028](adr/0028-text-in-images.md)).
-There is no setting for it: hints read images wherever they run.
+There is no setting for it: hints read images wherever they run. They don't read [logs](imagetext.md#logs).
 
 - **Which images**: of a message that could get a hint, but whose text (and post's name, for a starter) names no
   extension. A text that names one, two or a list decides alone, also when a limit or a lack of issues kept its hint
@@ -777,7 +777,7 @@ There is no setting for it: hints read images wherever they run.
 - **Which extension**: exactly one on the whole screen, as a whole line or a whole part between `•` or `·`
   (`Ongoing • Example Scans (EN)`). A name in capitals alone on its line doesn't count, unless the extension writes
   it so.
-- **Auto responses first**: when a rule matches the image, in its cooldown too, there is no hint. One in Shadow
+- **Auto responses first**: when a rule matches the image, or a log beside it, in its cooldown too, there is no hint. One in Shadow
   doesn't hold a hint back.
 - Settings, channel, issues and limits count as they are once the image was read (`onImage`); then the hint takes the
   way of a typed one (`offerHint`).

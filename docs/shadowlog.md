@@ -25,7 +25,8 @@ Nothing else a feature that is On does is stored. An entry holds:
 - the message that led to it: its ID, its author and its **first 300 characters**;
 - what would have been sent or done: the tag, rule or repository, the first 300 characters of the
   answer, the issues with their links, the roles given and taken, the levels reached, a timeout's
-  length, how many messages would have been deleted, the stars of a message.
+  length, how many messages would have been deleted, the stars of a message. An auto response to an image or a log
+  keeps the placeholders of what was read there as written (`{1}`).
 
 **In a channel @everyone can't read** (View Channel, Read Message History, and Connect in a voice or
 stage channel), neither the message's text nor the answer's is stored; the entry
@@ -78,7 +79,7 @@ everyone with the capability.
 An entry is `id`, `at`, `module`, `kind`, `label` (the kind's name), `channelId` (`null` for none),
 `url` (the message, else the channel; `""` for neither), `users`, `content` and `detail`: `name`,
 `text`, `links` (`text`, `url`), `add`, `remove`, `levels` (in `users`' order), `deletes`, `messages`,
-`duration`, `image` (the message's image led to it), `deleted` (the message is gone, `url` leads to the
+`duration`, `image` or `log` (the message's image or log file led to it), `deleted` (the message is gone, `url` leads to the
 channel) and `private` (the texts weren't kept), each
 left out when it doesn't apply.
 

@@ -154,11 +154,36 @@ func msgEditStale() core.Msg {
 	}
 }
 
+// msgFileTooBig: "File over {max}."
+func msgFileTooBig(max core.Size) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.file_too_big",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "File over {max}.",
+	}
+}
+
+// msgFileUnreadable: "File unreadable."
+func msgFileUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.file_unreadable",
+		Pattern: "File unreadable.",
+	}
+}
+
 // msgFromImage: "From the image"
 func msgFromImage() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.from_image",
 		Pattern: "From the image",
+	}
+}
+
+// msgFromLog: "From the log"
+func msgFromLog() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.from_log",
+		Pattern: "From the log",
 	}
 }
 
@@ -217,6 +242,14 @@ func msgHealthImagesNotRead() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.health.images_not_read",
 		Pattern: "Images not read: the image reader isn't running",
+	}
+}
+
+// msgHealthLogs: "Rules reading logs"
+func msgHealthLogs() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.logs",
+		Pattern: "Rules reading logs",
 	}
 }
 
@@ -300,37 +333,20 @@ func msgImageReaderOff() core.Msg {
 	}
 }
 
-// msgImageTooBig: "Image over {max}."
-func msgImageTooBig(max core.Size) core.Msg {
-	return core.Msg{
-		ID:      "autoresp.image_too_big",
-		Args:    []core.Arg{{Name: "max", Value: max}},
-		Pattern: "Image over {max}.",
-	}
-}
-
-// msgImageUnreadable: "Image unreadable."
-func msgImageUnreadable() core.Msg {
-	return core.Msg{
-		ID:      "autoresp.image_unreadable",
-		Pattern: "Image unreadable.",
-	}
-}
-
-// msgImagesPatternShort: "Pattern for images under {min, number} letters and digits."
+// msgImagesPatternShort: "Pattern for images and logs under {min, number} letters and digits."
 func msgImagesPatternShort(min int) core.Msg {
 	return core.Msg{
 		ID:      "autoresp.images_pattern_short",
 		Args:    []core.Arg{{Name: "min", Value: min}},
-		Pattern: "Pattern for images under {min, number} letters and digits.",
+		Pattern: "Pattern for images and logs under {min, number} letters and digits.",
 	}
 }
 
-// msgImagesType: "Match type can't read images."
+// msgImagesType: "Match type can't read images or logs."
 func msgImagesType() core.Msg {
 	return core.Msg{
 		ID:      "autoresp.images_type",
-		Pattern: "Match type can't read images.",
+		Pattern: "Match type can't read images or logs.",
 	}
 }
 

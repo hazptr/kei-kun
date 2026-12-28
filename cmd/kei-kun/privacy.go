@@ -56,6 +56,9 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 			return p
 		}
 	}
+	// Text in files is read for these two only, logs for the rules alone.
+	logs := fb.built[autoresp.Name]
+	images := cfg.OCRSocket != "" && (logs || fb.built["github"])
 	return []privacy.Part{
 		part(fb.built[modlog.Name], declared(set.modlog.src, modlog.DefaultSettings, modlog.Privacy)),
 		part(fb.built["antispam"], declared(set.antispam.src, antispam.DefaultSettings, antispam.Privacy)),
@@ -71,8 +74,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		part(fb.built[sticky.Name], sticky.Privacy),
 		part(fb.built[botmsg.Name], botmsg.Privacy),
 		part(fb.built[welcome.Name], welcome.Privacy),
-		// It reads images for these two only.
-		part(cfg.OCRSocket != "" && (fb.built[autoresp.Name] || fb.built["github"]), imagetext.Privacy),
+		part(images || logs, func() core.Privacy { return imagetext.Privacy(images, logs) }),
 		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),
 		part(fb.built[reports.Name], reports.Privacy),
 		part(fb.built[quotes.Name], quotes.Privacy),

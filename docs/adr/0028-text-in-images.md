@@ -15,7 +15,7 @@ such an image as they answer text, and an answer should say which extension it i
 - A wrong answer on a joke is worse than a screenshot that was missed.
 
 What the feature does and how to run it is in [imagetext.md](../imagetext.md), the matching in
-[autoresp.md](../autoresp.md#images).
+[autoresp.md](../autoresp.md#images-and-logs).
 
 ### Measured
 
@@ -84,8 +84,8 @@ can reach it, and there is no login.
 
 ### 4. Auto responses
 
-- **A rule reads images only in channels picked for it**, none by default, so no existing rule starts to. The list is apart
-  from the rule's other channels, which are for text.
+- **A rule reads images only when it is switched on for it**, off by default, so no rule starts to by itself. It reads them
+  where it answers text (amendment `crash-logs`; at first in a channel list of its own).
 - **A rule for a whole message can't read images**, since a screen always holds other text. A pattern needs eight letters
   or digits, since short words are on every screen.
 - **Text goes first**, and the image isn't read when it was answered.
@@ -120,13 +120,14 @@ to one line and 100 characters, and shows an extension's name from the index and
 
 ### 8. Stored and logged
 
-No image and no text read from one is stored or logged, at any level. The shadow log records that an image led to an answer.
+No image and no text read from one is stored or logged, at any level. The shadow log records that an image led to an answer,
+and the answer with its captures' placeholders as written (`{1}`).
 
 ### 9. Without the reader
 
 The reader is optional, so its absence is no fault of the service, and health shows it as a state. Auto responses are degraded
 without it only while a rule needs it. Its state is asked once a minute, and channels can't be added to a rule without a
-running reader but can be taken out.
+running reader but can be taken out (now a switch: amendment `crash-logs`).
 
 Hints have no switch for images. Where they are on, they read images as soon as the reader runs.
 
@@ -151,3 +152,33 @@ images it accepts, over and over.
 - An extension can still be wrong: a screen that shows only another extension's name, or a typed message that mentions one in
   passing. A wrong hint also uses up the member's and the thread's limits.
 - Anyone can open a public issue, and its title then stands in the line. The remedy is to close or rename the issue.
+
+## Amendments
+
+- 2026-12-28, `crash-logs` (the maintainer): **auto responses read crash logs too.** Of 12 reports of one crash in a support
+  channel, 8 had a log file attached, 1 only a screenshot and 3 nothing. All 8 logs had one shape: lines about the app and
+  the device, the error with its stack, then the device's log from a line starting `--------- beginning of`. The error
+  stood within the first 600 bytes.
+  - **What is read**: a message's first `.txt` that Discord calls `text/plain`, never a spoiler. Only its first 16 KiB are
+    downloaded, and of them only what stands before the device's log counts, 4,000 characters at most. The device's log
+    holds errors that have nothing to do with the crash. Whether a file is a crash log isn't guessed: the switch, the rule's
+    channels and the eight letters are the guard.
+  - **Two switches per rule**, *Read images* and *Read logs*, both off by default: no rule reads images or logs until
+    someone turns it on. They replace §4's list of channels for images. *Only in* and *Not in* decide for text and files alike:
+    a second list had to be kept equal to the first by hand, and a third for logs would have been one more. What is
+    given up: a rule that answers text in one channel and images in another needs a second rule.
+  - **No rule reads more after the upgrade.** The migration (`00095`) switches images on where the two lists held the same
+    channels, and nowhere else, since that would read images in more channels. Logs are off for all.
+  - An empty *Only in* with *Read images* on has every channel's images read. The queue's bounds (§3) hold, so in a busy server
+    some go unread.
+  - **The service (§3)** now reads logs as well, itself: a log is text and needs no reader. A feature says of a message
+    whether it wants the log, the image or both (`TakeText`), and is told which one a text came from. A message is
+    one place in the queue and one of its member's turns, whatever it holds. The log is read first, being exact; the image
+    only when no rule answered the log. The log's download never holds the reader's turn.
+  - **Hints don't read logs, and an answer to one names no extension**: names there are obfuscated or unrelated.
+  - **The answer (§7)** is that to an image, with `From the log` under it. A log passed no AutoMod either.
+  - **Without the reader (§9)**: as before for *Read images*, which can't be switched on without a running one but always off,
+    and which auto responses are degraded for. *Read logs* needs no reader and is never degraded.
+  - **The test (§10)** takes a log as well, told from an image by its bytes, also without a reader.
+  - **Nothing of a log is stored or logged** (§8). The privacy page says that logs are read whenever auto responses run.
+  - Known gaps: an error past the 4,000 characters, and a second file message within the 15 seconds.

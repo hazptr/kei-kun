@@ -15,7 +15,6 @@ export function ListField({
   empty,
   max,
   kind,
-  addDisabled,
   value,
   errors,
   onChange,
@@ -24,7 +23,6 @@ export function ListField({
   readonly empty: string;
   readonly max: number;
   readonly kind: PickerKind;
-  readonly addDisabled?: boolean | undefined;
 }) {
   return (
     <Labelled
@@ -50,7 +48,6 @@ export function ListField({
         onChange={(v) => onChange([...v])}
         invalid={value.length > max || errors !== undefined}
         describedBy={describe(id, errors)}
-        addDisabled={addDisabled}
         {...kind}
       />
     </Labelled>

@@ -2,6 +2,7 @@ package autoresp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"mime/multipart"
@@ -13,10 +14,10 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// The dashboard's image reader state and its test of a rule on an image (ADR 0028 §10).
+// The dashboard's image reader state and its test of a rule on an image or a log (ADR 0028 §10).
 
 const (
-	// maxImageTests is how many image tests run at once, each holding its file.
+	// maxImageTests is how many file tests run at once, each holding its file.
 	maxImageTests = 4
 	// imageTestTimeout bounds one: the upload, the wait for the reader and the read.
 	imageTestTimeout = time.Minute
@@ -41,7 +42,7 @@ func readerState(s imagetext.State) ReaderState {
 }
 
 // testImage answers POST /test-image: the unsaved rule's matcher and response on the text read in
-// the uploaded image. Neither is kept.
+// the uploaded image or log. Neither is kept.
 func (m *Module) testImage(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.runImageTest(r)
 	if err != nil {
@@ -56,9 +57,6 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 		defer func() { <-m.testing }()
 	default:
 		return Tested{}, conflict(msgImageBusy())
-	}
-	if m.images.State() != imagetext.StateRunning {
-		return Tested{}, conflict(msgImageReaderOff())
 	}
 	req, file, err := readImageTest(r)
 	if err != nil {
@@ -75,34 +73,55 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	if refused := bad.Err(); refused != nil {
 		return Tested{}, refused
 	}
-	text, err := m.images.Read(r.Context(), file)
-	switch {
-	case errors.Is(err, imagetext.ErrNotRunning):
-		return Tested{}, conflict(msgImageReaderOff())
-	case errors.Is(err, imagetext.ErrBusy):
-		return Tested{}, conflict(msgImageBusy())
-	case errors.Is(err, imagetext.ErrRefused):
-		return Tested{}, conflict(msgImageUnreadable())
-	case err != nil:
-		return Tested{}, err //nolint:wrapcheck // the service names the step
+	text, from, err := m.readFile(r.Context(), file)
+	if err != nil {
+		return Tested{}, err
 	}
 	out := noMatch()
 	s := newImageSubject(text.Lines)
 	if mt.match(&s) {
 		pkg := ""
-		if req.ShowExtension {
+		if req.ShowExtension && from == imagetext.FromImage {
 			pkg = m.onScreen(text.Lines)
 		}
 		out = m.tested(r, a, mt.captures(&s), pkg)
 	}
 	for _, l := range text.Lines {
-		out.Lines = append(out.Lines, ReadLine(l))
+		line := ReadLine{Text: l.Text}
+		if from == imagetext.FromImage {
+			line.Confidence = &l.Confidence
+		}
+		out.Lines = append(out.Lines, line)
 	}
 	return out, nil
 }
 
-// readImageTest reads the test's multipart form: the rule (JSON, a Test) and the image. Anything
-// else is 400, an image over the reader's limit 409 refused.
+// readFile is the text the bot reads in file, by its bytes an image of a kind the reader takes or else a
+// log, which needs no reader.
+func (m *Module) readFile(ctx context.Context, file []byte) (imagetext.Text, imagetext.Source, error) {
+	switch http.DetectContentType(file) {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		text, ok := imagetext.ParseLog(file)
+		if !ok {
+			return imagetext.Text{}, 0, conflict(msgFileUnreadable())
+		}
+		return text, imagetext.FromLog, nil
+	}
+	text, err := m.images.Read(ctx, file)
+	switch {
+	case errors.Is(err, imagetext.ErrNotRunning):
+		err = conflict(msgImageReaderOff())
+	case errors.Is(err, imagetext.ErrBusy):
+		err = conflict(msgImageBusy())
+	case errors.Is(err, imagetext.ErrRefused):
+		err = conflict(msgFileUnreadable())
+	}
+	return text, imagetext.FromImage, err
+}
+
+// readImageTest reads the test's multipart form: the rule (JSON, a Test) and the file. Anything
+// else is 400, a file over the reader's limit 409 refused.
 func readImageTest(r *http.Request) (req Test, file []byte, err error) {
 	var rule []byte
 	if err := webapi.ReadForm(r, func(p *multipart.Part) (err error) {
@@ -110,7 +129,7 @@ func readImageTest(r *http.Request) (req Test, file []byte, err error) {
 		case ImageTestRule:
 			rule, err = webapi.ReadPart(p, maxTestRule, webapi.BadRequest())
 		case ImageTestFile:
-			file, err = webapi.ReadPart(p, imagetext.MaxBytes, conflict(msgImageTooBig(core.Size(imagetext.MaxBytes))))
+			file, err = webapi.ReadPart(p, imagetext.MaxBytes, conflict(msgFileTooBig(core.Size(imagetext.MaxBytes))))
 		default:
 			err = webapi.BadRequest()
 		}

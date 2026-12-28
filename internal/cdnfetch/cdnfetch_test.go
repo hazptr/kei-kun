@@ -441,6 +441,76 @@ func TestFetchSizeCap(t *testing.T) {
 	}
 }
 
+// TestFetchPrefix: the start of a file of any size, no more of it read and no room made for the rest.
+func TestFetchPrefix(t *testing.T) {
+	t.Parallel()
+	const n = 1000
+	for _, tt := range []struct {
+		name    string
+		size    int
+		chunked bool
+		want    int
+	}{
+		{"shorter", n - 1, false, n - 1},
+		{"as long", n, false, n},
+		{"far longer", 5 << 20, false, n},
+		{"far longer, chunked", 50 * n, true, n},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			body := bytes.Repeat([]byte("kei"), tt.size/3+1)[:tt.size]
+			f, _ := cdnServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				if !tt.chunked {
+					w.Header().Set("Content-Length", strconv.Itoa(tt.size))
+				}
+				_, _ = w.Write(body) // the client hangs up
+			})
+			client := &countingClient{doer: f.client}
+			f.client = client
+			b, err := f.FetchPrefix(t.Context(), cdnURL, n)
+			if err != nil || !bytes.Equal(b, body[:tt.want]) {
+				t.Errorf("%d bytes, %v; want %d", len(b), err, tt.want)
+			}
+			if read := client.read.Load(); read > n || cap(b) > 4*n {
+				t.Errorf("read %d bytes into %d", read, cap(b))
+			}
+		})
+	}
+}
+
+// TestFetchPrefixRefusals: the checks are Fetch's, and there is one attempt.
+func TestFetchPrefixRefusals(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		url    string
+		answer http.HandlerFunc
+		want   error
+	}{
+		"another host": {"https://example.org/a.txt", nil, ErrURL},
+		"a redirect":   {cdnURL, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, cdnURL, http.StatusFound) }, ErrRedirect},
+		"gone":         {cdnURL, http.NotFound, ErrGone},
+		"encoded":      {cdnURL, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Content-Encoding", "gzip") }, ErrEncoding},
+		"unavailable":  {cdnURL, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, &StatusError{Code: 503}},
+		"cut short":    {cdnURL, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Content-Length", "50") }, ErrConnect},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			f, waits := cdnServer(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				tt.answer(w, r)
+			})
+			_, err := f.FetchPrefix(t.Context(), tt.url, 100)
+			if err == nil || !errors.Is(err, tt.want) && err.Error() != tt.want.Error() {
+				t.Errorf("error = %v, want %v", err, tt.want)
+			}
+			if n := requests.Load(); n > 1 || len(*waits) != 0 {
+				t.Errorf("%d requests, waits %v", n, *waits)
+			}
+		})
+	}
+}
+
 func TestFetchRedirectRefused(t *testing.T) {
 	t.Parallel()
 	var followed atomic.Bool

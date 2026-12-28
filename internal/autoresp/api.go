@@ -28,9 +28,9 @@ const (
 	// PathTest checks a sample message against an unsaved rule (POST: Test, answered with Tested);
 	// it changes nothing.
 	PathTest = "/test"
-	// PathTestImage checks an image against an unsaved rule (POST, multipart: ImageTestRule and ImageTestFile
-	// parts), answered with Tested; it keeps nothing. 409 refused while the reader is busy or
-	// not running, or for an image it doesn't read.
+	// PathTestImage checks an image or a log against an unsaved rule (POST, multipart: ImageTestRule and
+	// ImageTestFile parts), answered with Tested; it keeps nothing. 409 refused for a file that can't be
+	// read, and for an image while the reader is busy or not running.
 	PathTestImage = "/test-image"
 	// PathImageReader is GET: whether images are read (ImageReader).
 	PathImageReader = "/image-reader"
@@ -58,17 +58,17 @@ type ImportForm struct {
 	Replace bool `json:"replace"` // a stored rule that differs gets the file's fields
 }
 
-// The image test's parts (PathTestImage).
+// The file test's parts (PathTestImage).
 const (
 	ImageTestRule = "rule" // a Test as JSON, its message not read
-	ImageTestFile = "file" // the image, at most 8 MiB: a PNG, JPEG or WebP
+	ImageTestFile = "file" // at most 8 MiB: a PNG, JPEG or WebP, or a text file, of which the start is read
 )
 
 // MaxImportFile is the largest file an import reads: a dashboard snapshot of a large server is well
 // under it.
 const MaxImportFile = 32 << 20
 
-// CodeRefused is the error code the import and the image test add to webapi's: a file that can't be
+// CodeRefused is the error code the import and the file test add to webapi's: a file that can't be
 // read, 409, its message the reason.
 const CodeRefused = "refused"
 
@@ -124,7 +124,8 @@ type RuleRow struct {
 	// Tag is the tag it answers with in place of a response; null without one.
 	Tag         *TagRef        `json:"tag" tstype:"TagRef | null,required"`
 	NotForRoles []snowflake.ID `json:"notForRoles"` // as Rule's
-	ReadsImages bool           `json:"readsImages"`
+	ReadImages  bool           `json:"readImages"`
+	ReadLogs    bool           `json:"readLogs"`
 	Uses        int64          `json:"uses"`
 	Enabled     bool           `json:"enabled"`
 	UpdatedAt   time.Time      `json:"updatedAt"` // as Rule's
@@ -150,9 +151,10 @@ type RuleInput struct {
 	// Cooldown is the rule's quiet time per channel, "0s" to "1d", as the settings write durations.
 	Cooldown string `json:"cooldown" default:"10s"`
 	Enabled  bool   `json:"enabled" default:"true"`
-	// ImagesIn are the channels whose images the rule reads too, whatever OnlyIn and NotIn say;
-	// empty: none. Not for exact and starts_with.
-	ImagesIn []snowflake.ID `json:"imagesIn"`
+	// ReadImages has the rule look for its pattern in the text of images too, ReadLogs in the start of log
+	// files, both where it answers. Not for exact and starts_with.
+	ReadImages bool `json:"readImages"`
+	ReadLogs   bool `json:"readLogs"`
 	// ShowExtension ends the answer with a line about the one extension the message names.
 	ShowExtension bool `json:"showExtension"`
 }
@@ -176,7 +178,8 @@ type Rule struct {
 	DeleteMessage bool           `json:"deleteMessage"`
 	Cooldown      string         `json:"cooldown"`
 	Enabled       bool           `json:"enabled"`
-	ImagesIn      []snowflake.ID `json:"imagesIn"`
+	ReadImages    bool           `json:"readImages"`
+	ReadLogs      bool           `json:"readLogs"`
 	ShowExtension bool           `json:"showExtension"`
 	Uses          int64          `json:"uses"`
 	CreatedAt     time.Time      `json:"createdAt"`
@@ -232,14 +235,15 @@ type Tested struct {
 	Embed *discord.Embed `json:"embed" tstype:"reply.Embed | null,required"`
 	// Extension is the line about the extension under it, as markdown; "" for none.
 	Extension string `json:"extension"`
-	// Lines are what was read in the image, matched or not; empty for a message.
+	// Lines are what was read in the file, matched or not; empty for a message.
 	Lines []ReadLine `json:"lines"`
 }
 
-// ReadLine is a line of text read in an image.
+// ReadLine is a line of text read in a file.
 type ReadLine struct {
-	Text       string  `json:"text"`
-	Confidence float64 `json:"confidence"` // 0 to 1
+	Text string `json:"text"`
+	// Confidence is how sure the image reader is of it, 0 to 1; null in a log.
+	Confidence *float64 `json:"confidence" tstype:"number | null,required"`
 }
 
 // ReaderState is whether images are read.

@@ -43,7 +43,7 @@ in Go with Postgres, as one container.
   start, a word, a part or a regular expression, with captures and placeholders in the response,
   channel lists and a cooldown, and optionally deleting the message. The answer can also be a tag. Made on the dashboard, with a
   test box and an import of Carl-bot's triggers. Rules can also read
-  [the text in screenshots](docs/imagetext.md) and name the extension a message is about. Off by default, with a shadow mode.
+  [the text in screenshots and crash logs](docs/imagetext.md) and name the extension a message is about. Off by default, with a shadow mode.
 - **Sticky messages** ([docs](docs/sticky.md)): an embed or a text kept at the bottom of a channel,
   posted again once the channel is quiet or after a number of messages. Made on the dashboard. Off by
   default, with a shadow mode.
@@ -106,7 +106,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
   [sticky messages](docs/sticky.md), [bot messages](docs/botmsg.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md), [quotes](docs/quotes.md), [starboard](docs/starboard.md),
-  [text in images](docs/imagetext.md), [levels](docs/levels.md), their [cards](docs/cards.md), [GitHub](docs/github.md),
+  [text in images and logs](docs/imagetext.md), [levels](docs/levels.md), their [cards](docs/cards.md), [GitHub](docs/github.md),
   [issue filing](docs/filing.md), [extensions](docs/extensions.md),
   [extension announcements](docs/extannounce.md) and the [shadow log](docs/shadowlog.md)
 - [Access](docs/access.md): who may use what

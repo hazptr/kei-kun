@@ -178,10 +178,15 @@ export function Check({
   value,
   onChange,
   errors,
+  disabled,
+  note,
 }: {
   readonly id: string;
   readonly label: string;
   readonly value: boolean;
+  readonly disabled?: boolean | undefined;
+  /** The ID of a text about it, as why it is disabled. */
+  readonly note?: string | undefined;
   readonly onChange: (v: boolean) => void;
   readonly errors?: readonly string[] | undefined;
 }) {
@@ -191,11 +196,12 @@ export function Check({
         <Checkbox
           id={id}
           checked={value}
+          disabled={disabled}
           onCheckedChange={(v) => onChange(v === true)}
           aria-invalid={errors !== undefined}
-          aria-describedby={describedBy(errors !== undefined && `${id}-problem`)}
+          aria-describedby={describedBy(note, errors !== undefined && `${id}-problem`)}
         />
-        <label htmlFor={id} className="font-medium text-sm">
+        <label htmlFor={id} className="font-medium text-sm peer-data-disabled:opacity-50">
           {label}
         </label>
       </div>

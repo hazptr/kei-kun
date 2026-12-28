@@ -1,6 +1,7 @@
 package imagetext
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -48,10 +49,46 @@ func TestEligible(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &discord.Message{Attachments: []discord.Attachment{attachment("a.png", tt.edit)}}
-			if img, ok := fromMessage(m); ok != tt.ok {
-				t.Errorf("fromMessage = %+v, %v; want one: %v", img, ok, tt.ok)
+			if j := fromMessage(m); (j.image != "") != tt.ok || j.log != "" {
+				t.Errorf("fromMessage = %+v; want an image: %v", j, tt.ok)
 			}
 		})
+	}
+}
+
+// logFile is a crash log as attached, changed by edit.
+func logFile(name string, edit func(*discord.Attachment)) discord.Attachment {
+	a := discord.Attachment{
+		Filename: name, ContentType: new("text/plain; charset=utf-8"), Size: 200_000, URL: "https://cdn.discordapp.com/attachments/1/2/" + name,
+	}
+	if edit != nil {
+		edit(&a)
+	}
+	return a
+}
+
+func TestEligibleLog(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		edit func(*discord.Attachment)
+		ok   bool
+	}{
+		"a log":               {nil, true},
+		"wrong charset":       {func(a *discord.Attachment) { a.ContentType = new("text/plain; charset=EUC-JP") }, true},
+		"no charset":          {func(a *discord.Attachment) { a.ContentType = new("text/plain") }, true},
+		"upper case":          {func(a *discord.Attachment) { a.Filename = "CRASH.TXT" }, true},
+		"large":               {func(a *discord.Attachment) { a.Size = 100 << 20 }, true},
+		"empty":               {func(a *discord.Attachment) { a.Size = 0 }, false},
+		"no type":             {func(a *discord.Attachment) { a.ContentType = nil }, false},
+		"another type":        {func(a *discord.Attachment) { a.ContentType = new("text/html; charset=utf-8") }, false},
+		"another name":        {func(a *discord.Attachment) { a.Filename = "crash.log" }, false},
+		"spoiler by flag":     {func(a *discord.Attachment) { a.Flags = discord.AttachmentFlagIsSpoiler }, false},
+		"spoiler by its name": {func(a *discord.Attachment) { a.Filename = "SPOILER_a.txt" }, false},
+	} {
+		m := &discord.Message{Attachments: []discord.Attachment{logFile("a.txt", tt.edit)}}
+		if j := fromMessage(m); (j.log != "") != tt.ok || j.image != "" {
+			t.Errorf("%s: fromMessage = %+v; want a log: %v", name, j, tt.ok)
+		}
 	}
 }
 
@@ -60,28 +97,28 @@ func TestFromMessage(t *testing.T) {
 	posted := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	gif := attachment("a.gif", func(a *discord.Attachment) { a.ContentType = new("image/gif") })
 	one, two := attachment("one.png", nil), attachment("two.png", nil)
+	log, other := logFile("log.txt", nil), logFile("other.txt", nil)
 	tests := []struct {
 		name        string
 		attachments []discord.Attachment
-		url         string // "" for none
+		log, image  string // "" for none
 		several     bool
 	}{
-		{"none", nil, "", false},
-		{"only a GIF", []discord.Attachment{gif}, "", false},
-		{"one after a GIF", []discord.Attachment{gif, one}, one.URL, false},
-		{"the first of two", []discord.Attachment{one, two}, one.URL, true},
+		{"none", nil, "", "", false},
+		{"only a GIF", []discord.Attachment{gif}, "", "", false},
+		{"one after a GIF", []discord.Attachment{gif, one}, "", one.URL, false},
+		{"the first of two", []discord.Attachment{one, two}, "", one.URL, true},
+		{"the first of two logs", []discord.Attachment{log, other}, log.URL, "", false},
+		{"an image and a log", []discord.Attachment{one, log}, log.URL, one.URL, false},
+		{"all", []discord.Attachment{gif, log, one, other, two}, log.URL, one.URL, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m := &discord.Message{Author: discord.User{ID: 7}, CreatedAt: posted, Attachments: tt.attachments}
-			img, ok := fromMessage(m)
-			want := image{}
-			if tt.url != "" {
-				want = image{url: tt.url, author: 7, posted: posted, several: tt.several}
-			}
-			if ok != (tt.url != "") || img != want {
-				t.Errorf("fromMessage = %+v, %v; want %+v", img, ok, want)
+			got := fromMessage(&discord.Message{Author: discord.User{ID: 7}, CreatedAt: posted, Attachments: tt.attachments})
+			want := job{author: 7, posted: posted, log: tt.log, image: tt.image, several: tt.several}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("fromMessage = %+v, want %+v", got, want)
 			}
 		})
 	}

@@ -104,11 +104,9 @@ describe("rule form", () => {
     await user.click(within(roles).getByRole("button", { name: "Add role" }));
     await user.click(await screen.findByRole("option", { name: "Volunteers" }));
     await user.keyboard("{Escape}");
-    const images = screen.getByRole("group", { name: "Read images in" });
     await screen.findAllByText("Image reader: running");
-    await user.click(within(images).getByRole("button", { name: "Add channel" }));
-    await user.click(await screen.findByRole("option", { name: "general" }));
-    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("checkbox", { name: "Read images" }));
+    await user.click(screen.getByRole("checkbox", { name: "Read logs" }));
     await user.click(screen.getByRole("checkbox", { name: "Show extension" }));
     const cooldown = screen.getByRole("textbox", { name: "Cooldown" });
     await user.clear(cooldown);
@@ -137,7 +135,8 @@ describe("rule form", () => {
           deleteMessage: true,
           cooldown: "1m",
           enabled: false,
-          imagesIn: [general],
+          readImages: true,
+          readLogs: true,
           showExtension: true,
         },
       },
@@ -368,60 +367,99 @@ describe("tags", () => {
   });
 });
 
-describe("images", () => {
+describe("images and logs", () => {
   const readerPath = `${base}/image-reader`;
-  const stored = () =>
-    rule({ matchType: "contains", pattern: "HTTP error 403", imagesIn: [general] });
+  const stored = () => rule({ matchType: "contains", pattern: "HTTP error 403", readImages: true });
   const image = new File(["x"], "shot.png", { type: "image/png" });
 
-  it("marks the rules that read images", async () => {
-    const { api } = rulesApi({ [list]: rules([row({ readsImages: true }), row({ id: 6 })]) });
+  it("marks the rules that read images and logs", async () => {
+    const { api } = rulesApi({
+      [list]: rules([
+        row({ readImages: true }),
+        row({ id: 6, readLogs: true }),
+        row({ id: 7, readImages: true, readLogs: true }),
+        row({ id: 8 }),
+      ]),
+    });
     render(api);
-    expect(await screen.findAllByRole("img", { name: "Reads images" })).toHaveLength(1);
+    expect(await screen.findAllByRole("img", { name: "Reads images" })).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Reads logs" })).toHaveLength(2);
   });
 
-  it("without a reader says so, adds no channel and tests no image, but lets channels go", async () => {
+  it("without a reader keeps images off, but reads and tests logs", async () => {
+    const { api, sent } = rulesApi(
+      { [`${list}/5`]: rule(), [readerPath]: { state: "not_running" }, [list]: rules([]) },
+      (req) =>
+        req.path.endsWith("/test-image")
+          ? {
+              ...tested,
+              captures: [],
+              lines: [{ text: "java.lang.IllegalStateException", confidence: null }],
+            }
+          : stored(),
+    );
+    const { user } = render(api, "/m/autoresp/5");
+    expect(await screen.findAllByText("Image reader: not running")).toHaveLength(2);
+    const images = screen.getByRole("checkbox", { name: "Read images" });
+    expect(images).toHaveProperty("disabled", true);
+    const why = images.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(why)?.textContent).toBe("Image reader: not running");
+    const file = screen.getByLabelText("Image or log");
+    expect(file).toHaveProperty("accept", ".txt");
+    await user.upload(file, new File(["x"], "crash.txt", { type: "text/plain" }));
+    await user.click(screen.getByRole("button", { name: "Test" }));
+    const read = await screen.findByRole("region", { name: "Text read" });
+    expect(read.querySelector("li")?.textContent).toBe("java.lang.IllegalStateException");
+    await user.click(screen.getByRole("checkbox", { name: "Read logs" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect((sent[1]?.body as EditRule | undefined)?.rule).toMatchObject({
+      readImages: false,
+      readLogs: true,
+    });
+  });
+
+  it("without a reader lets images be switched off", async () => {
     const { api, sent } = rulesApi(
       { [`${list}/5`]: stored(), [readerPath]: { state: "not_running" }, [list]: rules([]) },
       () => stored(),
     );
     const { user } = render(api, "/m/autoresp/5");
-    expect(await screen.findAllByText("Image reader: not running")).toHaveLength(2);
-    const images = screen.getByRole("group", { name: "Read images in" });
-    expect(within(images).getByRole("button", { name: "Add channel" })).toHaveProperty(
-      "disabled",
-      true,
-    );
-    expect(screen.getByLabelText("Image")).toHaveProperty("disabled", true);
-    await user.click(within(images).getByRole("button", { name: "Remove general" }));
+    await screen.findAllByText("Image reader: not running");
+    const images = screen.getByRole("checkbox", { name: "Read images" });
+    await user.click(images);
+    await user.click(images); // a misclick can be undone
+    expect(images.ariaChecked).toBe("true");
+    await user.click(images);
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect((sent[0]?.body as EditRule | undefined)?.rule.imagesIn).toEqual([]);
+    expect((sent[0]?.body as EditRule | undefined)?.rule.readImages).toBe(false);
   });
 
   it("keeps the added channel when the page is read again", async () => {
     const { api } = rulesApi({ [`${list}/5`]: rule() });
     const { user, queryClient } = render(api, "/m/autoresp/5");
-    await screen.findAllByText("Image reader: running");
-    const images = screen.getByRole("group", { name: "Read images in" });
-    await user.click(within(images).getByRole("button", { name: "Add channel" }));
+    const not = await screen.findByRole("group", { name: "Not in" });
+    await user.click(within(not).getByRole("button", { name: "Add channel" }));
     await user.click(await screen.findByRole("option", { name: "general" }));
     await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("checkbox", { name: "Read logs" }));
     await refetched(queryClient);
-    expect(within(images).getByRole("button", { name: "Remove general" })).toBeDefined();
+    expect(within(not).getByRole("button", { name: "Remove general" })).toBeDefined();
+    expect(screen.getByRole("checkbox", { name: "Read logs" }).ariaChecked).toBe("true");
   });
 
-  it("drops a refusal for images once the rule reads none", async () => {
+  it("drops a refusal for files once the rule reads none", async () => {
     const { api } = rulesApi({ [`${list}/5`]: stored() }, () =>
-      refusal(["matchType", "Match type can't read images."]),
+      refusal(["matchType", "Match type can't read images or logs."]),
     );
     const { user } = render(api, "/m/autoresp/5");
     await user.click(await screen.findByRole("button", { name: "Save" }));
-    await screen.findByText("Match type can't read images.");
+    await screen.findByText("Match type can't read images or logs.");
     const type = screen.getByRole("combobox", { name: "Match type" });
     expect(type.getAttribute("aria-invalid")).toBe("true");
-    await user.click(await screen.findByRole("button", { name: "Remove general" }));
-    expect(screen.queryByText("Match type can't read images.")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Read images" }));
+    expect(screen.queryByText("Match type can't read images or logs.")).toBeNull();
     expect(type.getAttribute("aria-invalid")).toBe("false");
   });
 
@@ -439,7 +477,11 @@ describe("images", () => {
     const message = await screen.findByRole("textbox", { name: "Message" });
     await user.type(message, "hello");
     await screen.findAllByText("Image reader: running");
-    await user.upload(screen.getByLabelText("Image"), image);
+    expect(screen.getByLabelText("Image or log")).toHaveProperty(
+      "accept",
+      ".txt,image/png,image/jpeg,image/webp",
+    );
+    await user.upload(screen.getByLabelText("Image or log"), image);
     expect(message).toHaveProperty("disabled", true);
     await user.click(screen.getByRole("button", { name: "Test" }));
     const read = await screen.findByRole("region", { name: "Text read" });
@@ -459,7 +501,7 @@ describe("images", () => {
       pattern: "HTTP error 403",
       message: "",
     });
-    await user.click(screen.getByRole("button", { name: "Remove image" }));
+    await user.click(screen.getByRole("button", { name: "Remove file" }));
     expect(screen.queryByRole("region", { name: "Text read" })).toBeNull();
     expect(message).toHaveProperty("disabled", false);
     expect(message).toHaveProperty("value", "hello");
@@ -467,15 +509,15 @@ describe("images", () => {
 
   it("says why an image wasn't read, and when it has no text", async () => {
     const answers: unknown[] = [
-      apiError(409, "refused", "Image unreadable."),
+      apiError(409, "refused", "File unreadable."),
       { matches: false, captures: [], response: "", embed: null, extension: "", lines: [] },
     ];
     const { api } = rulesApi({ [`${list}/5`]: stored() }, () => answers.shift());
     const { user } = render(api, "/m/autoresp/5");
     await screen.findAllByText("Image reader: running");
-    await user.upload(screen.getByLabelText("Image"), image);
+    await user.upload(screen.getByLabelText("Image or log"), image);
     await user.click(screen.getByRole("button", { name: "Test" }));
-    await screen.findByText("Image unreadable.");
+    await screen.findByText("File unreadable.");
     await user.click(screen.getByRole("button", { name: "Test" }));
     await screen.findByText("No match");
     expect(screen.getByRole("region", { name: "Text read" }).textContent).toBe("Text readNone");

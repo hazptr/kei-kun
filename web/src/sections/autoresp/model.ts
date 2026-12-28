@@ -159,7 +159,8 @@ export const emptyRule: RuleInput = {
   deleteMessage: false,
   cooldown: "10s",
   enabled: true,
-  imagesIn: [],
+  readImages: false,
+  readLogs: false,
   showExtension: false,
 };
 
@@ -179,7 +180,8 @@ export function inputOf(r: Rule): RuleInput {
     deleteMessage: r.deleteMessage,
     cooldown: r.cooldown,
     enabled: r.enabled,
-    imagesIn: r.imagesIn,
+    readImages: r.readImages,
+    readLogs: r.readLogs,
     showExtension: r.showExtension,
   };
 }
@@ -222,7 +224,6 @@ export function ruleOk(r: RuleInput): boolean {
     r.onlyIn.length <= MaxChannels &&
     r.notIn.length <= MaxChannels &&
     r.notForRoles.length <= MaxRoles &&
-    r.imagesIn.length <= MaxChannels &&
     r.cooldown.trim() !== ""
   );
 }

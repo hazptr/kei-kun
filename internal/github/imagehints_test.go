@@ -27,8 +27,11 @@ type gets func(lines ...string) bool
 func (h *hintsHarness) image(msg discord.Message) gets {
 	h.t.Helper()
 	h.step(msg)
-	take := h.m.TakeImage(&core.Message{Event: discordtest.GuildMessage(h.client, msg)})
-	if take == nil {
+	take := h.m.TakeText(&core.Message{Event: discordtest.GuildMessage(h.client, msg)})
+	if take.Log {
+		h.t.Error("a log wanted")
+	}
+	if !take.Image {
 		return nil
 	}
 	return func(lines ...string) bool {
@@ -36,7 +39,7 @@ func (h *hintsHarness) image(msg discord.Message) gets {
 		for i, l := range lines {
 			text.Lines[i] = imagetext.Line{Text: l, Confidence: 0.9}
 		}
-		return take(h.ctx, text)
+		return take.Read(h.ctx, imagetext.FromImage, text)
 	}
 }
 
@@ -86,7 +89,7 @@ func TestImageWanted(t *testing.T) {
 	}
 	plain := hintMsg(1, hintChan, member, "")
 	msg := &core.Message{Event: discordtest.GuildMessage(h.client, plain), Claimed: "claimer"}
-	if h.m.TakeImage(msg) != nil {
+	if h.m.TakeText(msg).Image {
 		t.Error("claimed: wanted")
 	}
 	h.m.limits.pause(hintChan, h.clk.Now())
@@ -306,9 +309,9 @@ func TestImageHintHungDatabase(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, c, _ := memoryModule(t, HintsOn)
 		m.stepDB = hungDB{}
-		take := m.TakeImage(&core.Message{Event: discordtest.GuildMessage(c, hintMsg(1, hintThread, member, ""))})
+		take := m.TakeText(&core.Message{Event: discordtest.GuildMessage(c, hintMsg(1, hintThread, member, ""))})
 		start := time.Now()
-		if take(t.Context(), oneLine("Example Scans")) {
+		if take.Read(t.Context(), imagetext.FromImage, oneLine("Example Scans")) {
 			t.Error("answered")
 		}
 		if waited := time.Since(start); waited != db.HandlerTimeout {
@@ -336,12 +339,12 @@ func TestImageHintRace(t *testing.T) {
 			if _, err := m.OnMessage(t.Context(), msg); err != nil {
 				t.Error(err)
 			}
-			take := m.TakeImage(msg)
-			if (take != nil) != (content == "") {
-				t.Errorf("%q: image wanted %v", content, take != nil)
+			take := m.TakeText(msg)
+			if take.Image != (content == "") {
+				t.Errorf("%q: image wanted %v", content, take.Image)
 			}
-			if take != nil {
-				take(t.Context(), oneLine("Example Scans"))
+			if take.Image {
+				take.Read(t.Context(), imagetext.FromImage, oneLine("Example Scans"))
 			}
 		})
 	}

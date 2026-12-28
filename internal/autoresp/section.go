@@ -111,7 +111,7 @@ func (m *Module) listRules(r *http.Request) (Rules, error) {
 		page.Items = append(page.Items, RuleRow{
 			ID: row.ID, Name: row.Name, MatchType: Match(row.MatchType), Pattern: row.Pattern,
 			Preview: discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview), Tag: m.tagRef(orZero(row.ResponseTagID)),
-			NotForRoles: fromIDs(row.IgnoredRoleIds), ReadsImages: row.ReadsImages, Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+			NotForRoles: fromIDs(row.IgnoredRoleIds), ReadImages: row.ReadImages, ReadLogs: row.ReadLogs, Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		})
 	}
 	return page, nil
@@ -152,7 +152,7 @@ func (m *Module) ruleView(ctx context.Context, id int64) (Rule, error) {
 		ID: s.ID, Name: s.Name, MatchType: s.MatchType, Pattern: s.Pattern, IgnoreCase: s.IgnoreCase, Response: s.Response,
 		TagID: s.tag(), Tag: m.tagRef(s.TagID),
 		OnlyIn: s.OnlyIn, NotIn: s.NotIn, NotForRoles: s.NotForRoles, Reply: s.Reply, DeleteMessage: s.DeleteMessage, Cooldown: duration.Format(s.Cooldown),
-		Enabled: s.Enabled, ImagesIn: s.ImagesIn, ShowExtension: s.ShowExtension, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
+		Enabled: s.Enabled, ReadImages: s.ReadImages, ReadLogs: s.ReadLogs, ShowExtension: s.ShowExtension, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
 		UpdatedBy: s.UpdatedBy, People: m.people.Resolve(ctx, ids, nil),
 	}, nil
 }

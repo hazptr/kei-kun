@@ -37,7 +37,7 @@ interface Sample {
 }
 
 /**
- * The Test box: a sample message (POST /test), or an image in its place (POST /test-image), checked
+ * The Test box: a sample message (POST /test), or an image or a log in its place (POST /test-image), checked
  * against the unsaved rule by the bot's own matcher. The result goes as soon as anything it came
  * from changes. What the server refuses in the rule goes to `onRefused`, for the rule's fields.
  */
@@ -81,7 +81,7 @@ export function TestBox({
     e.preventDefault();
     test.mutate({ body, file });
   };
-  const removeImage = () => {
+  const removeFile = () => {
     setFile(null);
     if (picker.current !== null) {
       picker.current.value = "";
@@ -111,14 +111,13 @@ export function TestBox({
           onChange={(e) => setMessage(e.target.value)}
         />
       </Labelled>
-      <Labelled id={`${id}-image`} label={t("autoresp.image")} errors={undefined}>
+      <Labelled id={`${id}-file`} label={t("autoresp.file")} errors={undefined}>
         <div className="flex items-center gap-2">
           <Input
             ref={picker}
-            id={`${id}-image`}
+            id={`${id}-file`}
             type="file"
-            accept="image/png,image/jpeg,image/webp"
-            disabled={!canRead}
+            accept={canRead ? ".txt,image/png,image/jpeg,image/webp" : ".txt"}
             aria-describedby={`${id}-reader`}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
@@ -127,8 +126,8 @@ export function TestBox({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label={t("autoresp.removeImage")}
-              onClick={removeImage}
+              aria-label={t("autoresp.removeFile")}
+              onClick={removeFile}
             >
               <XIcon aria-hidden />
             </Button>
@@ -165,7 +164,7 @@ export function TestBox({
   );
 }
 
-/** What was read in the tested image: each line and how sure the reader is of it. */
+/** What was read in the tested file: each line and, in an image, how sure the reader is of it. */
 function TextRead({ lines }: { readonly lines: readonly ReadLine[] }) {
   return (
     <section aria-label={t("autoresp.textRead")} className="flex flex-col gap-1.5">
@@ -180,9 +179,11 @@ function TextRead({ lines }: { readonly lines: readonly ReadLine[] }) {
               <span className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono">
                 {l.text}
               </span>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {t("autoresp.confidence", { percent: Math.round(l.confidence * 100) })}
-              </span>
+              {l.confidence !== null && (
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {t("autoresp.confidence", { percent: Math.round(l.confidence * 100) })}
+                </span>
+              )}
             </li>
           ))}
         </ol>

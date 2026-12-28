@@ -26,8 +26,8 @@ func (q *Queries) AddUse(ctx context.Context, db DBTX, arg AddUseParams) error {
 
 const allRules = `-- name: AllRules :many
 SELECT id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids, ignored_role_ids,
-       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
-       show_extension, uses, created_by, created_at, updated_at, updated_by
+       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, read_images,
+       read_logs, show_extension, uses, created_by, created_at, updated_at, updated_by
 FROM autoresponses
 WHERE guild_id = $1
 ORDER BY id
@@ -48,7 +48,8 @@ type AllRulesRow struct {
 	DeleteTrigger   bool
 	CooldownSeconds int32
 	Enabled         bool
-	ImageChannelIds []int64
+	ReadImages      bool
+	ReadLogs        bool
 	ShowExtension   bool
 	Uses            int64
 	CreatedBy       *int64
@@ -82,7 +83,8 @@ func (q *Queries) AllRules(ctx context.Context, db DBTX, guildID int64) ([]AllRu
 			&i.DeleteTrigger,
 			&i.CooldownSeconds,
 			&i.Enabled,
-			&i.ImageChannelIds,
+			&i.ReadImages,
+			&i.ReadLogs,
 			&i.ShowExtension,
 			&i.Uses,
 			&i.CreatedBy,
@@ -119,8 +121,8 @@ func (q *Queries) DeleteRule(ctx context.Context, db DBTX, arg DeleteRuleParams)
 
 const getRule = `-- name: GetRule :one
 SELECT id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids, ignored_role_ids,
-       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, image_channel_ids,
-       show_extension, uses, created_by, created_at, updated_at, updated_by
+       response_text, response_tag_id, reply, delete_trigger, cooldown_seconds, enabled, read_images,
+       read_logs, show_extension, uses, created_by, created_at, updated_at, updated_by
 FROM autoresponses
 WHERE guild_id = $1 AND id = $2
 `
@@ -145,7 +147,8 @@ type GetRuleRow struct {
 	DeleteTrigger   bool
 	CooldownSeconds int32
 	Enabled         bool
-	ImageChannelIds []int64
+	ReadImages      bool
+	ReadLogs        bool
 	ShowExtension   bool
 	Uses            int64
 	CreatedBy       *int64
@@ -172,7 +175,8 @@ func (q *Queries) GetRule(ctx context.Context, db DBTX, arg GetRuleParams) (GetR
 		&i.DeleteTrigger,
 		&i.CooldownSeconds,
 		&i.Enabled,
-		&i.ImageChannelIds,
+		&i.ReadImages,
+		&i.ReadLogs,
 		&i.ShowExtension,
 		&i.Uses,
 		&i.CreatedBy,
@@ -186,10 +190,10 @@ func (q *Queries) GetRule(ctx context.Context, db DBTX, arg GetRuleParams) (GetR
 const insertRule = `-- name: InsertRule :one
 INSERT INTO autoresponses (guild_id, name, match_type, pattern, case_insensitive, allow_channel_ids, deny_channel_ids,
                            ignored_role_ids, response_text, reply, delete_trigger, cooldown_seconds, enabled, created_by,
-                           image_channel_ids, show_extension, response_tag_id)
+                           read_images, read_logs, show_extension, response_tag_id)
 VALUES ($1, $2, $3, $4, $5, $11::bigint[], $12::bigint[],
         $13::bigint[], $6, $7, $8, $9, $10, $14::bigint,
-        $15::bigint[], $16, $17)
+        $15, $16, $17, $18)
 RETURNING id
 `
 
@@ -208,7 +212,8 @@ type InsertRuleParams struct {
 	DenyChannelIds  []int64
 	IgnoredRoleIds  []int64
 	CreatedBy       int64
-	ImageChannelIds []int64
+	ReadImages      bool
+	ReadLogs        bool
 	ShowExtension   bool
 	ResponseTagID   *int64
 }
@@ -229,7 +234,8 @@ func (q *Queries) InsertRule(ctx context.Context, db DBTX, arg InsertRuleParams)
 		arg.DenyChannelIds,
 		arg.IgnoredRoleIds,
 		arg.CreatedBy,
-		arg.ImageChannelIds,
+		arg.ReadImages,
+		arg.ReadLogs,
 		arg.ShowExtension,
 		arg.ResponseTagID,
 	)
@@ -240,7 +246,7 @@ func (q *Queries) InsertRule(ctx context.Context, db DBTX, arg InsertRuleParams)
 
 const listRules = `-- name: ListRules :many
 SELECT id, name, match_type, pattern, coalesce(left(response_text, 400), '')::text AS response, response_tag_id, ignored_role_ids, uses, enabled, updated_at,
-       (cardinality(image_channel_ids) > 0)::boolean AS reads_images,
+       read_images, read_logs,
        array_position($2::text[], match_type)::int AS type_order
 FROM autoresponses
 WHERE guild_id = $1
@@ -275,7 +281,8 @@ type ListRulesRow struct {
 	Uses           int64
 	Enabled        bool
 	UpdatedAt      time.Time
-	ReadsImages    bool
+	ReadImages     bool
+	ReadLogs       bool
 	TypeOrder      int32
 }
 
@@ -310,7 +317,8 @@ func (q *Queries) ListRules(ctx context.Context, db DBTX, arg ListRulesParams) (
 			&i.Uses,
 			&i.Enabled,
 			&i.UpdatedAt,
-			&i.ReadsImages,
+			&i.ReadImages,
+			&i.ReadLogs,
 			&i.TypeOrder,
 		); err != nil {
 			return nil, err
@@ -328,9 +336,9 @@ UPDATE autoresponses
 SET name = $3, match_type = $4, pattern = $5, case_insensitive = $6,
     allow_channel_ids = $12::bigint[], deny_channel_ids = $13::bigint[],
     ignored_role_ids = $14::bigint[], response_text = $7, reply = $8, delete_trigger = $9, cooldown_seconds = $10, enabled = $11,
-    image_channel_ids = $15::bigint[], show_extension = $16,
-    response_tag_id = $17,
-    updated_by = $18::bigint, updated_at = now()
+    read_images = $15, read_logs = $16, show_extension = $17,
+    response_tag_id = $18,
+    updated_by = $19::bigint, updated_at = now()
 WHERE guild_id = $1 AND id = $2
 `
 
@@ -349,7 +357,8 @@ type UpdateRuleParams struct {
 	AllowChannelIds []int64
 	DenyChannelIds  []int64
 	IgnoredRoleIds  []int64
-	ImageChannelIds []int64
+	ReadImages      bool
+	ReadLogs        bool
 	ShowExtension   bool
 	ResponseTagID   *int64
 	UpdatedBy       int64
@@ -371,7 +380,8 @@ func (q *Queries) UpdateRule(ctx context.Context, db DBTX, arg UpdateRuleParams)
 		arg.AllowChannelIds,
 		arg.DenyChannelIds,
 		arg.IgnoredRoleIds,
-		arg.ImageChannelIds,
+		arg.ReadImages,
+		arg.ReadLogs,
 		arg.ShowExtension,
 		arg.ResponseTagID,
 		arg.UpdatedBy,

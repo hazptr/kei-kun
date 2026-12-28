@@ -137,14 +137,14 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxSize int64) ([]by
 	if err != nil {
 		return nil, err
 	}
-	b, err := f.attempt(ctx, u, maxSize)
+	b, err := f.attempt(ctx, u, maxSize, false)
 	if f.opts.RetryWait <= 0 || !transient(err) || ctx.Err() != nil {
 		return b, err
 	}
 	if err := f.wait(ctx, f.opts.RetryWait); err != nil {
 		return nil, err
 	}
-	return f.attempt(ctx, u, maxSize)
+	return f.attempt(ctx, u, maxSize, false)
 }
 
 // FetchOnce is Fetch without the retry.
@@ -153,7 +153,17 @@ func (f *Fetcher) FetchOnce(ctx context.Context, rawURL string, maxSize int64) (
 	if err != nil {
 		return nil, err
 	}
-	return f.attempt(ctx, u, maxSize)
+	return f.attempt(ctx, u, maxSize, false)
+}
+
+// FetchPrefix downloads the first n bytes of rawURL, or all of a shorter file, in one attempt. The rest
+// is never read. Errors are Fetch's, without ErrTooLarge.
+func (f *Fetcher) FetchPrefix(ctx context.Context, rawURL string, n int64) ([]byte, error) {
+	u, err := checkURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	return f.attempt(ctx, u, n, true)
 }
 
 // transient reports whether a failed attempt is worth the one retry.
@@ -165,10 +175,11 @@ func transient(err error) bool {
 	return ok && ae.transient
 }
 
-func (f *Fetcher) attempt(ctx context.Context, u *url.URL, maxSize int64) ([]byte, error) {
+// attempt downloads u once: a file of at most maxSize bytes, or with prefix the first maxSize of any.
+func (f *Fetcher) attempt(ctx context.Context, u *url.URL, maxSize int64, prefix bool) ([]byte, error) {
 	actx, cancel := context.WithTimeoutCause(ctx, f.opts.Timeout, ErrTimeout)
 	defer cancel()
-	b, err := f.get(actx, u, maxSize)
+	b, err := f.get(actx, u, maxSize, prefix)
 	// The contexts come first: a deadline closing the connection can look like any other failure.
 	switch {
 	case err == nil:
@@ -181,7 +192,7 @@ func (f *Fetcher) attempt(ctx context.Context, u *url.URL, maxSize int64) ([]byt
 	return nil, err
 }
 
-func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64) ([]byte, error) {
+func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64, prefix bool) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
 		return nil, ErrURL
@@ -197,7 +208,7 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64) ([]byte, e
 		return nil, ErrGone
 	case resp.StatusCode != http.StatusOK:
 		return nil, &StatusError{Code: resp.StatusCode}
-	case resp.ContentLength > maxSize:
+	case !prefix && resp.ContentLength > maxSize:
 		return nil, ErrTooLarge
 	}
 	for _, enc := range resp.Header.Values("Content-Encoding") {
@@ -205,10 +216,13 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, maxSize int64) ([]byte, e
 			return nil, ErrEncoding
 		}
 	}
-	// At most one byte past the cap is read: enough to know the body is too long.
+	limit := maxSize
+	if !prefix {
+		limit++ // one byte past the cap: enough to know the body is too long
+	}
 	var b bytes.Buffer
-	b.Grow(int(max(0, resp.ContentLength)) + bytes.MinRead) // the whole file at once: growing by doubling holds it twice
-	n, err := b.ReadFrom(io.LimitReader(resp.Body, maxSize+1))
+	b.Grow(int(min(max(0, resp.ContentLength), limit)) + bytes.MinRead) // at once: growing by doubling holds it twice
+	n, err := b.ReadFrom(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		// Past a 200 any read failure is the connection's: a reset, a cut, an HTTP/2 stream error.
 		return nil, &fetchError{kind: ErrConnect, cause: err, transient: true}

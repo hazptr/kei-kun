@@ -189,7 +189,7 @@ Each start logs `binding: server` with its `guild_id`.
 | `LOG_FORMAT` | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
 | `CLI_SOCKET` | `kei-kun/cli.sock` in the temporary directory (`/tmp` in the image) | The Unix socket commands ([settings](#settings-cli), [the others](#commands-of-the-running-bot)) reach the running bot on ([ADR 0043](adr/0043-local-api.md)). An absolute path; anything else is an error. Its directory is created if missing and must be the bot's own with mode `0700`, or the socket isn't served and health says so. |
-| `OCR_SOCKET` | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Overview says `Reader: Not running`. |
+| `OCR_SOCKET` | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read (logs are, [they need no reader](imagetext.md#logs)), and the Overview says `Reader: Not running`. |
 
 ## Dashboard
 

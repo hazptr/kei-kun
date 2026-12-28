@@ -138,8 +138,6 @@ interface SingleProps extends PickerBase {
 
 interface ListProps extends PickerBase {
   readonly value: readonly string[];
-  /** IDs can be removed only. */
-  readonly addDisabled?: boolean | undefined;
   readonly onChange: (v: readonly string[]) => void;
 }
 
@@ -296,7 +294,6 @@ export function ListPicker(p: ListProps) {
             aria-controls={open ? listboxId : undefined}
             aria-invalid={p.invalid || undefined}
             aria-describedby={p.describedBy}
-            disabled={p.addDisabled}
           >
             <Plus aria-hidden />
             {p.addLabel}

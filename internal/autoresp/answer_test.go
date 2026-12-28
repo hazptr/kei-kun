@@ -243,7 +243,7 @@ func TestTagLines(t *testing.T) {
 	}
 	long, alone := tagged("long", "HTTP error 403", 1), tagged("alone", "HTTP error 404", 2)
 	for _, in := range []*RuleInput{&long, &alone} {
-		in.ShowExtension, in.ImagesIn = true, []snowflake.ID{chanA}
+		in.ShowExtension, in.ReadImages = true, true
 		e.add(*in)
 	}
 	e.start()

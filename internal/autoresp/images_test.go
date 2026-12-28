@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -110,11 +111,16 @@ func TestCleanImages(t *testing.T) {
 	} {
 		in := input("x", tt.pattern, "y")
 		in.MatchType = tt.kind
-		in.ImagesIn = []snowflake.ID{chanB, chanA, chanB}
+		in.ReadLogs = true
 		f, bad := clean(&in, discordtest.GuildID)
+		in.ReadImages, in.ReadLogs = true, false
+		images, imagesBad := clean(&in, discordtest.GuildID)
+		if !reflect.DeepEqual(bad, imagesBad) || !f.ReadLogs || f.ReadImages || images.ReadLogs || !images.ReadImages {
+			t.Errorf("%s %q: %v %+v for logs, %v %+v for images", tt.kind, tt.pattern, bad, f, imagesBad, images)
+		}
 		if tt.field == "" {
-			if len(bad) > 0 || !slices.Equal(f.ImagesIn, []snowflake.ID{chanA, chanB}) {
-				t.Errorf("%s %q: %v, channels %v", tt.kind, tt.pattern, bad, f.ImagesIn)
+			if len(bad) > 0 {
+				t.Errorf("%s %q: %v", tt.kind, tt.pattern, bad)
 			}
 			continue
 		}
@@ -124,10 +130,6 @@ func TestCleanImages(t *testing.T) {
 		}
 		wantRefusal(t, bad, tt.field, tt.want)
 	}
-	in := input("x", "error 403", "y")
-	in.ImagesIn = []snowflake.ID{0}
-	_, bad := clean(&in, discordtest.GuildID)
-	wantRefusal(t, bad, fieldImagesIn, msgChannelsInvalid())
 }
 
 // withImage gives the message a screenshot.
@@ -138,10 +140,10 @@ func withImage(_ *core.Message, dm *discord.Message) {
 	}}
 }
 
-// image is a rule that reads images in chanA.
+// image is a rule of chanA that reads images.
 func image(name, pattern, response string) RuleInput {
 	in := input(name, pattern, response)
-	in.ImagesIn = []snowflake.ID{chanA}
+	in.OnlyIn, in.ReadImages = []snowflake.ID{chanA}, true
 	return in
 }
 
@@ -171,7 +173,6 @@ func TestImageAnswers(t *testing.T) {
 	e := newEnv(t)
 	in := image("blocked", "Failed to bypass Cloudflare", "{mention} open it in WebView")
 	in.DeleteMessage = true
-	in.OnlyIn = []snowflake.ID{chanB} // for text
 	id := e.add(in)
 	e.add(input("text only", "Cloudflare", "no"))
 	e.images.says("Failed to bypass", "Cloudflare")
@@ -617,27 +618,30 @@ func ruleJSON(tb testing.TB, in Test) string {
 	return string(b)
 }
 
+// png starts as a PNG, which is how the test tells an image from a log.
+const png = "\x89PNG\r\n\x1a\n"
+
 func TestSectionTestImage(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.seedExtensions()
 	in := Test{MatchType: MatchRegex, Pattern: `error (\d+)`, Response: "{user}: {1}", ShowExtension: true}
 	e.images.says("Example Scans", "HTTP ERROR 403")
-	got := decode[Tested](t, e.uploadTest([2]string{ImageTestRule, ruleJSON(t, in)}, [2]string{ImageTestFile, "png"}), http.StatusOK)
+	got := decode[Tested](t, e.uploadTest([2]string{ImageTestRule, ruleJSON(t, in)}, [2]string{ImageTestFile, png}), http.StatusOK)
 	want := Tested{
 		Matches: true, Response: `view\_er: 403`, Extension: exampleLine,
 		Captures: []Capture{{Keys: []string{"0"}, Value: "ERROR 403", Took: true}, {Keys: []string{"1"}, Value: "403", Took: true}},
-		Lines:    []ReadLine{{Text: "Example Scans", Confidence: 0.9}, {Text: "HTTP ERROR 403", Confidence: 0.9}},
+		Lines:    []ReadLine{{Text: "Example Scans", Confidence: new(0.9)}, {Text: "HTTP ERROR 403", Confidence: new(0.9)}},
 	}
-	if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tested %+v\nwant %+v", got, want)
 	}
-	if len(e.images.read) != 1 || string(e.images.read[0]) != "png" {
+	if len(e.images.read) != 1 || string(e.images.read[0]) != png {
 		t.Errorf("read %q", e.images.read)
 	}
 	in.ShowExtension = false
 	in.Pattern = "nothing"
-	got = decode[Tested](t, e.uploadTest([2]string{ImageTestFile, "png"}, [2]string{ImageTestRule, ruleJSON(t, in)}), http.StatusOK)
+	got = decode[Tested](t, e.uploadTest([2]string{ImageTestFile, png}, [2]string{ImageTestRule, ruleJSON(t, in)}), http.StatusOK)
 	if got.Matches || got.Extension != "" || got.Captures == nil || len(got.Lines) != 2 {
 		t.Errorf("without a match %+v", got)
 	}
@@ -653,7 +657,7 @@ func TestSectionTestImageRefusals(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	good := ruleJSON(t, Test{MatchType: MatchRegex, Pattern: "x", Response: "y"})
-	file := [2]string{ImageTestFile, "png"}
+	file := [2]string{ImageTestFile, png}
 	check := func(name string, status int, code, message string, parts ...[2]string) {
 		t.Helper()
 		body := decode[webapi.Envelope](t, e.uploadTest(parts...), status).Error
@@ -668,16 +672,16 @@ func TestSectionTestImageRefusals(t *testing.T) {
 	check("unknown part", 400, webapi.CodeBadRequest, "", [2]string{"x", "y"})
 	check("not JSON", 400, webapi.CodeBadRequest, "", [2]string{ImageTestRule, "{"}, file)
 	check("unknown member", 400, webapi.CodeBadRequest, "", [2]string{ImageTestRule, `{"x":1}`}, file)
-	check("too big", 409, CodeRefused, "Image over 8 MiB.", [2]string{ImageTestFile, strings.Repeat("x", imagetext.MaxBytes+1)})
-	check("match type", 422, webapi.CodeValidation, "Match type can't read images.",
+	check("too big", 409, CodeRefused, "File over 8 MiB.", [2]string{ImageTestFile, strings.Repeat("x", imagetext.MaxBytes+1)})
+	check("match type", 422, webapi.CodeValidation, "Match type can't read images or logs.",
 		[2]string{ImageTestRule, ruleJSON(t, Test{MatchType: MatchExact, Pattern: "HTTP error"})}, file)
-	check("pattern", 422, webapi.CodeValidation, "Pattern for images under 8 letters and digits.",
+	check("pattern", 422, webapi.CodeValidation, "Pattern for images and logs under 8 letters and digits.",
 		[2]string{ImageTestRule, ruleJSON(t, Test{MatchType: MatchWord, Pattern: "error"})}, file)
 	if len(e.images.read) != 0 {
 		t.Errorf("%d images read", len(e.images.read))
 	}
 	for err, message := range map[error]string{
-		imagetext.ErrRefused: "Image unreadable.", imagetext.ErrBusy: "Image reader busy.", imagetext.ErrNotRunning: "Image reader not running.",
+		imagetext.ErrRefused: "File unreadable.", imagetext.ErrBusy: "Image reader busy.", imagetext.ErrNotRunning: "Image reader not running.",
 	} {
 		e.images.err = fmt.Errorf("read: %w", err)
 		check(message, 409, CodeRefused, message, [2]string{ImageTestRule, good}, file)
@@ -712,19 +716,21 @@ func TestImageRuleSaved(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	in := image("a", "HTTP error 403", "x")
-	in.ShowExtension = true
+	in.ShowExtension, in.ReadLogs = true, true
 	r, _ := get[Rule](e, request{method: http.MethodPost, pattern: PathRules, body: in})
-	if !slices.Equal(r.ImagesIn, []snowflake.ID{chanA}) || !r.ShowExtension {
+	if !r.ReadImages || !r.ReadLogs || !r.ShowExtension {
 		t.Errorf("created %+v", r)
 	}
-	in.ImagesIn, in.ShowExtension = nil, false
+	in.ReadImages, in.ReadLogs, in.ShowExtension = false, false, false
 	r, _ = get[Rule](e, request{method: http.MethodPatch, pattern: PathRule, id: r.ID, body: EditRule{Rule: in, BaseUpdatedAt: r.UpdatedAt}})
-	if r.ImagesIn == nil || len(r.ImagesIn) != 0 || r.ShowExtension {
+	if r.ReadImages || r.ReadLogs || r.ShowExtension {
 		t.Errorf("edited %+v", r)
 	}
 	e.add(image("b", "HTTP error 403", "x"))
+	e.add(logRule("c", "HTTP error 403", "x"))
 	page, _ := get[Rules](e, request{method: http.MethodGet, pattern: PathRules})
-	if len(page.Items) != 2 || page.Items[0].ReadsImages || !page.Items[1].ReadsImages {
+	if len(page.Items) != 3 || page.Items[0].ReadImages || page.Items[0].ReadLogs || !page.Items[1].ReadImages || page.Items[1].ReadLogs ||
+		page.Items[2].ReadImages || !page.Items[2].ReadLogs {
 		t.Errorf("list %+v", page.Items)
 	}
 }

@@ -1,4 +1,4 @@
-import { Ban, Image, Plus, Tag } from "lucide-react";
+import { Ban, FileText, Image, Plus, Tag } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -82,7 +82,7 @@ export function RulesPage() {
   );
 }
 
-/** A rule in the list: its name (opening it), match type, a mark when it reads images, uses and switch (a badge for a viewer
+/** A rule in the list: its name (opening it), match type, marks when it reads images and logs, uses and switch (a badge for a viewer
  * who can't change it), its pattern, the response's start or its tag, and the roles it is not for. */
 const RuleItem = memo(function RuleItem({
   r,
@@ -106,10 +106,17 @@ const RuleItem = memo(function RuleItem({
             {r.name}
           </Link>
           <Badge variant="outline">{t(typeLabel(r.matchType))}</Badge>
-          {r.readsImages && (
+          {r.readImages && (
             <Image
               role="img"
               aria-label={t("autoresp.readsImages")}
+              className="size-4 text-muted-foreground"
+            />
+          )}
+          {r.readLogs && (
+            <FileText
+              role="img"
+              aria-label={t("autoresp.readsLogs")}
               className="size-4 text-muted-foreground"
             />
           )}

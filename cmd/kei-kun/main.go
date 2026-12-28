@@ -316,7 +316,7 @@ type builtHost struct {
 	shadow  *shadowlog.Service
 	sync    *cmdsync.Module
 	chain   []core.Trigger    // the message steps, in order
-	takers  []imagetext.Taker // who may want an image's text, in order
+	takers  []imagetext.Taker // who may want a file's text, in order
 	data    *memberData
 	started func(ctx context.Context)
 }
@@ -472,7 +472,7 @@ type featureDeps struct {
 
 // featureModules builds the feature modules in their modes through fb and hands the image reader its takers:
 // mods in the order they register, chain their message steps and the image reader's, takers who may want an
-// image's text in the order they get it, pages their dashboard sections in navigation order (ADR 0013 §2).
+// file's text in the order they get it, pages their dashboard sections in navigation order (ADR 0013 §2).
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, takers []imagetext.Taker, pages []webapi.Provider) {
 	moderation := modModule(fb, d)
 	logging := modlogModule(fb, d, nativeCases(moderation))
@@ -519,7 +519,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 			pages = append(pages, f.page)
 		}
 	}
-	// An image's text goes to the rules, then to the hints.
+	// A file's text goes to the rules, then to the hints.
 	for _, f := range []built{auto, gh} {
 		if t, ok := f.step.(imagetext.Taker); ok {
 			takers = append(takers, t)

@@ -13,19 +13,19 @@ import (
 	"github.com/hazptr/kei-kun/internal/imagetext"
 )
 
-// The matcher for the text read in an image (ADR 0028 §5). A reader loses spaces, accents and
+// The matcher for the text read in an image or a log (ADR 0028 §5). A reader loses spaces, accents and
 // punctuation and breaks a phrase over two lines, so word and contains compare letters and digits
 // only; no wrong letter is forgiven.
 
 const (
 	// minImagePattern is how many letters and digits a word or contains pattern needs to be looked
-	// for in images: a short one is on every screen.
+	// for in images and logs: a short one is on every screen.
 	minImagePattern = 8
-	// maxImageCapture is how many characters of a capture an answer to an image repeats.
+	// maxImageCapture is how many characters of a capture an answer to a file repeats.
 	maxImageCapture = 100
 )
 
-// imageMatcher is a pattern as looked for in images. Safe for concurrent use.
+// imageMatcher is a pattern as looked for in images and logs. Safe for concurrent use.
 type imageMatcher struct {
 	kind    Match
 	literal string         // word, contains: reduced
@@ -52,7 +52,7 @@ func compileImage(kind Match, pattern string) (imageMatcher, core.Msg) {
 	return imageMatcher{kind: kind, literal: lit}, core.Msg{}
 }
 
-// imageSubject is an image's text as image matchers compare it.
+// imageSubject is an image's or a log's text as image matchers compare it.
 type imageSubject struct {
 	text    string // the lines joined, in NFC
 	head    string // what a regex reads, as a message's
@@ -151,20 +151,24 @@ func (m *imageMatcher) captures(s *imageSubject) captures {
 	return captures{names: m.re.SubexpNames(), text: s.head, at: m.re.FindStringSubmatchIndex(s.head), image: true}
 }
 
-// readsImages reports whether r reads images posted in p.
-func (r *rule) readsImages(p place) bool {
-	return p.in(r.imagesIn) && !r.keptFrom(p)
+// reads reports whether r reads the files from from posted in p.
+func (r *rule) reads(from imagetext.Source, p place) bool {
+	on := r.readImages
+	if from == imagetext.FromLog {
+		on = r.readLogs
+	}
+	return on && r.allowed(p)
 }
 
-// readsImages reports whether any rule reads images posted in p.
-func (set *ruleset) readsImages(p place) bool {
-	return set.images > 0 && slices.ContainsFunc(set.rules, func(r *rule) bool { return r.readsImages(p) })
+// reads reports whether any rule reads the files from from posted in p.
+func (set *ruleset) reads(from imagetext.Source, p place) bool {
+	return slices.ContainsFunc(set.rules, func(r *rule) bool { return r.reads(from, p) })
 }
 
-// findImage is the first rule reading images in p that matches s; nil for none.
-func (set *ruleset) findImage(s *imageSubject, p place) *rule {
+// findIn is the first rule that reads files from from in p and matches s, one's text; nil for none.
+func (set *ruleset) findIn(from imagetext.Source, s *imageSubject, p place) *rule {
 	for _, r := range set.rules {
-		if r.readsImages(p) && r.image.match(s) {
+		if r.reads(from, p) && r.image.match(s) {
 			return r
 		}
 	}

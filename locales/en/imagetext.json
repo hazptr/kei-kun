@@ -31,7 +31,7 @@
   },
   "health.late": "Too late",
   "@health.late": {
-    "description": "Health figure: images given up because reading them took too long."
+    "description": "Health figure: images and log files given up because reading them took too long."
   },
   "health.several": "Several images",
   "@health.several": {
@@ -41,12 +41,20 @@
   "@health.version": {
     "description": "Health figure: the version of the image reader."
   },
-  "health.images": "Images",
-  "@health.images": {
-    "description": "Health: the queue of images waiting to be read."
+  "health.logs": "Logs read",
+  "@health.logs": {
+    "description": "Health figure: log files (text files) members attached whose start was read since the bot started."
+  },
+  "health.files": "Files",
+  "@health.files": {
+    "description": "Health: the queue of messages whose image or log file waits to be read."
   },
   "privacy.reads": "The bot can also read the text in images. That happens on its own machine, and the text isn't kept.",
   "@privacy.reads": {
     "description": "Public privacy page, under what the bot reads."
+  },
+  "privacy.reads_logs": "The bot can also read the start of text files. The text isn't kept.",
+  "@privacy.reads_logs": {
+    "description": "Public privacy page, under what the bot reads: text files members attach, such as an app's log."
   }
 }

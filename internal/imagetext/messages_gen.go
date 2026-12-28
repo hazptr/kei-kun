@@ -4,11 +4,11 @@ package imagetext
 
 import "github.com/hazptr/kei-kun/internal/core"
 
-// msgHealthImages: "Images"
-func msgHealthImages() core.Msg {
+// msgHealthFiles: "Files"
+func msgHealthFiles() core.Msg {
 	return core.Msg{
-		ID:      "imagetext.health.images",
-		Pattern: "Images",
+		ID:      "imagetext.health.files",
+		Pattern: "Files",
 	}
 }
 
@@ -17,6 +17,14 @@ func msgHealthLate() core.Msg {
 	return core.Msg{
 		ID:      "imagetext.health.late",
 		Pattern: "Too late",
+	}
+}
+
+// msgHealthLogs: "Logs read"
+func msgHealthLogs() core.Msg {
+	return core.Msg{
+		ID:      "imagetext.health.logs",
+		Pattern: "Logs read",
 	}
 }
 
@@ -97,5 +105,13 @@ func msgPrivacyReads() core.Msg {
 	return core.Msg{
 		ID:      "imagetext.privacy.reads",
 		Pattern: "The bot can also read the text in images. That happens on its own machine, and the text isn't kept.",
+	}
+}
+
+// msgPrivacyReadsLogs: "The bot can also read the start of text files. The text isn't kept."
+func msgPrivacyReadsLogs() core.Msg {
+	return core.Msg{
+		ID:      "imagetext.privacy.reads_logs",
+		Pattern: "The bot can also read the start of text files. The text isn't kept.",
 	}
 }

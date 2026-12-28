@@ -25,7 +25,7 @@ describe("the shadow log", () => {
   it("says what each feature would have done, where and to whom", async () => {
     const { api } = entriesApi({ [entriesUrl]: entries(everything) });
     render(api);
-    const [ups, roles, refs, timeout, auto, tag] = await foundRows();
+    const [ups, roles, refs, timeout, auto, log, tag] = await foundRows();
     expect(ups?.textContent).toMatch(/Levels#help.*anaLevel 5.*boLevel 12.*Level-up/);
     expect(roles?.textContent).toMatch(/boLevel 10.*Role change\+ Regular− 77/);
     expect(hrefs(roles)).toEqual(["/m/levels", `/members/${bo}`]);
@@ -34,6 +34,7 @@ describe("the shadow log", () => {
     expect(timeout?.textContent).toMatch(/Timeout10mDelete: 3/);
     expect(auto?.textContent).toMatch(/#404/);
     expect(auto?.textContent).toMatch(/Auto response403 errorDelete messageImagePrivate channel/);
+    expect(log?.textContent).toMatch(/Auto responseKnown crashLog/);
     expect(tag?.textContent).toMatch(/!faq pleaseTagfaqRead the pinned message\./);
     expect(hrefs(tag)).toEqual([
       "/m/tags",

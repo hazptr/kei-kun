@@ -75,7 +75,7 @@ type peopleResolver interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
-// imageService reads the text in images (imagetext.Service).
+// imageService reads the text in images (imagetext.Service); a log needs none.
 type imageService interface {
 	State() imagetext.State
 	Read(ctx context.Context, img []byte) (imagetext.Text, error)
@@ -130,7 +130,7 @@ type Module struct {
 	cool    *reply.Cooldowns[coolKey]
 	shadow  reply.Throttle // Shadow's "would answer" lines
 	deletes reply.Throttle // the "message not deleted" warnings
-	testing chan struct{}  // holds a token per image test running
+	testing chan struct{}  // holds a token per file test running
 	queue   *actionq.Queue // the responses, off the chain, keyed by channel
 	size    func(any) int64
 	would   shadowLog
@@ -307,16 +307,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		}
 		h.AddAll(bad)
 		h.AddAll(m.untagged(set))
-		if set.images > 0 {
-			h.Figure(msgHealthImages(), core.Count(set.images))
-			switch m.images.State() {
-			case imagetext.StateRunning:
-			case imagetext.StateNoAVX2:
-				h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNoAvx2()})
-			default:
-				h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNotRead()})
-			}
-		}
+		m.reportFiles(&h, set)
 	}
 	if n := m.deleteFails.Load(); n > 0 {
 		h.Headline(msgHealthNotDeleted(), core.Count(n))
@@ -327,6 +318,23 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	h.Technical(msgHealthAccessMisses(), m.accessMisses.Load())
 	m.queue.Report(ctx, &h, msgHealthReplies())
 	return h
+}
+
+// reportFiles adds how many of set's rules read images and logs, and what keeps images from being read.
+func (m *Module) reportFiles(h *core.Health, set *ruleset) {
+	if set.images > 0 {
+		h.Figure(msgHealthImages(), core.Count(set.images))
+		switch m.images.State() {
+		case imagetext.StateRunning:
+		case imagetext.StateNoAVX2:
+			h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNoAvx2()})
+		default:
+			h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNotRead()})
+		}
+	}
+	if set.logs > 0 {
+		h.Figure(msgHealthLogs(), core.Count(set.logs))
+	}
 }
 
 // untagged is a problem for each rule of set whose tag can't answer.

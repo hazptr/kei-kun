@@ -49,6 +49,8 @@ interface FieldsProps {
   readonly errors: FieldErrors;
   /** The saved rule's tag; null for none. */
   readonly tag: TagRef | null;
+  /** Whether the saved rule reads images. */
+  readonly readsImages: boolean;
   readonly onChange: (change: Partial<RuleInput>) => void;
 }
 
@@ -60,7 +62,7 @@ const offers = {
 } as const;
 
 /** Every field of a rule. */
-export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
+export function RuleFields({ id, value, tag, readsImages, errors, onChange }: FieldsProps) {
   const at = (field: keyof RuleInput) => `${id}-${field}`;
   const text = (field: "name" | "pattern" | "response", count: number, max: number) => ({
     id: at(field),
@@ -72,6 +74,7 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
   const name = chars(value.name.trim());
   const pattern = chars(value.pattern);
   const response = value.response.length;
+  const reader = useImageReader();
   const regex = value.matchType === MatchRegex;
   return (
     <>
@@ -184,11 +187,25 @@ export function RuleFields({ id, value, tag, errors, onChange }: FieldsProps) {
           value={value.notForRoles}
           onChange={(notForRoles) => onChange({ notForRoles })}
         />
-        <ImagesField
-          {...labelled("imagesIn")}
-          value={value.imagesIn}
-          onChange={(imagesIn) => onChange({ imagesIn })}
-        />
+        <div className="grid grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Check
+              id={at("readImages")}
+              label={t("autoresp.readImages")}
+              value={value.readImages}
+              disabled={!value.readImages && !readsImages && reader !== ReaderStateRunning}
+              note={`${at("readImages")}-reader`}
+              onChange={(readImages) => onChange({ readImages })}
+            />
+            <ReaderStatus id={`${at("readImages")}-reader`} />
+          </div>
+          <Check
+            id={at("readLogs")}
+            label={t("autoresp.readLogs")}
+            value={value.readLogs}
+            onChange={(readLogs) => onChange({ readLogs })}
+          />
+        </div>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Labelled {...labelled("cooldown")} label={t("autoresp.cooldown")}>
@@ -247,12 +264,10 @@ export function useChannels() {
 function ChannelsField({
   label,
   empty,
-  addDisabled,
   ...field
 }: ListFieldProps & {
   readonly label: string;
   readonly empty: string;
-  readonly addDisabled?: boolean | undefined;
 }) {
   const channels = useChannels();
   return (
@@ -261,7 +276,6 @@ function ChannelsField({
       label={label}
       empty={empty}
       max={MaxChannels}
-      addDisabled={addDisabled}
       kind={channelsKind(channels.data?.channels ?? [], [], listStatus(channels))}
     />
   );
@@ -286,23 +300,6 @@ export function ReaderStatus({ id }: { readonly id?: string }) {
         {t(readerLabel(state))}
       </p>
     )
-  );
-}
-
-/** The channels whose images a rule reads. Without a reader none can be added; those it has stay
- * until they are removed. */
-function ImagesField(field: ListFieldProps) {
-  const state = useImageReader();
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <ChannelsField
-        {...field}
-        label={t("autoresp.imagesIn")}
-        empty={t("autoresp.off")}
-        addDisabled={state !== ReaderStateRunning}
-      />
-      <ReaderStatus />
-    </div>
   );
 }
 

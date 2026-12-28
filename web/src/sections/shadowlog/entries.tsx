@@ -224,6 +224,9 @@ function tagsOf(kind: string, d: Detail): string[] {
   if (d.image === true) {
     out.push(t("shadowlog.image"));
   }
+  if (d.log === true) {
+    out.push(t("shadowlog.log"));
+  }
   if (d.private === true) {
     out.push(t("shadowlog.private"));
   }

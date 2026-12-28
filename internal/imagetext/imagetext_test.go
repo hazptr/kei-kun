@@ -52,10 +52,20 @@ func (f *fakeReader) read() []string {
 	return append([]string(nil), f.reads...)
 }
 
-// fakeCDN serves every URL as an image that says the URL, after a while.
+// fakeCDN serves every URL as an image or a log that says the URL, after a while.
 type fakeCDN struct {
-	takes time.Duration
-	err   error
+	takes, logTakes time.Duration
+	err, logErr     error
+}
+
+func (f *fakeCDN) FetchPrefix(ctx context.Context, rawURL string, n int64) ([]byte, error) {
+	if err := pause(ctx, f.logTakes); err != nil {
+		return nil, err
+	}
+	if n != 16<<10 {
+		return nil, errors.New("wrong size")
+	}
+	return []byte(rawURL), f.logErr
 }
 
 func (f *fakeCDN) Fetch(ctx context.Context, rawURL string, maxSize int64) ([]byte, error) {
@@ -100,11 +110,11 @@ func running(t *testing.T, r *fakeReader, cdn *fakeCDN) (s *Service, stop func()
 // submit gives s an image of author posted age ago and returns where its text arrives.
 func submit(s *Service, author snowflake.ID, url string, age time.Duration) (<-chan Text, bool) {
 	c := make(chan Text, 2)
-	take := func(_ context.Context, text Text) bool {
+	take := Take{Image: true, Read: func(_ context.Context, _ Source, text Text) bool {
 		c <- text
 		return true
-	}
-	ok := s.submit(&job{img: image{url: url, author: author, posted: time.Now().Add(-age)}, takes: []func(context.Context, Text) bool{take}})
+	}}
+	ok := s.submit(&job{image: url, author: author, posted: time.Now().Add(-age), takes: []Take{take}})
 	return c, ok
 }
 
@@ -173,11 +183,13 @@ func btoi(b bool) int {
 	return 0
 }
 
-// taker wants every image, or none, and records what it is asked and handed.
+// taker wants every image and log, or none, and records what it is asked and handed.
 type taker struct {
 	name    string
-	wants   bool
+	wants   bool // images
+	logs    bool // logs too
 	answers bool
+	only    Source // it answers these only; 0: any
 	log     *calls
 }
 
@@ -201,15 +213,12 @@ func (c *calls) take() string {
 	return out
 }
 
-func (k *taker) TakeImage(*core.Message) func(context.Context, Text) bool {
+func (k *taker) TakeText(*core.Message) Take {
 	k.log.add(k.name + "?")
-	if !k.wants {
-		return nil
-	}
-	return func(_ context.Context, text Text) bool {
-		k.log.add(k.name + "=" + text.Lines[0].Text)
-		return k.answers
-	}
+	return Take{Log: k.logs, Image: k.wants, Read: func(_ context.Context, from Source, text Text) bool {
+		k.log.add(k.name + "=" + textOf(text))
+		return k.answers && (k.only == 0 || k.only == from)
+	}}
 }
 
 // posted is author's message with a screenshot whose text is name.
@@ -218,6 +227,150 @@ func posted(author snowflake.ID, name string) *core.Message {
 	return &core.Message{Event: discordtest.GuildMessage(discordtest.Client(&discordtest.Rest{}), discord.Message{
 		Author: discord.User{ID: author}, CreatedAt: time.Now(), Attachments: []discord.Attachment{a},
 	})}
+}
+
+// postedLog is author's message with a log that says log and, unless "", a screenshot that says image.
+func postedLog(author snowflake.ID, log, image string) *core.Message {
+	msg := posted(author, image)
+	files := &msg.Event.Message.Attachments
+	if image == "" {
+		*files = nil
+	}
+	*files = append(*files, logFile("a.txt", func(a *discord.Attachment) { a.URL = log }))
+	return msg
+}
+
+// TestStepLog: the log of a message is read first, with or without a reader, and its image only when
+// nobody answered the log, or it couldn't be read. A taker is handed only what it wants.
+func TestStepLog(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("broken")
+	rules := func(only Source) *taker { return &taker{name: "a", wants: true, logs: true, answers: true, only: only} }
+	none := func() *taker { return &taker{name: "a", wants: true, logs: true} }
+	hints := func() *taker { return &taker{name: "b", wants: true, answers: true} }
+	for name, tt := range map[string]struct {
+		log, image string
+		takers     []*taker
+		state      State
+		cdn        fakeCDN
+		want       string
+		logs, read int64
+		failed     int64
+	}{
+		"a log alone":                    {log: "l", takers: []*taker{none(), hints()}, state: StateRunning, want: "a? b? a=l", logs: 1},
+		"the log answers":                {log: "l", image: "i", takers: []*taker{rules(0), hints()}, state: StateRunning, want: "a? b? a=l", logs: 1},
+		"the image answers":              {log: "l", image: "i", takers: []*taker{rules(FromImage), hints()}, state: StateRunning, want: "a? b? a=l a=i", logs: 1, read: 1},
+		"a hint from the image":          {log: "l", image: "i", takers: []*taker{none(), hints()}, state: StateRunning, want: "a? b? a=l a=i b=i", logs: 1, read: 1},
+		"only the image wanted":          {log: "l", image: "i", takers: []*taker{hints()}, state: StateRunning, want: "b? b=i", read: 1},
+		"a log nobody wants":             {log: "l", takers: []*taker{hints()}, state: StateRunning, want: "b?"},
+		"no reader":                      {log: "l", image: "i", takers: []*taker{none(), hints()}, state: StateNotRunning, want: "a? b? a=l", logs: 1},
+		"no text in the log":             {log: logMarker, image: "i", takers: []*taker{none()}, state: StateRunning, want: "a? a= a=i", logs: 1, read: 1},
+		"a binary file":                  {log: "\x00", image: "i", takers: []*taker{none()}, state: StateRunning, want: "a? a=i", read: 1, failed: 1},
+		"the log's download fails":       {log: "l", image: "i", takers: []*taker{rules(0)}, state: StateRunning, cdn: fakeCDN{logErr: broken}, want: "a? a=i", read: 1, failed: 1},
+		"the log's download hangs a bit": {log: "l", image: "i", takers: []*taker{none()}, state: StateRunning, cdn: fakeCDN{logTakes: 9 * time.Second}, want: "a? a=l a=i", logs: 1, read: 1},
+		"both fail":                      {log: "l", image: "i", takers: []*taker{none()}, state: StateRunning, cdn: fakeCDN{logErr: broken, err: broken}, want: "a?", failed: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, stop := running(t, &fakeReader{}, &tt.cdn)
+				defer stop()
+				s.state = tt.state
+				log := &calls{}
+				takers := make([]Taker, len(tt.takers))
+				for i, k := range tt.takers {
+					k.log, takers[i] = log, k
+				}
+				s.SetTakers(takers...)
+				if v, err := s.OnMessage(t.Context(), postedLog(1, tt.log, tt.image)); v != core.Pass || err != nil {
+					t.Errorf("OnMessage = %v, %v", v, err)
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if got := log.take(); got != tt.want {
+					t.Errorf("%q, want %q", got, tt.want)
+				}
+				if st := &s.stats; st.logs != tt.logs || st.read != tt.read || st.failed != tt.failed || st.late != 0 || len(st.lates) > 1 {
+					t.Errorf("counted %+v", st)
+				}
+			})
+		})
+	}
+}
+
+// TestLogNotTextQuiet: a file that isn't text is the member's, no warning; a failed download is one.
+func TestLogNotTextQuiet(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		err  error
+		warn bool
+	}{{"not text", errNotText, false}, {"download", errors.New("broken"), true}} {
+		var out strings.Builder
+		s := New(Deps{Now: time.Now, Log: slog.New(slog.NewTextHandler(&out, nil))}) // from info on
+		s.finish(t.Context(), &job{}, FromLog, Text{}, 0, tt.err)
+		if got := strings.Contains(out.String(), "level=WARN"); got != tt.warn || !tt.warn && out.Len() != 0 {
+			t.Errorf("%s: logged %q", tt.name, out.String())
+		}
+	}
+}
+
+// TestLogOnePerAuthor: a message with a log and an image takes one place and one turn of its author, and
+// a second file within 15 s isn't read.
+func TestLogOnePerAuthor(t *testing.T) {
+	t.Parallel()
+	log := &calls{}
+	s := New(Deps{Now: time.Now, Log: slog.New(slog.DiscardHandler)})
+	s.state = StateRunning
+	s.SetTakers(&taker{name: "a", wants: true, logs: true, log: log})
+	for _, msg := range []*core.Message{postedLog(1, "l", "i"), postedLog(1, "l", ""), posted(1, "i")} {
+		if _, err := s.OnMessage(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.queue) != 1 {
+		t.Errorf("%d queued, want 1", len(s.queue))
+	}
+}
+
+// TestLogLate: a message too old has neither file read, and is counted once.
+func TestLogLate(t *testing.T) {
+	t.Parallel()
+	for _, image := range []string{"", "i"} {
+		synctest.Test(t, func(t *testing.T) {
+			r, log := &fakeReader{}, &calls{}
+			s, stop := running(t, r, &fakeCDN{})
+			defer stop()
+			s.SetTakers(&taker{name: "a", wants: true, logs: true, log: log})
+			msg := postedLog(1, "l", image)
+			msg.Event.Message.CreatedAt = time.Now().Add(-31 * time.Second)
+			if _, err := s.OnMessage(t.Context(), msg); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := log.take(); got != "a?" || len(r.read()) != 0 || s.stats.late != 1 || len(s.stats.lates) != btoi(image != "") {
+				t.Errorf("%q, counted %+v", got, s.stats)
+			}
+		})
+	}
+}
+
+// TestLogHoldsNoTurn: the reader is free for others while a log is still downloading.
+func TestLogHoldsNoTurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, stop := running(t, &fakeReader{}, &fakeCDN{logTakes: 8 * time.Second})
+		defer stop()
+		s.SetTakers(&taker{name: "a", wants: true, logs: true, log: &calls{}})
+		if _, err := s.OnMessage(t.Context(), postedLog(1, "l", "i")); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		start := time.Now()
+		if _, err := s.Read(t.Context(), []byte("now")); err != nil || time.Since(start) != 0 {
+			t.Errorf("Read: %v after %v, want at once", err, time.Since(start))
+		}
+	})
 }
 
 // TestStepShares: a message's image is read once for all who want it, who get the text in their order
@@ -344,14 +497,11 @@ func TestStepAsksNobody(t *testing.T) {
 	}
 }
 
-func TestSubmitRefuses(t *testing.T) {
+func TestReadNotRunning(t *testing.T) {
 	t.Parallel()
 	for _, state := range []State{StateNotRunning, StateNoAVX2} {
 		s := New(Deps{Now: time.Now, Log: slog.New(slog.DiscardHandler)})
 		s.state = state
-		if _, ok := submit(s, 1, "img", 0); ok {
-			t.Errorf("taken while %v", state)
-		}
 		if _, err := s.Read(t.Context(), []byte("img")); !errors.Is(err, ErrNotRunning) {
 			t.Errorf("Read while %v: %v, want ErrNotRunning", state, err)
 		}
@@ -526,8 +676,8 @@ func TestCheck(t *testing.T) {
 func TestJobs(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	if n := len(New(Deps{Now: time.Now, Log: log}).Jobs()); n != 0 {
-		t.Errorf("%d jobs without a socket", n)
+	if n := len(New(Deps{Now: time.Now, Log: log}).Jobs()); n != 1 {
+		t.Errorf("%d jobs without a socket, want 1", n)
 	}
 	if n := len(New(Deps{Socket: "/run/ocr/ocr.sock", Now: time.Now, Log: log}).Jobs()); n != 2 {
 		t.Errorf("%d jobs with a socket, want 2", n)
@@ -539,18 +689,22 @@ func TestHealth(t *testing.T) {
 	s := New(Deps{Now: time.Now, Log: slog.New(slog.DiscardHandler)})
 	s.state = StateRunning
 	for i := range recent - 5 {
-		s.stats.add(time.Duration(i)*10*time.Millisecond, nil)
+		s.stats.add(FromImage, time.Duration(i)*10*time.Millisecond, nil)
 	}
-	s.stats.add(0, errors.New("broken"))
+	s.stats.add(FromImage, 0, errors.New("broken"))
 	for range 5 {
-		s.stats.add(0, ErrLate)
+		s.stats.add(FromImage, 0, ErrLate)
+	}
+	s.stats.add(FromLog, 0, nil)
+	for range recent {
+		s.stats.add(FromLog, 0, ErrLate) // no sign of a slow reader
 	}
 	s.stats.full, s.stats.several = 3, 2
 	some := s.Health(t.Context())
 	if len(some.Problems) != 0 {
 		t.Errorf("health %s, want OK", healthtest.Text(&some))
 	}
-	s.stats.add(0, ErrLate) // the sixth of the last 50
+	s.stats.add(FromImage, 0, ErrLate) // the sixth of the last 50
 	slow := s.Health(t.Context())
 	if slow.Worst() != core.StateDegraded {
 		t.Errorf("health %s, want slow", healthtest.Text(&slow))
@@ -561,7 +715,7 @@ func TestHealth(t *testing.T) {
 		{Name: "slow", Health: slow},
 	})
 	for range recent {
-		s.stats.add(time.Second, nil)
+		s.stats.add(FromImage, time.Second, nil)
 	}
 	if h := s.Health(t.Context()); h.Worst() != core.StateOK || len(s.stats.times) != recent || len(s.stats.lates) != recent {
 		t.Errorf("health %v with %d times and %d lates kept, want ok and the last %d", h.Worst(), len(s.stats.times), len(s.stats.lates), recent)

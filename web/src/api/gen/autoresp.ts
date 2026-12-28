@@ -30,9 +30,9 @@ export const PathEnabled = "/rules/{id}/enabled";
  */
 export const PathTest = "/test";
 /**
- * PathTestImage checks an image against an unsaved rule (POST, multipart: ImageTestRule and ImageTestFile
- * parts), answered with Tested; it keeps nothing. 409 refused while the reader is busy or
- * not running, or for an image it doesn't read.
+ * PathTestImage checks an image or a log against an unsaved rule (POST, multipart: ImageTestRule and
+ * ImageTestFile parts), answered with Tested; it keeps nothing. 409 refused for a file that can't be
+ * read, and for an image while the reader is busy or not running.
  */
 export const PathTestImage = "/test-image";
 /**
@@ -75,9 +75,9 @@ export interface ImportForm {
   replace: boolean; // a stored rule that differs gets the file's fields
 }
 export const ImageTestRule = "rule"; // a Test as JSON, its message not read
-export const ImageTestFile = "file"; // the image, at most 8 MiB: a PNG, JPEG or WebP
+export const ImageTestFile = "file"; // at most 8 MiB: a PNG, JPEG or WebP, or a text file, of which the start is read
 /**
- * The image test's parts (PathTestImage).
+ * The file test's parts (PathTestImage).
  */
 export type ImageTest = typeof ImageTestRule | typeof ImageTestFile;
 /**
@@ -86,7 +86,7 @@ export type ImageTest = typeof ImageTestRule | typeof ImageTestFile;
  */
 export const MaxImportFile = 32 << 20;
 /**
- * CodeRefused is the error code the import and the image test add to webapi's: a file that can't be
+ * CodeRefused is the error code the import and the file test add to webapi's: a file that can't be
  * read, 409, its message the reason.
  */
 export const CodeRefused = "refused";
@@ -173,7 +173,8 @@ export interface RuleRow {
    */
   tag: TagRef | null;
   notForRoles: string[]; // as Rule's
-  readsImages: boolean;
+  readImages: boolean;
+  readLogs: boolean;
   uses: number /* int64 */;
   enabled: boolean;
   updatedAt: string; // as Rule's
@@ -211,10 +212,11 @@ export interface RuleInput {
   cooldown: string;
   enabled: boolean;
   /**
-   * ImagesIn are the channels whose images the rule reads too, whatever OnlyIn and NotIn say;
-   * empty: none. Not for exact and starts_with.
+   * ReadImages has the rule look for its pattern in the text of images too, ReadLogs in the start of log
+   * files, both where it answers. Not for exact and starts_with.
    */
-  imagesIn: string[];
+  readImages: boolean;
+  readLogs: boolean;
   /**
    * ShowExtension ends the answer with a line about the one extension the message names.
    */
@@ -245,7 +247,8 @@ export interface Rule {
   deleteMessage: boolean;
   cooldown: string;
   enabled: boolean;
-  imagesIn: string[];
+  readImages: boolean;
+  readLogs: boolean;
   showExtension: boolean;
   uses: number /* int64 */;
   createdAt: string;
@@ -321,16 +324,19 @@ export interface Tested {
    */
   extension: string;
   /**
-   * Lines are what was read in the image, matched or not; empty for a message.
+   * Lines are what was read in the file, matched or not; empty for a message.
    */
   lines: ReadLine[];
 }
 /**
- * ReadLine is a line of text read in an image.
+ * ReadLine is a line of text read in a file.
  */
 export interface ReadLine {
   text: string;
-  confidence: number /* float64 */; // 0 to 1
+  /**
+   * Confidence is how sure the image reader is of it, 0 to 1; null in a log.
+   */
+  confidence: number | null;
 }
 /**
  * ReaderState is whether images are read.

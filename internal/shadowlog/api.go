@@ -77,6 +77,8 @@ type Detail struct {
 	Duration string `json:"duration,omitzero" tstype:",optional"`
 	// Image: the message's image led to it, not its text.
 	Image bool `json:"image,omitzero" tstype:",optional"`
+	// Log: the message's log file led to it, not its text.
+	Log bool `json:"log,omitzero" tstype:",optional"`
 	// Deleted: the message was deleted in Discord, so neither it nor the answer is kept any longer.
 	Deleted bool `json:"deleted,omitzero" tstype:",optional"`
 	// Private: @everyone can't read the channel, so neither the message nor the answer was kept.

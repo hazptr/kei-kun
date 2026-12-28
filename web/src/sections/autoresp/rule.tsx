@@ -71,7 +71,7 @@ export function NewRulePage() {
   }
   return (
     <RecordPage back={<Back />} title={t("autoresp.new")} form={form}>
-      <RuleForm form={form} tag={null} submitLabel={t("autoresp.create")} />
+      <RuleForm form={form} tag={null} readsImages={false} submitLabel={t("autoresp.create")} />
     </RecordPage>
   );
 }
@@ -123,6 +123,7 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
       <RuleForm
         form={form}
         tag={rule.tag}
+        readsImages={rule.readImages}
         submitLabel={t("autoresp.save")}
         notice={
           <ConflictNotice
@@ -148,9 +149,9 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
 }
 
 /** The fields whose refusal a change may end besides its own: the match type decides whether a
- * pattern is one, reading images what both may be, and a tag that the response isn't used. */
+ * pattern is one, reading images and logs what both may be, and a tag that the response isn't used. */
 function judgedWith(c: Partial<RuleInput>): (keyof RuleInput)[] {
-  if ("imagesIn" in c) {
+  if ("readImages" in c || "readLogs" in c) {
     return ["matchType", "pattern"];
   }
   if ("tagId" in c) {
@@ -164,12 +165,15 @@ function judgedWith(c: Partial<RuleInput>): (keyof RuleInput)[] {
 function RuleForm<T>({
   form,
   tag,
+  readsImages,
   submitLabel,
   notice,
 }: {
   readonly form: PageForm<T, RuleInput>;
   /** The saved rule's tag; null for none. */
   readonly tag: TagRef | null;
+  /** Whether the saved rule reads images. */
+  readonly readsImages: boolean;
   readonly submitLabel: string;
   readonly notice?: ReactNode;
 }) {
@@ -187,6 +191,7 @@ function RuleForm<T>({
             id={id}
             value={value}
             tag={tag}
+            readsImages={readsImages}
             errors={errors}
             onChange={(c) => form.change(c, judgedWith(c))}
           />

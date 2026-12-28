@@ -223,7 +223,7 @@ func TestCLIEditKeepsValues(t *testing.T) {
 	}
 	k.ok("autoresp", "add", "--name", "a, b", "--match", "word", "--pattern", "it's \"exactly\" this", "--ignore-case=false", "--resp="+awkward,
 		"--only-in", "channel:chat,"+other, "--not-in", other, "--not-for", "role:Mods", "--reply=false", "--delete-message", "--cooldown", "1h30m",
-		"--enabled=false", "--images-in", "channel:chat", "--show-extension")
+		"--enabled=false", "--read-images", "--read-logs", "--show-extension")
 	k.ok("sticky", "add", "--channel", "channel:chat", "--embed", embed, "--quiet", "45s", "--every", "77", "--enabled=false")
 	for _, tt := range []struct {
 		show  []string // the command that shows the thing
@@ -249,7 +249,8 @@ func TestCLIEditKeepsValues(t *testing.T) {
 			{"deleteMessage", "--delete-message=false"},
 			{"cooldown", "--cooldown", "5s"},
 			{"enabled", "--enabled"},
-			{"imagesIn", "--images-in", other},
+			{"readImages", "--read-images=false"},
+			{"readLogs", "--read-logs=false"},
 			{"showExtension", "--show-extension=false"},
 			{"response tag tag.id tag.name tag.state tagId", "--tag-id", "1", "--resp", ""},
 			{"tag tag.id tag.name tag.state tagId response", "--tag-id", "null", "--resp", "back"},

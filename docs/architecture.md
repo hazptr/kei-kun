@@ -143,7 +143,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `extissues` | Holds the open and recently fixed issues and site problems of each extension, and the extensions removed because of one, published by `github`. |
 | `githubapi` | The client for GitHub's API with `GITHUB_TOKEN`: its queues, limits and the token's state ([github.md](github.md#fetching)). |
 | `gwwatch` | Restarts the process when the gateway stays away though Discord can be reached, and spaces out the logins. |
-| `imagetext` | Has the text in images read by the image reader ([imagetext.md](imagetext.md)). |
+| `imagetext` | Has the text in images read by the image reader, and reads the start of log files itself ([imagetext.md](imagetext.md)). |
 | `logpost` | Queues and sends posts to the log channels ([logging.md](logging.md#posting)). |
 | `modes` | Stores each feature's last run and gives Shadow its write-refusing Discord clients. |
 | `people` | Finds the name and avatar of a user ID for the dashboard. |
@@ -500,7 +500,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `autoresp`: the rules, swapped whole on a reload | 200 rules, 10,000 regex instructions together | 3 MiB; 6 MiB during a reload |
 | `autoresp`: cooldowns and paused channels | 10,000 pairs, 1000 channels | 1 MiB |
 | `autoresp`: the response queue | 100 items, 1 MiB | 1.2 MiB |
-| `autoresp`: the dashboard's image tests | 4 of 8 MiB | 32 MiB |
+| `autoresp`: the dashboard's image and log tests | 4 of 8 MiB | 32 MiB |
 | `sticky`: the stickies, their counts and the queue | 50 stickies, 100 items | 1.5 MiB |
 | `welcome`: the last welcomes and the queue | 10 members, 10 items | ~0 |
 | `levels`: XP not yet saved | 100,000 members, two batches | 11 MiB, measured |
@@ -511,7 +511,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `card`: fonts and backgrounds | 28 fonts, 11 MiB of backgrounds | 33 MiB (fonts measured at 22) |
 | `card`, `avatars`: cards being drawn | 2 at once, 8 avatar downloads | 16 MiB |
 | `levels`: a card background being decoded | one, 4 MiB and 4 megapixels | 120 MiB, measured, usually under a second |
-| `imagetext`: the image being read, and those waiting | one of 8 MiB; 20 waiting | 24 MiB |
+| `imagetext`: the file being read, and the messages waiting | one of 8 MiB; 20 waiting | 24 MiB |
 | `shadowlog`: entries waiting to be written | 500 for each of 9 features | 19 MiB |
 | `shadowlog`: deleted messages and channels to blank | 10,000 IDs each | 1 MiB |
 | `people`: looked-up users | 5000 | 1 MiB |

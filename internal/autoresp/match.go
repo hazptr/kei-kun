@@ -228,7 +228,7 @@ func (m *matcher) captures(s *subject) captures {
 type captures struct {
 	names []string // by group; "" for an unnamed one
 	text  string
-	image bool  // read in an image: a value is cut to what an answer repeats
+	image bool  // read in an image or a log: a value is cut to what an answer repeats
 	at    []int // each group's start and end in text; -1 for one that took no part
 }
 
@@ -282,8 +282,9 @@ type rule struct {
 	deleteMatch bool
 	cooldown    time.Duration
 	showExt     bool
-	imagesIn    []snowflake.ID // the channels whose images it reads
-	image       imageMatcher   // set with imagesIn
+	readImages  bool
+	readLogs    bool
+	image       imageMatcher // set with readImages or readLogs
 }
 
 // place is where a message was posted and by whom: its channel, a thread's parent (0: no thread),
@@ -320,6 +321,7 @@ func (r *rule) keptFrom(p place) bool {
 type ruleset struct {
 	rules  []*rule
 	images int      // how many of rules read images
+	logs   int      // how many read logs
 	total  int      // stored rules, disabled ones too
 	bad    []string // names of enabled rules that no longer compile, skipped
 	// cooldowns are every stored rule's, by ID: a reload ends the running ones of a changed rule.
@@ -341,17 +343,22 @@ func build(rows []stored) *ruleset {
 			continue
 		}
 		var im imageMatcher
-		if len(r.ImagesIn) > 0 {
+		if r.ReadImages || r.ReadLogs {
 			if im, refusal = compileImage(r.MatchType, r.Pattern); refused(refusal) {
 				set.bad = append(set.bad, r.Name)
 				continue
 			}
+		}
+		if r.ReadImages {
 			set.images++
+		}
+		if r.ReadLogs {
+			set.logs++
 		}
 		set.rules = append(set.rules, &rule{
 			matcher: m, id: r.ID, name: r.Name, answer: answer{text: r.Response, tag: r.TagID}, onlyIn: r.OnlyIn, notIn: r.NotIn, notFor: r.NotForRoles,
 			reply: r.Reply, deleteMatch: r.DeleteMessage, cooldown: r.Cooldown,
-			showExt: r.ShowExtension, imagesIn: r.ImagesIn, image: im,
+			showExt: r.ShowExtension, readImages: r.ReadImages, readLogs: r.ReadLogs, image: im,
 		})
 	}
 	order := matchOrder()

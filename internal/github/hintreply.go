@@ -60,21 +60,24 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	return err
 }
 
-// TakeImage implements imagetext.Taker: the image of a message that may get a hint is wanted when its
+// TakeText implements imagetext.Taker: the image of a message that may get a hint is wanted when its
 // text names no extension. A text that names some decides alone (decides), whatever kept its hint back. No limit
-// is checked before the image is read.
-func (m *Module) TakeImage(msg *core.Message) func(context.Context, imagetext.Text) bool {
+// is checked before the image is read. Logs aren't wanted: the names in them have nothing to do with the
+// member's problem (ADR 0028).
+func (m *Module) TakeText(msg *core.Message) imagetext.Take {
 	s := m.settings.Current()
 	open := m.issues.Current()
 	if msg.Claimed != "" || open.Len() == 0 || m.limits.isPaused(msg.Event.ChannelID, m.now()) {
-		return nil
+		return imagetext.Take{}
 	}
 	text, thread, ok := m.hintable(&s, msg)
 	if !ok || decides(open, text) {
-		return nil
+		return imagetext.Take{}
 	}
 	a := askedBy(&msg.Event.Message, thread)
-	return func(ctx context.Context, text imagetext.Text) bool { return m.onImage(ctx, a, text.Lines) }
+	return imagetext.Take{Image: true, Read: func(ctx context.Context, _ imagetext.Source, text imagetext.Text) bool {
+		return m.onImage(ctx, a, text.Lines)
+	}}
 }
 
 // onImage offers a hint about the one extension the lines read in a's image name; several get none, as

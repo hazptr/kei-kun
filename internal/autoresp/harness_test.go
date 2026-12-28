@@ -59,15 +59,17 @@ func newClock() *clocktest.Clock {
 	return clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC))
 }
 
-// fakeReader is the image reader: each image reads as lines. Its step hands a wanted image's text over
-// at once, or keeps it for release while hold is set.
+// fakeReader is the service that reads files: each image reads as lines, each log as the text in log. Its
+// step hands a wanted file's text over at once, or keeps it for release while hold is set.
 type fakeReader struct {
 	state imagetext.State
 	lines []imagetext.Line
-	err   error
+	log   string
+	err   error // of images
 	hold  bool
 
 	taken    int    // images wanted
+	logs     int    // logs wanted
 	answered []bool // what the takers said of each text
 	held     []func()
 	read     [][]byte
@@ -75,19 +77,36 @@ type fakeReader struct {
 
 func (f *fakeReader) State() imagetext.State { return f.state }
 
-// step is the image reader's step after t's, of a message with an image.
+// step is the service's step after t's.
 func (f *fakeReader) step(ctx context.Context, t imagetext.Taker, msg *core.Message) {
-	if f.state != imagetext.StateRunning || msg.Claimed != "" {
+	var log, img bool
+	for i := range msg.Event.Message.Attachments {
+		text := msg.Event.Message.Attachments[i].Width == nil
+		log, img = log || text, img || !text && f.state == imagetext.StateRunning
+	}
+	if !log && !img || msg.Claimed != "" {
 		return
 	}
-	take := t.TakeImage(msg)
-	if take == nil {
-		return
+	take := t.TakeText(msg)
+	log, img = log && take.Log, img && take.Image
+	if log {
+		f.logs++
 	}
-	f.taken++
+	if img {
+		f.taken++
+	}
+	hand := func(from imagetext.Source, text imagetext.Text) bool {
+		f.answered = append(f.answered, take.Read(ctx, from, text))
+		return f.answered[len(f.answered)-1]
+	}
 	run := func() {
-		if f.err == nil {
-			f.answered = append(f.answered, take(ctx, imagetext.Text{Lines: f.lines}))
+		if log {
+			if text, ok := imagetext.ParseLog([]byte(f.log)); ok && hand(imagetext.FromLog, text) {
+				return
+			}
+		}
+		if img && f.err == nil {
+			hand(imagetext.FromImage, imagetext.Text{Lines: f.lines})
 		}
 	}
 	if f.hold {
@@ -105,6 +124,9 @@ func (f *fakeReader) release() {
 }
 
 func (f *fakeReader) Read(_ context.Context, img []byte) (imagetext.Text, error) {
+	if f.state != imagetext.StateRunning {
+		return imagetext.Text{}, imagetext.ErrNotRunning
+	}
 	f.read = append(f.read, img)
 	return imagetext.Text{Lines: f.lines}, f.err
 }
