@@ -444,7 +444,8 @@ func TestEstimateAgainstHeap(t *testing.T) {
 	size := host.Sizer()
 	for _, s := range corpus() {
 		est := float64(size(s.build(t)))
-		n := min(max(32, int(2<<20/max(est, 1))), 300)
+		// Enough copies of a small event too: over 300 of 150 B, 5 KiB freed or taken elsewhere are a tenth.
+		n := min(max(32, int(2<<20/max(est, 1))), 5000)
 		heap := measuredHeap(t, s, n)
 		if r := est / heap; r < 0.9 || r > 1.5 {
 			// Memory another goroutine frees meanwhile (an earlier test's hosts winding down,
