@@ -48,25 +48,33 @@ type kind struct {
 
 // reactions are those to a message that count.
 type reactions struct {
-	kinds []kind // the most given first
-	total int    // of all: at least as many as the people who gave them
+	kinds []kind  // the most given first
+	total int     // of all: at least as many as the people who gave them
+	first []emoji // the emoji given most, normal and super together; several of the same number in Discord's order
 }
 
 // reactionsOn are msg's: with any emoji, or the stars alone.
 func reactionsOn(msg *discord.Message, anyEmoji bool) reactions {
 	var out reactions
+	most := 0
 	for i := range msg.Reactions {
 		r := &msg.Reactions[i]
 		if !anyEmoji && (r.Emoji.ID != 0 || r.Emoji.Name != star) {
 			continue
 		}
-		emoji := r.Emoji.Name // not disgo's Emoji.Reaction, which gives a Unicode emoji an ID
-		if r.Emoji.ID != 0 {  // Discord goes by the ID: one deleted from its server has no name
-			emoji = cmp.Or(emoji, "_") + ":" + r.Emoji.ID.String()
+		name := r.Emoji.Name // not disgo's Emoji.Reaction, which gives a Unicode emoji an ID
+		if r.Emoji.ID != 0 { // Discord goes by the ID: one deleted from its server has no name
+			name = cmp.Or(name, "_") + ":" + r.Emoji.ID.String()
 		}
 		super := r.CountDetails.Burst
 		normal := max(r.CountDetails.Normal, r.Count-super)
-		for _, k := range []kind{{emoji, discord.MessageReactionTypeNormal, normal}, {emoji, discord.MessageReactionTypeBurst, super}} {
+		if n := normal + super; n > 0 && n >= most {
+			if n > most {
+				most, out.first = n, nil
+			}
+			out.first = append(out.first, emoji{id: r.Emoji.ID, name: cmp.Or(r.Emoji.Name, "emoji")})
+		}
+		for _, k := range []kind{{name, discord.MessageReactionTypeNormal, normal}, {name, discord.MessageReactionTypeBurst, super}} {
 			if k.n > 0 {
 				out.kinds = append(out.kinds, k)
 				out.total += k.n
@@ -77,6 +85,20 @@ func reactionsOn(msg *discord.Message, anyEmoji bool) reactions {
 		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.emoji, b.emoji), cmp.Compare(a.typ, b.typ))
 	})
 	return out
+}
+
+// head is the emoji for a post that shows c, of which shown is stored: the one given most. Of several given as often it is
+// the one the post has, so that a tie changes nothing, else ⭐, else the first.
+func (r *reactions) head(c *content, covered bool, shown int64) emoji {
+	for _, e := range r.first {
+		if showsSum(shown, c.sum(covered, e)) {
+			return e
+		}
+	}
+	if only := (emoji{name: star}); len(r.first) == 0 || slices.ContainsFunc(r.first, only.is) {
+		return only
+	}
+	return r.first[0]
 }
 
 // most is how many gave the kind given most: at most as many as the people who reacted.

@@ -39,7 +39,7 @@ type row struct {
 	starboard       snowflake.ID // the channel of its post
 	post            snowflake.ID // 0: being sent, or taken off
 	stars           int          // as shown
-	shown           int64        // content.sum of what is shown; 0: not known
+	shown           int64        // dress.stored of what is shown; 0: not known
 	needed          int          // when it was posted
 	anyEmoji        bool         // any emoji counts, as when it was posted
 	counted         int64        // reactions.sum of those last counted, with any; 0: not known

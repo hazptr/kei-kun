@@ -1,6 +1,8 @@
 package discordtest
 
 import (
+	"bytes"
+	"encoding/base64"
 	"slices"
 	"time"
 
@@ -18,8 +20,8 @@ func (r *Rest) GetApplicationEmojis(app snowflake.ID, opts ...rest.RequestOpt) (
 	return r.Emojis(app), nil
 }
 
-// CreateApplicationEmoji records the create and adds the emoji with a new ID; a name in use is refused, as
-// Discord does for an application's.
+// CreateApplicationEmoji records the create and adds the emoji with a new ID, animated as its image is; a name in use is
+// refused, as Discord does for an application's.
 func (r *Rest) CreateApplicationEmoji(app snowflake.ID, ec discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error) {
 	if err := r.record(Call{Method: MethodCreateApplicationEmoji}, opts); err != nil {
 		return nil, err
@@ -27,15 +29,21 @@ func (r *Rest) CreateApplicationEmoji(app snowflake.ID, ec discord.EmojiCreate, 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if slices.ContainsFunc(r.emojis[app], func(e discord.Emoji) bool { return e.Name == ec.Name }) {
-		return nil, ErrInvalidForm
+		return nil, FormError(`{"name":{"_errors":[{"code":"APPLICATION_EMOJI_NAME_ALREADY_TAKEN","message":"This name is already taken"}]}}`)
 	}
 	r.nextID++
-	e := discord.Emoji{ID: r.nextID, Name: ec.Name, Available: true, Creator: &discord.User{ID: SelfID}}
+	e := discord.Emoji{ID: r.nextID, Name: ec.Name, Available: true, Animated: animated(&ec.Image), Creator: &discord.User{ID: SelfID}}
 	if r.emojis == nil {
 		r.emojis = map[snowflake.ID][]discord.Emoji{}
 	}
 	r.emojis[app] = append(r.emojis[app], e)
 	return &e, nil
+}
+
+// animated reports whether an image is a GIF or a WebP with an animation (its ANIM chunk).
+func animated(i *discord.Icon) bool {
+	b, err := base64.StdEncoding.DecodeString(string(i.Data))
+	return err == nil && (i.Type == discord.IconTypeGIF || i.Type == discord.IconTypeWEBP && bytes.Contains(b, []byte("ANIM")))
 }
 
 // DeleteApplicationEmoji records the delete and removes the emoji; one the fake doesn't hold answers 10014.

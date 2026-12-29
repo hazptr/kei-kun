@@ -174,20 +174,20 @@ func msgSectionTitle() core.Msg {
 	}
 }
 
-// msgStars: "⭐ **{stars, number}** · {channel} · {date}"
-func msgStars(stars int, channel, date string) core.Msg {
+// msgStars: "{emoji} **{stars, number}** · {channel} · {date}"
+func msgStars(emoji string, stars int, channel, date string) core.Msg {
 	return core.Msg{
 		ID:      "starboard.stars",
-		Args:    []core.Arg{{Name: "stars", Value: stars}, {Name: "channel", Value: channel}, {Name: "date", Value: date}},
-		Pattern: "⭐ **{stars, number}** · {channel} · {date}",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "stars", Value: stars}, {Name: "channel", Value: channel}, {Name: "date", Value: date}},
+		Pattern: "{emoji} **{stars, number}** · {channel} · {date}",
 	}
 }
 
-// msgStarsMore: "⭐ **{stars, number}+** · {channel} · {date}"
-func msgStarsMore(stars int, channel, date string) core.Msg {
+// msgStarsMore: "{emoji} **{stars, number}+** · {channel} · {date}"
+func msgStarsMore(emoji string, stars int, channel, date string) core.Msg {
 	return core.Msg{
 		ID:      "starboard.stars_more",
-		Args:    []core.Arg{{Name: "stars", Value: stars}, {Name: "channel", Value: channel}, {Name: "date", Value: date}},
-		Pattern: "⭐ **{stars, number}+** · {channel} · {date}",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "stars", Value: stars}, {Name: "channel", Value: channel}, {Name: "date", Value: date}},
+		Pattern: "{emoji} **{stars, number}+** · {channel} · {date}",
 	}
 }

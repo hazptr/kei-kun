@@ -750,11 +750,16 @@ func quotesModule(fb *featureBuild, d featureDeps) built {
 	})
 }
 
+// emojiDownload bounds one download of an emoji for the starboard.
+const emojiDownload = 5 * time.Second
+
 // starboardModule is the starboard module. Its page is there in every mode (starboard.Page).
 func starboardModule(fb *featureBuild, d featureDeps) built {
 	return fb.feature(starboard.Name, d.set.starboard.problems, func(out discordOut) core.Module {
 		return starboard.New(starboard.Deps{
-			Settings: d.set.starboard.src, Pool: d.pool, GuildID: d.guild, REST: out.noRetry, Caches: d.client.Caches, Members: d.members,
+			Settings: d.set.starboard.src, Pool: d.pool, GuildID: d.guild, AppID: d.client.ApplicationID, REST: out.noRetry,
+			Fetch:  cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: emojiDownload}),
+			Caches: d.client.Caches, Members: d.members,
 			Gateway: d.gw, Self: botSelf{d.client}, Locales: d.pick, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
 		})
 	})

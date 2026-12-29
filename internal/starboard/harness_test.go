@@ -62,17 +62,20 @@ type lossyREST struct {
 	*discordtest.Rest
 	mu       sync.Mutex
 	loseNext bool // the next post lands and its answer is lost
-	fail     map[string]error
-	down     bool              // every post fails and doesn't land
-	behind   bool              // the next list of messages misses the last
-	during   map[string]func() // runs once, when the call is made
-	edits    rest.Channels     // takes the edits; nil: the fake
-	now      func() time.Time  // of Discord's IDs
-	seq      snowflake.ID
-	posting  sync.Mutex         // one post at a time, for its ID
-	gone     snowflake.ID       // a deleted channel
-	landed   func(snowflake.ID) // runs when a post was made, before its answer
-	editing  sync.Mutex         // one edit at a time through edits: disgo's limiter reads a bucket for its log unlocked
+	loseCopy bool // the next emoji lands and its answer is lost
+	// refuseCopy is the name of an emoji Discord always fails to make.
+	refuseCopy string
+	fail       map[string]error
+	down       bool              // every post fails and doesn't land
+	behind     bool              // the next list of messages misses the last
+	during     map[string]func() // runs once, when the call is made
+	edits      rest.Channels     // takes the edits; nil: the fake
+	now        func() time.Time  // of Discord's IDs
+	seq        snowflake.ID
+	posting    sync.Mutex         // one post at a time, for its ID
+	gone       snowflake.ID       // a deleted channel
+	landed     func(snowflake.ID) // runs when a post was made, before its answer
+	editing    sync.Mutex         // one edit at a time through edits: disgo's limiter reads a bucket for its log unlocked
 }
 
 func (l *lossyREST) take(method string) (lose bool, err error) {
@@ -119,6 +122,30 @@ func (l *lossyREST) CreateMessage(ch snowflake.ID, mc discord.MessageCreate, opt
 		l.landed(m.ID)
 	}
 	return m, err
+}
+
+func (l *lossyREST) CreateApplicationEmoji(app snowflake.ID, ec discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error) {
+	if _, err := l.take(discordtest.MethodCreateApplicationEmoji); err != nil {
+		return nil, err
+	}
+	if ec.Name == l.refuseCopy {
+		return nil, discordtest.RESTError(http.StatusInternalServerError, 0)
+	}
+	e, err := l.Rest.CreateApplicationEmoji(app, ec, opts...)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.loseCopy {
+		l.loseCopy = false
+		return nil, errLost
+	}
+	return e, err
+}
+
+func (l *lossyREST) DeleteApplicationEmoji(app, id snowflake.ID, opts ...rest.RequestOpt) error {
+	if _, err := l.take(discordtest.MethodDeleteApplicationEmoji); err != nil {
+		return err
+	}
+	return l.Rest.DeleteApplicationEmoji(app, id, opts...)
 }
 
 func (l *lossyREST) UpdateMessage(ch, id snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error) {
@@ -200,6 +227,7 @@ type env struct {
 	m      *Module
 	pool   *pgxpool.Pool
 	rest   *lossyREST
+	cdn    cdnFake
 	client *bot.Client
 	clk    *clocktest.Clock
 	set    *settingstest.Live[Settings]
@@ -228,7 +256,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) start(shadow bool) {
 	e.t.Helper()
 	m := New(Deps{
-		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches, Members: &e.listed, Gateway: &e.link, Self: e.client,
+		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, AppID: discordtest.SelfID, REST: e.rest, Fetch: &e.cdn, Caches: e.client.Caches, Members: &e.listed, Gateway: &e.link, Self: e.client,
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, Would: &e.would, Now: e.clk.Now, Log: slog.New(&e.logs),
 	})
 	if shadow {

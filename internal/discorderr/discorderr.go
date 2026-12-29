@@ -200,3 +200,28 @@ func UnknownMember(err error) bool {
 	f := Classify(err)
 	return f.Status == http.StatusNotFound && f.Code == rest.JSONErrorCodeUnknownMember
 }
+
+// EmojiNameTaken reports whether Discord refused an application emoji because the application has one of that name:
+// a 50035 whose errors name name with APPLICATION_EMOJI_NAME_ALREADY_TAKEN.
+func EmojiNameTaken(err error) bool {
+	var re *rest.Error
+	if !errors.As(err, &re) || re == nil || re.Code != rest.JSONErrorCodeInvalidFormBody {
+		return false
+	}
+	var form struct {
+		Name struct {
+			Errors []struct {
+				Code string `json:"code"`
+			} `json:"_errors"`
+		} `json:"name"`
+	}
+	if json.Unmarshal(re.Errors, &form) != nil {
+		return false
+	}
+	for _, e := range form.Name.Errors {
+		if e.Code == "APPLICATION_EMOJI_NAME_ALREADY_TAKEN" {
+			return true
+		}
+	}
+	return false
+}

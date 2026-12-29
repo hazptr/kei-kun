@@ -186,6 +186,7 @@ Amended 2026-12-25. Staff put waiting suggestions to a vote on the *Vote* tab. I
   voted. It needs Create Polls, which joins the invite.
 - **The images are emoji of the bot's application**, as an answer of a poll can only show an emoji. They need no server slot, and
   the server is often full. An application holds 2000; a vote uses 10 at most.
+  The [starboard](0042-starboard.md) keeps copies of emoji in the same 2000, and leaves 100 free (amended 2026-12-29).
 - **The database is the truth.** The vote is stored first, without a poll. Then the images go up, then the poll, then the vote gets
   the poll's ID. Each image has a row from before its upload until its emoji is deleted, with the emoji's ID. An image whose
   suggestion is in no vote any more is deleted by that ID, however it came to be left: by a failure, a crash, *Delete data* or a

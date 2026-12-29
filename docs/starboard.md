@@ -10,13 +10,23 @@ About 5 seconds after a message has enough stars, the bot posts in the starboard
 message's channel and date, **Open** (a link to it), the author's name, the text, and up to 10 pictures and videos. Nobody is pinged. Other
 files are named only. Text over 3,500 characters is cut.
 
+Custom emoji in the text show as they do in the original, animated ones too, wherever they are from. One the bot can't use itself, because it is from another server
+or only for some roles, is shown by a copy the bot makes among the emoji of its own application:
+
+- **At most 20 different ones a post**, the emoji before the number included. The others show as `:name:`.
+- **One that can't be copied** (deleted, too large, Discord fails) shows as `:name:` too. If that may pass, a later look at the post tries again, and edits it once it has the copy. One that fails three times while
+  others work is left until the next restart.
+- **Copies are shared by all posts.** Discord allows an application 2,000 emoji. From 1,900 on, those of [votes](emoji.md) and your own included, the copy used longest ago is deleted for each
+  new one. Emoji others added to the application are never touched. A post whose copy was deleted gets a new one when it is next edited. What it shows until then is up to Discord.
+
 The number follows within 30 seconds, for a post older than an hour within 10 minutes, and with many emoji under the message more slowly ([below](#any-emoji)). An edit of the original shows after about
 5 seconds, with the same limits.
 
 ## Which stars count
 
 ⭐ only, normal and super reactions; who gives both counts once. With *Reactions* on *Any emoji* every emoji counts, custom ones of other servers too, and
-**a member counts once**, however many they give. The number after ⭐ is then the number of members, whatever they gave.
+**a member counts once**, however many they give. The number is then the number of members, whatever they gave, and before it
+is the emoji given most instead of ⭐.
 
 Not those of the author, of bots, of members who left before, and of
 members who joined less than 24 hours ago. The number on a post doesn't fall when somebody leaves. So the starboard can show fewer than there are under the message. More than
@@ -33,6 +43,9 @@ Discord says how often each emoji was given, not by how many people; who gave on
 - **After** a look with more than 3 such requests the message rests 10 seconds for each: 200 for 20.
 - **Two messages at a time**, those that are up first, then the others in turn. One that waits for more than 10 minutes shows in [Health](#health).
 - **An emoji Discord refuses to list** is left out of the number. It still counts for a post that is up, so that doesn't go for it.
+
+The **emoji before the number** goes by Discord's numbers, normal and super reactions together, those of bots and the author too. It changes when another one is given more often, not in a tie. A new
+post takes ⭐ in a tie, else the one that was there first. A custom one that can't be copied is ⭐.
 
 ## Which messages
 
@@ -116,7 +129,7 @@ edit can be missed: the post shows it at the next star, edit or restart.
 | *Stars needed* | 1 to 50, 5 by default: how many members. For new posts |
 | *Ignored channels* | At most 25; nothing from them, nor from their threads |
 
-The bot needs View Channel, Send Messages and Read Message History, all in its invite. Pictures don't need Embed Links. A voice channel also takes Connect: where the
+The bot needs View Channel, Send Messages and Read Message History, all in its invite. Pictures don't need Embed Links, nor custom emoji Use External Emojis. A voice channel also takes Connect: where the
 bot may not join, it is left out.
 
 ## Modes
@@ -152,6 +165,7 @@ second one.
 
 - **Stored**: which messages are up, with their author, channel, number of stars a checksum of what is shown (to tell an edit) and, with any emoji, one of how often each emoji was given (to tell a change), while they are; of one taken off, only that it was, until the message is
   30 days old. Never who reacted or with what, the text, a name or a picture. Pictures are shown by their link.
+- **Copied**: custom emoji the bot can't use itself, to its application, under the name `star_` and the emoji's ID. Nothing says who used one, or where.
 - **Read** and not kept: which messages get reactions, and who gave them.
 - **[Delete data](dashboard.md#delete-data)** takes the author out of these rows and their posts off the starboard. Their messages that were on it are never posted again.
 - The log has message and channel IDs, never text or members.

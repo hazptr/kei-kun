@@ -516,24 +516,14 @@ var (
 
 // angle reads what stands in "<…>" at the start of cs; 0 when it is nothing of Discord's.
 func (p *parser) angle(cs []char, l look) int {
-	end := 1
-	for end < len(cs) && cs[end].r != '>' {
-		if cs[end].r == '<' || cs[end].r == '\n' {
-			return 0
-		}
-		end++
-	}
-	if end == len(cs) {
+	end := angleEnd(cs)
+	if end == 0 {
 		return 0
 	}
 	hidden := slices.ContainsFunc(cs[:end+1], func(c char) bool { return c.hidden })
 	in := text(cs[1:end])
-	if m := emoji.FindStringSubmatch(in); m != nil {
-		id, err := snowflake.Parse(m[2])
-		if err != nil || id == 0 {
-			return 0
-		}
-		p.add(Span{Text: m[1], Emoji: id}, l, hidden)
+	if name, id, ok := emojiIn(in); ok {
+		p.add(Span{Text: name, Emoji: id}, l, hidden)
 		return end + 1
 	}
 	if bracketed.MatchString(in) {
@@ -546,6 +536,29 @@ func (p *parser) angle(cs []char, l look) int {
 	}
 	p.say(shown, l, hidden)
 	return end + 1
+}
+
+// angleEnd is where the ">" of a "<…>" at the start of cs is; 0 without one.
+func angleEnd(cs []char) int {
+	for i := 1; i < len(cs); i++ {
+		switch cs[i].r {
+		case '>':
+			return i
+		case '<', '\n':
+			return 0
+		}
+	}
+	return 0
+}
+
+// emojiIn is the custom emoji that in, the inside of a "<…>", stands for: its name with the colons, and its ID.
+func emojiIn(in string) (name string, id snowflake.ID, ok bool) {
+	m := emoji.FindStringSubmatch(in)
+	if m == nil {
+		return "", 0, false
+	}
+	id, err := snowflake.Parse(m[2])
+	return m[1], id, err == nil && id != 0
 }
 
 // named is what Discord shows for in, the inside of a "<…>"; "" when it is nothing of Discord's.

@@ -20,7 +20,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/shadowlog"
 )
 
-// wantPosts fails the test unless the starboard holds a post with each of the starts, newest first.
+// wantPosts fails the test unless the starboard holds a post with each of the starts, newest first. A start with the number
+// takes any emoji before it.
 func (e *env) wantPosts(what string, starts ...string) []discord.Message {
 	e.t.Helper()
 	posts := e.posts()
@@ -28,7 +29,10 @@ func (e *env) wantPosts(what string, starts ...string) []discord.Message {
 	for i := range posts {
 		got[i] = head(e.t, &posts[i])
 	}
-	if !slices.EqualFunc(got, starts, strings.HasPrefix) {
+	if !slices.EqualFunc(got, starts, func(got, start string) bool {
+		_, number, _ := strings.Cut(got, " ")
+		return strings.HasPrefix(got, start) || strings.HasPrefix(number, start)
+	}) {
 		e.t.Fatalf("%s: posts %q, want %q", what, got, starts)
 	}
 	return posts

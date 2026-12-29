@@ -38,6 +38,7 @@ type post struct {
 	guild, channel, message snowflake.ID // the original's
 	at                      time.Time    // when it was sent
 	stars                   int          // past maxShown: more than that
+	head                    string       // the emoji before the number, as a message has it
 	name                    string
 	content                 content
 	// covered: from a channel members opt in to see, so all of it is a spoiler.
@@ -61,10 +62,10 @@ type texts interface{ Text(m core.Msg) string }
 
 // components are the post's.
 func (p *post) components(t texts) []discord.LayoutComponent {
-	text, cut := shorten(p.content.text, maxText)
-	head := msgStars(p.stars, discord.ChannelMention(p.channel), discordfmt.Date(p.at))
+	text, cut := shorten(p.content.text)
+	head := msgStars(p.head, p.stars, discord.ChannelMention(p.channel), discordfmt.Date(p.at))
 	if p.stars > maxShown {
-		head = msgStarsMore(maxShown, discord.ChannelMention(p.channel), discordfmt.Date(p.at))
+		head = msgStarsMore(p.head, maxShown, discord.ChannelMention(p.channel), discordfmt.Date(p.at))
 	}
 	parts := []discord.ContainerSubComponent{
 		discord.NewSection(discord.NewTextDisplay(t.Text(head))).WithAccessory(discord.NewLinkButton(t.Text(msgButtonOpen()), p.url())),
@@ -126,14 +127,14 @@ func (c *content) fileNames() string {
 	return strings.TrimSpace(b.String())
 }
 
-// shorten is s in at most limit UTF-16 units, and whether that cut it. No mention or custom emoji is cut
+// shorten is s in at most maxText UTF-16 units, and whether that cut it. No mention or custom emoji is cut
 // in two.
-func shorten(s string, limit int) (string, bool) {
-	if discordfmt.Units(s) <= limit {
+func shorten(s string) (string, bool) {
+	if discordfmt.Units(s) <= maxText {
 		return s, false
 	}
-	for n := limit; ; n -= max(1, n/50) {
-		if out := discordfmt.Truncate(s, n); discordfmt.Units(out) <= limit {
+	for n := maxText; ; n -= max(1, n/50) {
+		if out := discordfmt.Truncate(s, n); discordfmt.Units(out) <= maxText {
 			return out, true
 		}
 	}

@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
+	"github.com/hazptr/kei-kun/internal/msgtext"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -68,11 +70,33 @@ type file struct {
 	spoiler bool
 }
 
-// sum is a checksum of what is shown, covered or not: another after an edit that shows. Never 0.
-func (c *content) sum(covered bool) int64 {
+// sum is a checksum of what is shown under head, covered or not: another after an edit that shows. Never 0. It says of
+// a custom emoji which one it is, not by which copy it is shown, so a new copy is no edit. What came later is written only
+// where it applies, so that other posts keep the sum an earlier version stored: a head that isn't ⭐, and a mark on a text with
+// custom emoji, which that version showed as names.
+func (c *content) sum(covered bool, head emoji) int64 {
 	h := fnv.New64a()
 	_, _ = fmt.Fprintf(h, "%t %q %+v %+v", covered, c.text, c.pictures, c.files) // a hash takes every write
-	return int64(h.Sum64() | 1)                                                  //nolint:gosec // a pattern of bits
+	switch {
+	case head.id != 0:
+		_, _ = fmt.Fprintf(h, " head %d", head.id)
+	case head.name != star:
+		_, _ = fmt.Fprintf(h, " head %q", head.name)
+	}
+	if c.hasEmoji() {
+		_, _ = fmt.Fprint(h, " emoji")
+	}
+	return int64(h.Sum64() | 1) //nolint:gosec // a pattern of bits
+}
+
+// hasEmoji reports whether the text shows a custom emoji.
+func (c *content) hasEmoji() bool {
+	has := false
+	msgtext.SwapEmoji(c.text, func(snowflake.ID, string) string {
+		has = true
+		return ""
+	})
+	return has
 }
 
 // unshown is why a message isn't for the starboard; "" when it is.

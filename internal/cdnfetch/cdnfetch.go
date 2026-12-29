@@ -1,5 +1,5 @@
-// Package cdnfetch downloads message attachments from Discord's two CDN hosts and nowhere else (ADR
-// 0013 §16, ADR 0028 §1): no redirects, public addresses only, a size cap while streaming. It also
+// Package cdnfetch downloads message attachments and custom emoji from Discord's two CDN hosts and nowhere else (ADR
+// 0013 §16, ADR 0028 §1, ADR 0042 §3): no redirects, public addresses only, a size cap while streaming. It also
 // reads when their links run out.
 package cdnfetch
 

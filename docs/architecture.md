@@ -166,7 +166,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `apicli` | The CLI over the dashboard's API: the table of commands made from the routes, and the client that runs them. |
 | `auditlog` | Reads bans, unbans, kicks and timeouts from Discord's audit log entries. |
 | `carl` | Reads Carl-bot's exports, for the imports. |
-| `cdnfetch` | Downloads attachments from Discord's two CDN hosts. |
+| `cdnfetch` | Downloads attachments and custom emoji from Discord's two CDN hosts. |
 | `clisock` | The Unix socket between the running bot and the CLI: who may listen and connect. |
 | `db` | The connection pool, the migrations, transactions, and the time limits for reads and handlers. |
 | `discorderr` | Tells what a failed Discord call means: refused, rate limited, or perhaps done. |
@@ -181,7 +181,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `i18n` | Loads the message catalogs and picks the language of each output. |
 | `memsize` | Estimates how much memory a value holds. |
 | `msgfmt` | Parses and renders the ICU message format. |
-| `msgtext` | Reads a message's text as Discord shows it, spoilers covered ([cards.md](cards.md#quotes)). |
+| `msgtext` | Reads a message's text as Discord shows it, spoilers covered ([cards.md](cards.md#quotes)), and swaps the custom emoji in one. |
 | `outbound` | Builds the HTTP clients for fetching from the web. |
 | `pickers` | Lists the channels a dashboard viewer may see, says which they may write in, and lists the server's roles. |
 | `readback` | Reads back once whether a ban, a timeout or their end without a clear answer was done, for `mod` and `antispam`. |
@@ -493,6 +493,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `quotes`: the cooldowns | 2000 members and channels | 0.3 MiB |
 | `starboard`: messages waiting for a look or at rest, and the queue; who gave the reactions of the two being looked at | 4000 messages, 2600 items; 4000 members each | 2 MiB |
 | `starboard`: the posts that are up | 10 more an hour at most, 110 bytes each, and 8 while their originals are read again | 9 MiB a year at that rate, measured; 1 MiB at 20 a day |
+| `starboard`: copies of emoji, those that can't be copied, and the one being made | 2000 copies, 2000 emoji; 1 image of 256 KiB, encoded once more | 2 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |
 | `tags`: cooldowns and paused channels | 1000 channels each | 1 MiB |

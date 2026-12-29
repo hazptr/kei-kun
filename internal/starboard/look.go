@@ -215,6 +215,11 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 	case msg == nil:
 		return outcome{}, nil
 	}
+	return m.count(ctx, l, msg, c, &src, nonce)
+}
+
+// count posts msg, that of l and from src, if it has enough stars.
+func (m *Module) count(ctx context.Context, l look, msg *discord.Message, c content, src *source, nonce string) (outcome, error) {
 	on := reactionsOn(msg, src.anyEmoji)
 	if on.total < src.needed {
 		return outcome{}, nil
@@ -229,7 +234,11 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 	if err != nil {
 		return after("count stars", err)
 	}
-	o, err := m.postCounted(ctx, l, msg, &src, &counted{content: c, stars: n.stars(), sum: m.sum(l, &on, n.stars()), full: full}, nonce)
+	k := &counted{content: c, head: on.head(&c, src.covered, 0), stars: n.stars(), sum: m.sum(l, &on, n.stars()), full: full}
+	if k.stars >= src.needed && !full && !m.inShadow { // before the row: nothing is to come between that and the post
+		k.dress = m.dressFor(ctx, k.head, c.text)
+	}
+	o, err := m.postCounted(ctx, l, msg, src, k, nonce)
 	o.rest = max(o.rest, n.pause(src.anyEmoji))
 	return o, err
 }
@@ -237,6 +246,8 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 // counted is a message to post, with its stars.
 type counted struct {
 	content content
+	head    emoji
+	dress   dress
 	stars   int
 	sum     int64 // reactions.sum of those counted
 	full    bool  // the hour had no room when they were
@@ -264,10 +275,11 @@ func (m *Module) postCounted(ctx context.Context, l look, msg *discord.Message, 
 		return outcome{}, nil
 	}
 	p := m.postFor(l, msg, n.content, n.stars, src.covered)
+	p.wear(&n.dress)
 	p.nonce = cmp.Or(nonce, newNonce(l.message, now))
 	return m.send(ctx, p, &posting{
 		message: l.message, channel: l.channel, parent: src.parent, author: msg.Author.ID, starboard: src.starboard.ID(),
-		stars: n.stars, needed: src.needed, anyEmoji: src.anyEmoji, counted: n.sum, at: now, nonce: p.nonce, shown: p.content.sum(p.covered),
+		stars: n.stars, needed: src.needed, anyEmoji: src.anyEmoji, counted: n.sum, at: now, nonce: p.nonce, shown: n.dress.stored(n.content.sum(src.covered, n.head)),
 	})
 }
 
@@ -300,7 +312,7 @@ func (m *Module) postFor(l look, msg *discord.Message, c content, stars int, cov
 		member = &mem
 	}
 	return &post{
-		guild: m.guild, channel: l.channel, message: l.message, at: l.message.Time(), stars: stars,
+		guild: m.guild, channel: l.channel, message: l.message, at: l.message.Time(), stars: stars, head: star,
 		name: authorName(msg.Author, member), content: c, covered: covered,
 	}
 }
@@ -400,7 +412,7 @@ func (m *Module) follow(ctx context.Context, l look, r *row, msg *discord.Messag
 		}
 		return outcome{rest: n.pause}, nil
 	}
-	o, err := m.edit(ctx, l, r, msg, c, n.stars, n.sum)
+	o, err := m.edit(ctx, l, r, msg, c, on, &n)
 	o.rest = max(o.rest, n.pause)
 	return o, err
 }
@@ -447,27 +459,51 @@ func (m *Module) sum(l look, on *reactions, stars int) int64 {
 	return on.sum(stars)
 }
 
-// edit makes l's post show c and stars, if it doesn't, and records them. sum is that of the reactions counted.
-func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message, c content, stars int, sum int64) (outcome, error) {
+// edit makes l's post show c and n under the emoji given most of on, if it doesn't, and records them.
+func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message, c content, on *reactions, n *recount) (outcome, error) {
 	of, ok := m.caches.Channel(r.place())
 	if !ok || m.access(between{r.starboard, r.place()}).shut() { // it may have changed since
 		return outcome{}, nil
 	}
-	p := m.postFor(l, msg, c, stars, of.Flags().Has(discord.ChannelFlagSpoiler))
-	shown := c.sum(p.covered)
+	covered := of.Flags().Has(discord.ChannelFlagSpoiler)
+	head := on.head(&c, covered, r.shown)
+	shown := c.sum(covered, head)
 	if !r.anyEmoji {
-		sum = 0 // counted at every look
+		n.sum = 0 // counted at every look
 	}
-	if stars == r.stars && shown == r.shown {
-		if sum == r.counted {
-			return outcome{}, nil
-		}
-		err := m.recordShown(ctx, l.message, stars, shown, sum)
-		return outcome{failed: err != nil}, err
+	if n.stars == r.stars && shown == r.shown {
+		return m.unchanged(ctx, l, r, shown, n.sum)
 	}
 	if now := m.now(); now.Sub(r.at) >= oldPost && now.Sub(l.edited) < restLong {
 		return outcome{again: true, rest: l.edited.Add(restLong).Sub(now)}, nil
 	}
+	d := m.dressFor(ctx, head, c.text)
+	if m.access(between{r.starboard, r.place()}).shut() { // while its emoji were copied
+		return outcome{}, nil
+	}
+	stored := d.stored(shown)
+	if n.stars == r.stars && showsSum(r.shown, shown) && !d.mends(r.shown) {
+		if d.late {
+			stored = r.shown // what the post lacks, which may be less than is missing now
+		}
+		return m.unchanged(ctx, l, r, stored, n.sum)
+	}
+	p := m.postFor(l, msg, c, n.stars, covered)
+	p.wear(&d)
+	return m.update(ctx, l, r, p, stored, n.sum)
+}
+
+// unchanged records the checksums shown and counted of l's post r, which shows what it should, if they are others.
+func (m *Module) unchanged(ctx context.Context, l look, r *row, shown, counted int64) (outcome, error) {
+	if shown == r.shown && counted == r.counted {
+		return outcome{}, nil
+	}
+	err := m.recordShown(ctx, l.message, r.stars, shown, counted)
+	return outcome{failed: err != nil}, err
+}
+
+// update makes l's post show p, and records that, with the checksums shown and counted.
+func (m *Module) update(ctx context.Context, l look, r *row, p *post, shown, counted int64) (outcome, error) {
 	post, err := call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
 		return m.rest.UpdateMessage(r.starboard, r.post, p.update(m.locales.ForServer()), opt)
 	})
@@ -484,7 +520,7 @@ func (m *Module) edit(ctx context.Context, l look, r *row, msg *discord.Message,
 		return after("edit a starboard post", err)
 	}
 	m.checkScan(ctx, l.message, post)
-	err = m.recordShown(ctx, l.message, stars, shown, sum)
+	err = m.recordShown(ctx, l.message, p.stars, shown, counted)
 	return outcome{failed: err != nil, edited: true}, err
 }
 

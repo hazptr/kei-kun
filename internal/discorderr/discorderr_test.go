@@ -158,6 +158,28 @@ func TestDefiniteTransient(t *testing.T) {
 	}
 }
 
+func TestEmojiNameTaken(t *testing.T) {
+	t.Parallel()
+	const taken = `{"_errors":[{"code":"APPLICATION_EMOJI_NAME_ALREADY_TAKEN"}]}`
+	for _, tt := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"taken", fmt.Errorf("create: %w", discordtest.FormError(`{"name":`+taken+`}`)), true},
+		{"another error of the name", discordtest.FormError(`{"name":{"_errors":[{"code":"BASE_TYPE_BAD_LENGTH"}]}}`), false},
+		{"of another field", discordtest.FormError(`{"image":` + taken + `}`), false},
+		{"form error with bad errors", discordtest.FormError(`[1]`), false},
+		{"another refusal", discordtest.RESTError(http.StatusBadRequest, rest.JSONErrorCodeMaximumEmojisReached), false},
+		{"typed nil", typedNil(), false},
+	} {
+		if got := EmojiNameTaken(tt.err); got != tt.want {
+			t.Errorf("%s: EmojiNameTaken = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestUnknownReference(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

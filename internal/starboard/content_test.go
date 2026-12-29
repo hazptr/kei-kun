@@ -126,7 +126,7 @@ func TestContent(t *testing.T) {
 
 func testPost(c content) post {
 	return post{
-		guild: discordtest.GuildID, channel: general, message: 77, at: time.Unix(1766530000, 0), stars: 7, name: "Mira", content: c,
+		guild: discordtest.GuildID, channel: general, message: 77, at: time.Unix(1766530000, 0), stars: 7, head: star, name: "Mira", content: c,
 	}
 }
 
@@ -219,6 +219,7 @@ func TestPostFits(t *testing.T) {
 	} {
 		p := testPost(c)
 		p.stars, p.content.text = maxShown+1, text
+		p.head = "<a:" + strings.Repeat("e", 32) + ":1215000000000000100>"
 		p.name = authorName(discord.User{Username: strings.Repeat("*", 32)}, nil)
 		raw, err := json.Marshal(p.components(i18ntest.Catalog(t).Printer()))
 		if err != nil {
@@ -255,7 +256,7 @@ func TestPostFits(t *testing.T) {
 		if units > 4000 || pictures != maxPictures {
 			t.Errorf("%s: %d characters, %d pictures", name, units, pictures)
 		}
-		cut, was := shorten(text, maxText)
+		cut, was := shorten(text)
 		if discordfmt.Units(cut) > maxText || was != (discordfmt.Units(text) > maxText) || was && !strings.HasSuffix(cut, "…") || discordfmt.Units(cut) < maxText*9/10 {
 			t.Errorf("%s: cut to %d, %v", name, discordfmt.Units(cut), was)
 		}

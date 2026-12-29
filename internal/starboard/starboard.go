@@ -38,7 +38,7 @@ const (
 	readHistory = discord.PermissionReadMessageHistory
 )
 
-// star is the emoji that counts.
+// star is the emoji that counts, or that with any emoji is shown for want of another.
 const star = "⭐"
 
 const (
@@ -97,12 +97,14 @@ type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
+	emojiREST
 }
 
 // guildCache is what the module reads from the gateway caches (the client's Caches).
 type guildCache interface {
 	core.RoleCache
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	Emoji(guildID, emojiID snowflake.ID) (discord.Emoji, bool)
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 	MembersLen(guildID snowflake.ID) int
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
@@ -135,7 +137,9 @@ type Deps struct {
 	Settings core.Source[Settings]
 	Pool     *pgxpool.Pool
 	GuildID  snowflake.ID // the bound server
+	AppID    snowflake.ID // the bot's application, which holds the copies of emoji
 	REST     discordREST
+	Fetch    fetcher // downloads emoji from Discord's CDN, without a retry
 	Caches   guildCache
 	Members  memberListing
 	Gateway  gatewayState
@@ -166,6 +170,7 @@ type Module struct {
 	queue    *actionq.Queue // the looks and the deletions, keyed by message
 
 	looks  *schedule
+	copies *copies   // of emoji the bot can't use; none are made in Shadow
 	posts  *posts    // empty in Shadow, which leaves those of an earlier run as they are
 	woken  core.Wake // a message is to be looked at sooner than the job waits
 	hourly hourly
@@ -209,7 +214,7 @@ func New(d Deps) *Module {
 	m := &Module{
 		settings: d.Settings, db: &store{pool: d.Pool, guild: d.GuildID}, guild: d.GuildID, rest: d.REST, caches: d.Caches,
 		members: d.Members, gateway: d.Gateway, self: d.Self, locales: d.Locales, would: d.Would, now: d.Now, log: log,
-		queue: actionq.New(queueConfig(d.Global), d.Now, log), looks: newSchedule(), posts: newPosts(), woken: core.NewWake(),
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), looks: newSchedule(), copies: newCopies(&d, log), posts: newPosts(), woken: core.NewWake(),
 	}
 	m.missed.Store(true) // whatever happened while the bot was away
 	return m

@@ -65,10 +65,13 @@
   "@settings.ignored_channels.search": {
     "description": "Dashboard search, never shown: other words people use for the setting Ignored channels, separated by commas. Write the words of your language, not a translation of these."
   },
-  "stars": "⭐ **{stars, number}** · {channel} · {date}",
+  "stars": "{emoji} **{stars, number}** · {channel} · {date}",
   "@stars": {
-    "description": "First line of a post on the starboard: how many stars the message has, the channel it is in and the day it was sent. Keep the asterisks around the number, they make it bold.",
+    "description": "First line of a post on the starboard: the emoji ⭐, or the one given most, how many stars the message has, the channel it is in and the day it was sent. Keep the asterisks around the number, they make it bold.",
     "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
       "stars": {
         "type": "int"
       },
@@ -80,10 +83,13 @@
       }
     }
   },
-  "stars_more": "⭐ **{stars, number}+** · {channel} · {date}",
+  "stars_more": "{emoji} **{stars, number}+** · {channel} · {date}",
   "@stars_more": {
-    "description": "First line of a post on the starboard whose message has more stars than are counted, 1,000: that number, the message's channel and the day it was sent. Keep the asterisks around the number, they make it bold.",
+    "description": "First line of a post on the starboard whose message has more stars than are counted, 1,000: the emoji ⭐, or the one given most, that number, the message's channel and the day it was sent. Keep the asterisks around the number, they make it bold.",
     "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
       "stars": {
         "type": "int"
       },

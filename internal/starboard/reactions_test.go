@@ -109,10 +109,10 @@ func TestAnyCounts(t *testing.T) {
 		on   given
 		want string // "" no post
 	}{
-		{"one each", given{thumb: users(fan, 2), heart: users(fan+2, 2), blob: users(fan+4, 1)}, "⭐ **5** · "},
-		{"custom ones", given{blob: users(fan, 6)}, "⭐ **6** · "},
-		{"super ones", given{thumb + "+": users(fan, 3), blob + "+": users(fan+3, 2)}, "⭐ **5** · "},
-		{"overlapping", given{thumb: users(fan, 5), heart: users(fan+1, 5), heart + "+": users(fan, 3)}, "⭐ **6** · "},
+		{"one each", given{thumb: users(fan, 2), heart: users(fan+2, 2), blob: users(fan+4, 1)}, "**5** · "},
+		{"custom ones", given{blob: users(fan, 6)}, "**6** · "},
+		{"super ones", given{thumb + "+": users(fan, 3), blob + "+": users(fan+3, 2)}, "**5** · "},
+		{"overlapping", given{thumb: users(fan, 5), heart: users(fan+1, 5), heart + "+": users(fan, 3)}, "**6** · "},
 		{"20 emoji by the same 4", all, ""},
 		{"one member, many emoji", given{thumb: one(fan, false), heart: one(fan, false), blob: one(fan, false), blob + "+": one(fan, false), "🎉": one(fan, false)}, ""},
 		{"the author", given{thumb: four, heart: one(artist, false)}, ""},
@@ -279,7 +279,7 @@ func TestAnyGoes(t *testing.T) {
 				e.react(&m, given{heart: users(fan, 6)})
 				e.thumbs(&m)
 				e.after(restLong)
-				e.wantPosts("again", "⭐ **6** · ")
+				e.wantPosts("again", "**6** · ")
 			}
 		})
 	}
@@ -308,7 +308,7 @@ func TestAnySwapDuringLook(t *testing.T) {
 	if !swapped {
 		t.Fatal("nothing changed during the look")
 	}
-	e.wantPosts("3 people", "⭐ **3** · ")
+	e.wantPosts("3 people", "**3** · ")
 }
 
 // TestAnyNumberAfterSwap: a number counted while two swapped their emoji is counted again, though Discord's numbers are
@@ -332,9 +332,9 @@ func TestAnyNumberAfterSwap(t *testing.T) {
 		}}
 		e.thumbs(&m)
 		e.after(restFor)
-		e.wantPosts("during the swap", "⭐ **")
+		e.wantPosts("during the swap", "**")
 		e.after(restFor)
-		e.wantPosts("the next look", "⭐ **7** · ")
+		e.wantPosts("the next look", "**7** · ")
 	}
 }
 
@@ -355,17 +355,17 @@ func TestAnyListRefused(t *testing.T) {
 	m.Content = "Another text"
 	e.change(&m, func(*discord.Message) {})
 	e.after(restFor)
-	e.wantPosts("403", "⭐ **5** · ")
+	e.wantPosts("403", "**5** · ")
 	refuse(http.StatusBadRequest)
 	e.thumbs(&m)
 	e.after(restFor)
-	e.wantPosts("400", "⭐ **7** · ")
+	e.wantPosts("400", "**7** · ")
 	other := e.message(general, nil)
 	e.react(&other, on)
 	refuse(http.StatusBadRequest)
 	e.thumbs(&other)
 	e.after(restFor)
-	e.wantPosts("a new message", "⭐ **7** · ", "⭐ **7** · ")
+	e.wantPosts("a new message", "**7** · ", "**7** · ")
 }
 
 // TestOlderVersion: for one that knows only ⭐, a post with any emoji needs none, so it never takes it off. The number
@@ -390,7 +390,7 @@ func TestOlderVersion(t *testing.T) {
 	if r, _ := e.row(&m); r.stars != 5 || r.needed != 5 || !slices.Contains(e.rest.Methods(), discordtest.MethodUpdateMessage) {
 		t.Errorf("row %+v", r)
 	}
-	e.wantPosts("back", "⭐ **5** · ")
+	e.wantPosts("back", "**5** · ")
 }
 
 // TestAnyCleared: staff clear one emoji or all.
@@ -433,17 +433,17 @@ func TestRuleIsForNewPosts(t *testing.T) {
 		}
 		e.stars(&m, 6)
 		e.after(restFor)
-		e.wantPosts("⭐ alone", "⭐ **6** · ")
+		e.wantPosts("⭐ alone", "**6** · ")
 		other := e.message(general, nil)
 		e.react(&other, given{heart: users(fan, 7)})
 		e.thumbs(&other)
 		e.after(lookAfter)
-		e.wantPosts("a new one", "⭐ **7** · ", "⭐ **6** · ")
+		e.wantPosts("a new one", "**7** · ", "**6** · ")
 		e.start(false)
 		e.rest.SetReactions(m.ID, thumb, normal, users(fan, 40)...)
 		e.removeStars(&m, 2) // before the posts are read
 		e.after(lookAfter)
-		e.wantPosts("stars taken back", "⭐ **7** · ")
+		e.wantPosts("stars taken back", "**7** · ")
 	})
 	t.Run("any, then star", func(t *testing.T) {
 		t.Parallel()
@@ -453,11 +453,11 @@ func TestRuleIsForNewPosts(t *testing.T) {
 		e.react(&m, given{thumb: users(fan, 5), heart: users(fan+5, 3)})
 		e.thumbs(&m)
 		e.after(restFor)
-		e.wantPosts("any", "⭐ **8** · ")
+		e.wantPosts("any", "**8** · ")
 		e.start(false) // it has no ⭐ at all
 		e.after(0)
 		e.after(restFor)
-		e.wantPosts("after a restart", "⭐ **8** · ")
+		e.wantPosts("after a restart", "**8** · ")
 		e.react(&m, given{thumb: users(fan, 2)})
 		e.thumbsTaken(&m)
 		e.after(restFor)
@@ -511,7 +511,7 @@ func TestAnyAtStart(t *testing.T) {
 	}
 	e.react(&m, given{thumb: users(fan, 8)})
 	restart()
-	e.wantPosts("missed", "⭐ **8** · ")
+	e.wantPosts("missed", "**8** · ")
 	e.react(&m, given{thumb: users(fan, 2)})
 	restart()
 	e.wantPosts("taken back meanwhile")
@@ -539,7 +539,7 @@ func TestAnyNumberBounded(t *testing.T) {
 	if n := count(calls, discordtest.MethodGetReactions); n != maxNumberReads {
 		t.Errorf("%d lists read", n)
 	}
-	e.wantPosts("first", "⭐ **800** · ")
+	e.wantPosts("first", "**800** · ")
 	on["🍇"] = many[800:850] // no list read has these, and who gave the others is far fewer
 	e.react(&m, on)
 	e.thumbs(&m)
@@ -547,7 +547,7 @@ func TestAnyNumberBounded(t *testing.T) {
 		t.Errorf("looked again after %s: %v", restFor, calls)
 	}
 	e.after(maxNumberReads * readPause)
-	e.wantPosts("not all read", "⭐ **800** · ")
+	e.wantPosts("not all read", "**800** · ")
 }
 
 // TestAnyTakenBackAsksNothing: with any emoji a reaction taken back from a message that isn't up isn't even noted.
