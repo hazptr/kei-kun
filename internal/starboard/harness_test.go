@@ -75,6 +75,7 @@ type lossyREST struct {
 	posting    sync.Mutex         // one post at a time, for its ID
 	gone       snowflake.ID       // a deleted channel
 	landed     func(snowflake.ID) // runs when a post was made, before its answer
+	reacted    func()             // runs before each list of who reacted, unlocked
 	editing    sync.Mutex         // one edit at a time through edits: disgo's limiter reads a bucket for its log unlocked
 }
 
@@ -200,6 +201,9 @@ func (l *lossyREST) GetMessages(ch, around, before, after snowflake.ID, limit in
 func (l *lossyREST) GetReactions(ch, id snowflake.ID, emoji string, typ discord.MessageReactionType, after, limit int,
 	opts ...rest.RequestOpt,
 ) ([]discord.User, error) {
+	if l.reacted != nil {
+		l.reacted()
+	}
 	if _, err := l.take(discordtest.MethodGetReactions); err != nil {
 		return nil, err
 	}
@@ -221,6 +225,23 @@ func (l *link) Status() gateway.Status {
 	return gateway.StatusReady
 }
 
+// quoteFake says which messages of the bot's are quotes, and of what.
+type quoteFake struct {
+	mu    sync.Mutex
+	of    map[snowflake.ID]snowflake.ID
+	err   error // of the next one asked for
+	asked int
+}
+
+func (q *quoteFake) OriginalOf(_ context.Context, message snowflake.ID) (snowflake.ID, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.asked++
+	err := q.err
+	q.err = nil
+	return q.of[message], err
+}
+
 // env is the module over a fresh database and a faked Discord. 3 stars are needed.
 type env struct {
 	t      *testing.T
@@ -228,6 +249,7 @@ type env struct {
 	pool   *pgxpool.Pool
 	rest   *lossyREST
 	cdn    cdnFake
+	quotes quoteFake
 	client *bot.Client
 	clk    *clocktest.Clock
 	set    *settingstest.Live[Settings]
@@ -257,7 +279,7 @@ func (e *env) start(shadow bool) {
 	e.t.Helper()
 	m := New(Deps{
 		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, AppID: discordtest.SelfID, REST: e.rest, Fetch: &e.cdn, Caches: e.client.Caches, Members: &e.listed, Gateway: &e.link, Self: e.client,
-		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, Would: &e.would, Now: e.clk.Now, Log: slog.New(&e.logs),
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, QuoteOf: e.quotes.OriginalOf, Would: &e.would, Now: e.clk.Now, Log: slog.New(&e.logs),
 	})
 	if shadow {
 		m.EnterShadow()

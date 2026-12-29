@@ -197,11 +197,11 @@
   "@privacy.reads": {
     "description": "Privacy page, under what the bot reads: what the feature Starboard reads: the emoji under messages and who gave them."
   },
-  "privacy.shows": "Messages with enough reactions, in the starboard channel.",
+  "privacy.shows": "Messages and quotes with enough reactions, in the starboard channel.",
   "@privacy.shows": {
     "description": "Privacy page, under what others can see: what the feature Starboard shows."
   },
-  "privacy.posts_what": "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions",
+  "privacy.posts_what": "Which messages and quotes are on the starboard: author, channel, a quote's original, number of stars, and checksums of the content and the numbers of reactions",
   "@privacy.posts_what": {
     "description": "Privacy page, under what the bot keeps: what the feature Starboard keeps."
   },

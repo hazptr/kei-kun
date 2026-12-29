@@ -637,6 +637,30 @@ func TestRefuseRaces(t *testing.T) {
 	e.wantUp()
 }
 
+// TestOriginalOf: only a quote that is up has an original, not one that is being made or removed, nor any other message.
+func TestOriginalOf(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	quote := e.quoted(anna, original1)
+	want := func(what string, message, want snowflake.ID) {
+		t.Helper()
+		if got, err := e.m.OriginalOf(t.Context(), message); err != nil || got != want {
+			t.Errorf("%s: %d, %v; want %d", what, got, err, want)
+		}
+	}
+	want("up", quote, original1)
+	want("its original", original1, 0)
+	want("another message", 5, 0)
+	for _, s := range []state{stateMaking, stateRemoving, stateErasing} {
+		e.exec("UPDATE quotes SET state = $1, look_at = now()", s)
+		want(string(s), quote, 0)
+	}
+	e.pool.Close()
+	if _, err := e.m.OriginalOf(t.Context(), quote); err == nil {
+		t.Error("no error without a database")
+	}
+}
+
 // TestDeleteMember: the quotes of a member go from Discord, at once or when the module runs again, and whom they
 // quoted is forgotten; that they refuse stays.
 func TestDeleteMember(t *testing.T) {

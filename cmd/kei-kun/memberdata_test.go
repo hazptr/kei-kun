@@ -78,6 +78,9 @@ func memberRows() []memberRow {
 			({g}, {k}6, 5, 7, {id}, {k}7, 'up', now(), now())`},
 		{table: "starboard_posts", sql: `(guild_id, message_id, channel_id, author_id, post_channel_id, post_id, stars, needed, nonce, blocked) VALUES
 			({g}, {k}1, 5, {id}, 6, {k}2, 7, 5, 'a', false), ({g}, {k}3, 5, {id}, 6, NULL, 7, 5, 'b', true)`},
+		// A quote of them, which another member made.
+		{table: "starboard_posts", sql: `(guild_id, message_id, original_id, channel_id, author_id, post_channel_id, post_id, stars, needed, nonce) VALUES
+			({g}, {k}7, {k}8, 5, {id}, 6, {k}9, 7, 5, 'c')`},
 		// Without it others could quote them again.
 		{table: "quote_optouts", sql: `(guild_id, user_id) VALUES ({g}, {id})`, stays: []string{"user_id"}, staysAll: []string{"user_id"}},
 		{table: "honeypot_hits", sql: `(guild_id, user_id, user_tag, content, attachments, action, shadow)

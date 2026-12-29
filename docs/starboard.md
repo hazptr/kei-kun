@@ -49,7 +49,7 @@ post takes ⭐ in a tie, else the one that was there first. A custom one that ca
 
 ## Which messages
 
-- **Members' messages** with a text, a picture or a video, replies too. Not: bots, webhooks, forwards, polls, Discord's notices, and messages that
+- **Members' messages** with a text, a picture or a video, replies too, and the bot's [quotes](#quotes). Not: other messages of bots, webhooks, forwards, polls, Discord's notices, and messages that
   are only a sticker, a voice message or a file.
 - **At most 30 days old.** What is up keeps its number however old it gets.
 - **From text, announcement, forum, media, voice and stage channels**, and their threads and posts. Not from private threads, the starboard itself
@@ -57,6 +57,14 @@ post takes ⭐ in a tie, else the one that was there first. A custom one that ca
 - **A picture or video by link** (an image, a GIF) is shown; any other link stays a link.
 - **Not with a picture Discord flagged** (explicit, gore, self-harm).
 - **At most 10 an hour.** One held back is posted when it gets another star.
+
+### Quotes
+
+A [quote](quotes.md) the bot made is starred like a message of its own, with its own reactions, date and 30 days, and the rules for channels are for the channel it is in. The post shows the picture under
+the name of the **quoted member**, and **Open** leads to the quote. The quoted member's reactions don't count; those of who made the quote do.
+
+- **A message or its quote, never both**: the first one up stays. The other can go up at its next star once that post is gone, but not when staff deleted it.
+- **Only while Quotes is On** does a new quote go up. Those that are up stay and keep their number.
 
 ### Channels left out
 
@@ -76,7 +84,7 @@ a text with `||` had to be cut. In a text with `||` no picture of a link is show
 
 ## Taking a post off
 
-Delete the bot's post, like any message. Its original is never posted again, and there is no undo.
+Delete the bot's post, like any message. Its original is never posted again, nor a quote of it, and there is no undo. For a quote it is the same the other way round.
 
 ## When a post goes by itself
 
@@ -84,10 +92,11 @@ Delete the bot's post, like any message. Its original is never posted again, and
 |---|---|---|
 | Its stars were taken back or cleared | When the message has fewer than half of the stars it needed when it was posted: of 5, at 2. With any emoji: when fewer than half as many people have a reaction there | yes |
 | Its original is deleted, by anyone, or with its thread or channel | At once | – |
+| It is a quote, and that goes: *Remove*, *Don't quote me*, or the quoted message is deleted | Once Quotes has deleted the quote, within seconds. While Quotes is Off, or a year after the quote, the bot finds a deleted original when it next looks at the post | – |
 | Its original is edited until nothing can be shown, or Discord flags a picture in it | After about 5 seconds | yes, once it can be shown |
 | Discord flags a picture in the post itself | At once | no |
 | Its channel is closed to people who see the starboard | See below | yes, once it is open |
-| The author's data is deleted (*Delete data*) | Within a minute; while Starboard is Off, when it next runs | no |
+| The author's data is deleted (*Delete data*), for a quote the quoted member's | Within a minute; while Starboard is Off, when it next runs | no |
 
 With any emoji people are counted whoever they are: who left, and bots, keep a post up as their ⭐ does. Where the bot can't read who gave an emoji, or the reactions change while it
 reads, it takes them for more people, and the post stays until a look is sure.
@@ -135,7 +144,7 @@ bot may not join, it is left out.
 ## Modes
 
 - **Off**: nothing is counted, and what is up stays. On again, the bot reads the originals as after a restart. Messages that got their stars meanwhile aren't posted later, unless they get another one.
-- **Shadow**: counts and checks as On does, posts nothing, and leaves the posts of an earlier run as they are. The [shadow log](shadowlog.md) gets an entry a message, with its stars.
+- **Shadow**: counts and checks as On does, posts nothing, and leaves the posts of an earlier run as they are. The [shadow log](shadowlog.md) gets an entry a message, with its stars; a message and its quote get one together, and a quote's is the quoted member's.
 
 ## Health
 
@@ -163,9 +172,9 @@ second one.
 
 ## Privacy
 
-- **Stored**: which messages are up, with their author, channel, number of stars a checksum of what is shown (to tell an edit) and, with any emoji, one of how often each emoji was given (to tell a change), while they are; of one taken off, only that it was, until the message is
+- **Stored**: which messages are up, with their author, channel, number of stars a checksum of what is shown (to tell an edit) and, with any emoji, one of how often each emoji was given (to tell a change), while they are; of a quote also which message it is of; of one taken off, only that it was, until the message is
   30 days old. Never who reacted or with what, the text, a name or a picture. Pictures are shown by their link.
 - **Copied**: custom emoji the bot can't use itself, to its application, under the name `star_` and the emoji's ID. Nothing says who used one, or where.
 - **Read** and not kept: which messages get reactions, and who gave them.
-- **[Delete data](dashboard.md#delete-data)** takes the author out of these rows and their posts off the starboard. Their messages that were on it are never posted again.
+- **[Delete data](dashboard.md#delete-data)** takes the author out of these rows and their posts off the starboard. Their messages that were on it are never posted again. Quotes of them count as theirs, also with Quotes Off or after the year it knows its quotes for.
 - The log has message and channel IDs, never text or members.

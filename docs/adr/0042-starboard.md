@@ -21,6 +21,10 @@ must not carry a message to people who can't read it where it is, or keep up wha
    sum, at least the highest. A list is read only while the outcome is open between the two, or the number shown is. A checksum of the numbers is
    kept with a post: the same numbers need no new count, so a restart costs a request a post. Each post keeps the rule it was posted by, as it
    does the stars it needed.
+
+   **The bot's quotes** ([0040](0040-quotes.md)) are the only messages of a bot that go up (amended 2026-12-29). A quote is counted by its own reactions, age and channel, but it is
+   the quoted member's: their star on it doesn't count, that of who made it does, and the post has their name. Which message a quote is of is asked through a function `main` hands over, only
+   for one of the bot's own messages and only at a look, never at a reaction. Who wrote that message is what Discord says of it, so a quote whose original is gone isn't posted.
 2. **Whoever sees the starboard by their roles can read the original.** The check compares the two channels' overwrites for every role, alone and with each
    role the source denies something. Two are enough: a role's allow beats every deny, and a deny only takes away what is given
    server-wide. It reads the gateway caches, asks nothing, and a test holds it to disgo's own calculation on random servers.
@@ -44,6 +48,8 @@ must not carry a message to people who can't read it where it is, or keep up wha
    there: found, the post is taken over; else it is sent again with the same nonce, which is in the row and which Discord takes once. Each posting has a nonce
    of its own: one of the original alone would, right after a deletion, get the deleted post back instead of a new one. For the same reason a post lost with
    a deleted starboard gets a new nonce. Only Discord says that the starboard is deleted, never the cache.
+   **A message and its quote are never both up** (amended 2026-12-29): the row of a quote has its original's ID, and a unique index over that, or else the message's own, lets one of the two in, also when both are
+   looked at at once. The other can go up at its next star once the first is off. A row that says *never again* holds for both, so a post staff deleted doesn't come back as a picture.
 5. **A post goes with its original**, its stars (under half of those it needed, or it would come and go at the limit) and its channel, on a sure
    answer only: an event, or what Discord says. The stars are those under the message, not those that count: members leave all the time, and that takes no star back.
    **With any emoji** the same half is of the people under the message, whoever they are, and what decides is how many there are *at most*: those in the lists read, and one more for each reaction
@@ -56,6 +62,8 @@ must not carry a message to people who can't read it where it is, or keep up wha
    An event only decides there; the job stores the mark *to be deleted*, and then the queue deletes, on a worker looks don't use. So a crash or an
    outage of Discord loses nothing, and a deletion without the mark is staff's: *never again*. What was missed while away is made good by
    reading the originals again, the newest first and the rest slowly.
+   **A quote's post goes with the quote** (amended 2026-12-29), and Quotes deletes that with its original: the two features don't call each other. A look asks for the original besides, for one that went while Quotes was Off or more than a year after the quote.
+   The original's ID stays in the row, as Quotes forgets its own after a year and the post doesn't go for that.
    A closed channel is judged by who the starboard is open to, not by every role as in 2: a *not in #general* role would empty the board.
    Nor may one slip in the permissions: its posts go only after 10 minutes, with a warning in Health from the start. One the bot can't see
    waits 24 hours, as that says nothing of the members. Since when it is closed is stored, or a bot
@@ -76,6 +84,8 @@ must not carry a message to people who can't read it where it is, or keep up wha
 - **A shared service or a table for copied emoji**: one feature uses them, and a table could only differ from Discord's list.
 - **Counting the events in the database**: a row for each star with who gave it, and wrong after every outage.
 - **Only what @everyone can read**: fails on servers that open after a check, and misses a role a channel is closed to.
+- **New quotes while Quotes is Off**: their *Remove* and *Don't quote me* do nothing then, so the starboard would spread a picture its author can't take back. Those that are up stay.
+- **A second table or a shared package for quotes**: the starboard needs one ID of a quote, and only when it looks at one.
 - **Several boards, a list of emoji that count, a ranking, random posts**: nobody asked for them.
 - **Counting people from the events**: they say who reacted, but not to what was there before the bot started or while it was away.
 - **The sum of the reactions as the number**, with any emoji: three friends with five emoji each would fill the board.

@@ -14,6 +14,9 @@ member needs a say in it, and what a moderator deletes must not live on in a pic
 1. **A quote goes where its message is**, never elsewhere, so nobody sees a message from a channel closed to them.
    What a picture would give away that Discord hides stays hidden: covered spoilers, and names of channels
    not everyone can see.
+
+   **The starboard may show a quote** (amended 2026-12-29), as it may the message itself: only where whoever sees the starboard can read the quote's channel, under the
+   author's name, and only for as long as the quote is there ([0042](0042-starboard.md) §1, §5).
 2. **The author decides, afterwards.** They can remove any quote of them, and refuse others' quotes for good. Nobody
    can override that. Who tries to quote them gets the answer of any message that can't be quoted, not that they refused.
 3. **A quote goes when its original does.** Every quote has a row. A deletion is stored first and then done until it
@@ -36,6 +39,7 @@ member needs a say in it, and what a moderator deletes must not live on in a pic
 
 ## Consequences
 
+- *Remove* and *Don't quote me* take a quote off the starboard too. The starboard hears of the deletion as of any message's.
 - A picture saved and posted again is out of reach, as a screenshot is.
 - An edited original leaves its quote as it was; the author can remove it.
 - After a year a quote no longer follows its original, and the message can be quoted again.

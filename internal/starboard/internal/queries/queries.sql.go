@@ -56,7 +56,7 @@ func (q *Queries) Expire(ctx context.Context, db DBTX, arg ExpireParams) error {
 }
 
 const get = `-- name: Get :one
-SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, needed_any, counted, posted_at, nonce, removing, blocked
+SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, needed_any, counted, posted_at, nonce, removing, blocked, original_id
 FROM starboard_posts WHERE message_id = $1
 `
 
@@ -74,6 +74,7 @@ type GetRow struct {
 	Nonce         string
 	Removing      bool
 	Blocked       bool
+	OriginalID    *int64
 }
 
 // The message's row; no row when it never was on the starboard.
@@ -94,6 +95,7 @@ func (q *Queries) Get(ctx context.Context, db DBTX, messageID int64) (GetRow, er
 		&i.Nonce,
 		&i.Removing,
 		&i.Blocked,
+		&i.OriginalID,
 	)
 	return i, err
 }
@@ -307,9 +309,9 @@ func (q *Queries) SettleRest(ctx context.Context, db DBTX, messages []int64) err
 }
 
 const start = `-- name: Start :execrows
-INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, needed_any, counted, posted_at, nonce)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-ON CONFLICT (message_id) DO NOTHING
+INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, needed_any, counted, posted_at, nonce, original_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT DO NOTHING
 `
 
 type StartParams struct {
@@ -326,9 +328,10 @@ type StartParams struct {
 	Counted       int64
 	PostedAt      time.Time
 	Nonce         string
+	OriginalID    *int64
 }
 
-// A post about to be sent, before it is; 0 rows when the message has a row.
+// A post about to be sent, before it is; 0 rows when the message has a row, or its quote or original (starboard_posts_one).
 func (q *Queries) Start(ctx context.Context, db DBTX, arg StartParams) (int64, error) {
 	result, err := db.Exec(ctx, start,
 		arg.GuildID,
@@ -344,11 +347,24 @@ func (q *Queries) Start(ctx context.Context, db DBTX, arg StartParams) (int64, e
 		arg.Counted,
 		arg.PostedAt,
 		arg.Nonce,
+		arg.OriginalID,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const taken = `-- name: Taken :one
+SELECT EXISTS (SELECT FROM starboard_posts WHERE coalesce(original_id, message_id) = $1::bigint)
+`
+
+// Whether a message or a quote of it has a row.
+func (q *Queries) Taken(ctx context.Context, db DBTX, message int64) (bool, error) {
+	row := db.QueryRow(ctx, taken, message)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const up = `-- name: Up :one

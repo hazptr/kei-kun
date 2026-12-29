@@ -25,6 +25,11 @@ Refusals are private:
 - **A mentioned channel** is `#unknown` unless everyone can see it.
 - **A reply** is quoted without the message it answers.
 
+## On the starboard
+
+A quote with enough stars goes on the [starboard](starboard.md#quotes), under the author's name, if it is On and shows messages of that channel. The post goes with the quote, so *Remove*, *Don't quote me*
+and deleting the original take it off too. A year after the quote the bot finds a deleted original only when it next looks at the post.
+
 ## Removing
 
 **Remove** works for the author and for who made the quote; others get `Not allowed.` Staff delete a quote like any message.
@@ -54,11 +59,12 @@ takes up to 25 channels in which nothing is quoted, nor in their threads. The co
 
 The bot needs View Channel, Send Messages, Send Messages in Threads, Attach Files and Read Message History, all in its invite.
 
-While Quotes is Off the quotes stay up, their buttons do nothing, and no quote is removed. Turned on again, the bot
+While Quotes is Off the quotes stay up, their buttons do nothing, and no quote is removed. No new one goes on the starboard. Turned on again, the bot
 deletes what waited and looks for the originals of the newest 100.
 
 ## Privacy
 
+- **Shown**: the picture, in the message's channel and, with enough stars, on the [starboard](starboard.md#privacy).
 - **Stored**: which message was quoted, its channel, its author, who quoted it and the ID of the quote, for a year; and who refuses quotes,
   until they allow them again. Never the text, a name or the picture.
 - After the year a quote stays up and Remove still works, but it no longer goes with its original. *Don't quote me* and *Delete data* reach the quotes

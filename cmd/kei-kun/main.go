@@ -490,7 +490,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	emo := emojiModule(fb, d)
 	report := reportsModule(fb, d)
 	quote := quotesModule(fb, d)
-	stars := starboardModule(fb, d)
+	stars := starboardModule(fb, d, quoteOf(quote))
 
 	for _, f := range []built{
 		logging, spam, tag, auto, stick, botMsg, greet,
@@ -750,17 +750,26 @@ func quotesModule(fb *featureBuild, d featureDeps) built {
 	})
 }
 
+// quoteOf is the message a message of the bot's is a quote of, as quote, the quotes module, says; 0 for all when it isn't
+// built: nobody could take the quote down then.
+func quoteOf(quote built) func(ctx context.Context, message snowflake.ID) (snowflake.ID, error) {
+	if q, ok := quote.module.(*quotes.Module); ok {
+		return q.OriginalOf
+	}
+	return func(context.Context, snowflake.ID) (snowflake.ID, error) { return 0, nil }
+}
+
 // emojiDownload bounds one download of an emoji for the starboard.
 const emojiDownload = 5 * time.Second
 
-// starboardModule is the starboard module. Its page is there in every mode (starboard.Page).
-func starboardModule(fb *featureBuild, d featureDeps) built {
+// starboardModule is the starboard module; quoteOf finds the original of a quote. Its page is there in every mode (starboard.Page).
+func starboardModule(fb *featureBuild, d featureDeps, quoteOf func(ctx context.Context, message snowflake.ID) (snowflake.ID, error)) built {
 	return fb.feature(starboard.Name, d.set.starboard.problems, func(out discordOut) core.Module {
 		return starboard.New(starboard.Deps{
 			Settings: d.set.starboard.src, Pool: d.pool, GuildID: d.guild, AppID: d.client.ApplicationID, REST: out.noRetry,
 			Fetch:  cdnfetch.New(cdnfetch.NewClient(), version, cdnfetch.Options{Timeout: emojiDownload}),
 			Caches: d.client.Caches, Members: d.members,
-			Gateway: d.gw, Self: botSelf{d.client}, Locales: d.pick, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
+			Gateway: d.gw, Self: botSelf{d.client}, Locales: d.pick, QuoteOf: quoteOf, Global: d.global, Would: d.shadow.For(starboard.Name), Now: time.Now, Log: d.log,
 		})
 	})
 }

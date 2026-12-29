@@ -1,13 +1,17 @@
 -- name: Get :one
 -- The message's row; no row when it never was on the starboard.
-SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, needed_any, counted, posted_at, nonce, removing, blocked
+SELECT channel_id, parent_id, post_channel_id, post_id, stars, shown, needed, needed_any, counted, posted_at, nonce, removing, blocked, original_id
 FROM starboard_posts WHERE message_id = $1;
 
 -- name: Start :execrows
--- A post about to be sent, before it is; 0 rows when the message has a row.
-INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, needed_any, counted, posted_at, nonce)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-ON CONFLICT (message_id) DO NOTHING;
+-- A post about to be sent, before it is; 0 rows when the message has a row, or its quote or original (starboard_posts_one).
+INSERT INTO starboard_posts (guild_id, message_id, channel_id, parent_id, author_id, post_channel_id, stars, shown, needed, needed_any, counted, posted_at, nonce, original_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT DO NOTHING;
+
+-- name: Taken :one
+-- Whether a message or a quote of it has a row.
+SELECT EXISTS (SELECT FROM starboard_posts WHERE coalesce(original_id, message_id) = sqlc.arg(message)::bigint);
 
 -- name: Posted :exec
 -- The post is up, also when it is to be deleted meanwhile; not when staff deleted it already.

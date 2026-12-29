@@ -24,6 +24,7 @@ type store struct {
 // posting is a message whose post is about to be sent.
 type posting struct {
 	message, channel, parent, author snowflake.ID // parent: a thread's channel, else 0
+	original                         snowflake.ID // the message a quote is of, else 0
 	starboard                        snowflake.ID
 	stars, needed                    int
 	anyEmoji                         bool  // any emoji counts
@@ -47,6 +48,7 @@ type row struct {
 	nonce           string       // what the posting was sent with
 	removing        bool         // its post is to be deleted
 	blocked         bool         // it is never posted again
+	original        snowflake.ID // the message it is a quote of; 0: it is none
 }
 
 // place is the channel whose settings the original's go by.
@@ -64,6 +66,7 @@ func (s *store) get(ctx context.Context, message snowflake.ID) (row, bool, error
 	out := row{
 		channel: db.FromDB(r.ChannelID), parent: orNone(r.ParentID), starboard: db.FromDB(r.PostChannelID), post: orNone(r.PostID),
 		stars: int(r.Stars), shown: r.Shown, needed: int(r.Needed), counted: r.Counted, at: r.PostedAt, nonce: r.Nonce, removing: r.Removing, blocked: r.Blocked,
+		original: orNone(r.OriginalID),
 	}
 	if r.NeededAny != nil {
 		out.needed, out.anyEmoji = int(*r.NeededAny), true
@@ -79,7 +82,7 @@ func orNone(id *int64) snowflake.ID {
 	return db.FromDB(*id)
 }
 
-// start records that p is about to be sent; false when its message has a row.
+// start records that p is about to be sent; false when its message has a row, or its quote or original.
 func (s *store) start(ctx context.Context, p *posting) (bool, error) {
 	author := db.ID64(p.author)
 	arg := queries.StartParams{
@@ -95,11 +98,24 @@ func (s *store) start(ctx context.Context, p *posting) (bool, error) {
 		parent := db.ID64(p.parent)
 		arg.ParentID = &parent
 	}
+	if p.original != 0 {
+		original := db.ID64(p.original)
+		arg.OriginalID = &original
+	}
 	n, err := queries.New().Start(ctx, s.pool, arg)
 	if err != nil {
 		return false, fmt.Errorf("record a starboard post: %w", err)
 	}
 	return n > 0, nil
+}
+
+// taken reports whether message, or a quote of it, has a row.
+func (s *store) taken(ctx context.Context, message snowflake.ID) (bool, error) {
+	taken, err := queries.New().Taken(ctx, s.pool, db.ID64(message))
+	if err != nil {
+		return false, fmt.Errorf("look for a message or its quote on the starboard: %w", err)
+	}
+	return taken, nil
 }
 
 // posted records message's post.

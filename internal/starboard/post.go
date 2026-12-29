@@ -101,7 +101,7 @@ func (p *post) update(t texts) discord.MessageUpdate {
 func (c *content) gallery() []discord.MediaGalleryItem {
 	out := make([]discord.MediaGalleryItem, 0, min(len(c.pictures), maxPictures))
 	for _, p := range c.pictures[:min(len(c.pictures), maxPictures)] {
-		out = append(out, discord.MediaGalleryItem{Media: discord.UnfurledMediaItem{URL: p.url}, Spoiler: p.spoiler})
+		out = append(out, discord.MediaGalleryItem{Media: discord.UnfurledMediaItem{URL: p.url}, Description: c.alt, Spoiler: p.spoiler})
 	}
 	return out
 }

@@ -269,6 +269,18 @@ func (q *Queries) NextLook(ctx context.Context, db DBTX, guildID int64) (NextLoo
 	return i, err
 }
 
+const originalOf = `-- name: OriginalOf :one
+SELECT message_id FROM quotes WHERE quote_id = $1 AND state = 'up'
+`
+
+// The message a quote that is up is of; no row for any other message.
+func (q *Queries) OriginalOf(ctx context.Context, db DBTX, quoteID *int64) (int64, error) {
+	row := db.QueryRow(ctx, originalOf, quoteID)
+	var message_id int64
+	err := row.Scan(&message_id)
+	return message_id, err
+}
+
 const posted = `-- name: Posted :one
 SELECT coalesce(quote_id, 0)::bigint AS quote_id FROM quotes WHERE message_id = $1 AND state = 'up'
 `

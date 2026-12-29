@@ -68,6 +68,11 @@ func (m *Module) ready() bool {
 
 func refusedBy(err error) bool { return discorderr.Classify(err).Kind == discorderr.Refused }
 
+// isGone reports whether Discord says that a message, or its channel, isn't there.
+func isGone(err error) bool {
+	return hasCode(err, rest.JSONErrorCodeUnknownMessage) || hasCode(err, rest.JSONErrorCodeUnknownChannel)
+}
+
 func hasCode(err error, code rest.JSONErrorCode) bool { return discorderr.Classify(err).Code == code }
 
 // look looks at l's message.
@@ -206,7 +211,7 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 		m.posts.watch(l.message, standing{channel: l.channel, parent: src.parent, starboard: src.starboard.ID(), anyEmoji: src.anyEmoji})
 		defer m.posts.unwatch(l.message)
 	}
-	msg, c, why, err := m.read(ctx, l)
+	msg, c, why, err := m.read(ctx, l, 0)
 	switch {
 	case err != nil:
 		return after("read a message", err)
@@ -218,10 +223,18 @@ func (m *Module) consider(ctx context.Context, l look, nonce string) (outcome, e
 	return m.count(ctx, l, msg, c, &src, nonce)
 }
 
-// count posts msg, that of l and from src, if it has enough stars.
+// count posts msg, that of l and from src, if it has enough stars and isn't up already as its quote or original.
 func (m *Module) count(ctx context.Context, l look, msg *discord.Message, c content, src *source, nonce string) (outcome, error) {
 	on := reactionsOn(msg, src.anyEmoji)
 	if on.total < src.needed {
+		return outcome{}, nil
+	}
+	if known, err := m.known(ctx, c.first(l.message)); err != nil || known {
+		return outcome{failed: err != nil}, err
+	}
+	if there, err := m.credit(ctx, msg, &c); err != nil {
+		return after("read a quote's original", err)
+	} else if !there {
 		return outcome{}, nil
 	}
 	full := !m.hourly.room(m.now()) // then only whether there are enough is asked
@@ -271,30 +284,36 @@ func (m *Module) postCounted(ctx context.Context, l look, msg *discord.Message, 
 		return outcome{}, nil
 	}
 	if m.inShadow {
-		m.record(ctx, l, msg, n.stars, now)
+		m.record(ctx, l, msg, &n.content, n.stars, now)
 		return outcome{}, nil
 	}
 	p := m.postFor(l, msg, n.content, n.stars, src.covered)
 	p.wear(&n.dress)
 	p.nonce = cmp.Or(nonce, newNonce(l.message, now))
 	return m.send(ctx, p, &posting{
-		message: l.message, channel: l.channel, parent: src.parent, author: msg.Author.ID, starboard: src.starboard.ID(),
+		message: l.message, original: n.content.original, channel: l.channel, parent: src.parent, author: msg.Author.ID, starboard: src.starboard.ID(),
 		stars: n.stars, needed: src.needed, anyEmoji: src.anyEmoji, counted: n.sum, at: now, nonce: p.nonce, shown: n.dress.stored(n.content.sum(src.covered, n.head)),
 	})
 }
 
-// read is l's message and what of it can be shown; nil when it is gone, or nothing can and why.
-func (m *Module) read(ctx context.Context, l look) (*discord.Message, content, unshown, error) {
+// read is l's message and what of it can be shown; nil when it is gone, or nothing can and why. original is what its
+// row says it is a quote of, 0 for none.
+func (m *Module) read(ctx context.Context, l look, original snowflake.ID) (*discord.Message, content, unshown, error) {
 	msg, err := call(ctx, func(opt rest.RequestOpt) (*discord.Message, error) {
 		return m.rest.GetMessage(l.channel, l.message, opt)
 	})
-	if hasCode(err, rest.JSONErrorCodeUnknownMessage) || hasCode(err, rest.JSONErrorCodeUnknownChannel) {
+	if isGone(err) {
 		return nil, content{}, "", nil
 	}
 	if err != nil {
 		return nil, content{}, "", err
 	}
 	c, why := contentOf(msg)
+	if why == unshownKind && msg.Author.ID == m.self.ID() {
+		if c, why, err = m.quoteShown(ctx, msg, original); err != nil {
+			return nil, content{}, "", err
+		}
+	}
 	if why == unshownBlank {
 		m.log.DebugContext(ctx, "message without content", slog.Uint64("message", uint64(l.message)))
 		return nil, content{}, why, errBlank
@@ -317,11 +336,13 @@ func (m *Module) postFor(l look, msg *discord.Message, c content, stars int, cov
 	}
 }
 
-// record keeps what would have been posted, once a message.
-func (m *Module) record(ctx context.Context, l look, msg *discord.Message, stars int, now time.Time) {
-	if !m.recorded.add(l.message, now) {
+// record keeps what would have been posted, once for a message and its quote.
+func (m *Module) record(ctx context.Context, l look, msg *discord.Message, c *content, stars int, now time.Time) {
+	if !m.recorded.add(c.first(l.message), now) { // the other one was, since it was asked
+		m.hourly.giveBack(now)
 		return
 	}
+	m.recorded.add(l.message, now)
 	m.log.InfoContext(ctx, "would post on the starboard", slog.Uint64("message", uint64(l.message)), slog.Int("stars", stars))
 	m.would.Record(ctx, shadowlog.Entry{
 		Kind: shadowlog.KindStarboard, Channel: l.channel, Message: l.message, Content: msg.Content,
@@ -384,7 +405,7 @@ func (m *Module) refresh(ctx context.Context, l look, r *row) (outcome, error) {
 	if m.access(between{r.starboard, r.place()}).shut() { // checkChannels takes it off, unless it opens again
 		return outcome{}, nil
 	}
-	msg, c, _, err := m.read(ctx, l)
+	msg, c, _, err := m.read(ctx, l, r.original)
 	if err != nil {
 		return after("read a message", err)
 	}
@@ -400,8 +421,14 @@ func (m *Module) refresh(ctx context.Context, l look, r *row) (outcome, error) {
 	return m.follow(ctx, l, r, msg, c, &on)
 }
 
-// follow brings the post of l's message, whose reactions are on, up to date.
+// follow brings the post of l's message, whose reactions are on, up to date. A quote's goes when its original is gone.
 func (m *Module) follow(ctx context.Context, l look, r *row, msg *discord.Message, c content, on *reactions) (outcome, error) {
+	if there, err := m.credit(ctx, msg, &c); err != nil {
+		return after("read a quote's original", err)
+	} else if !there {
+		m.decide(ctx, l.message, comesOff, "original of the quote deleted")
+		return outcome{}, nil
+	}
 	n, err := m.recounted(ctx, l, r, msg, on)
 	if err != nil {
 		return after("count stars", err)

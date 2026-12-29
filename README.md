@@ -60,7 +60,7 @@ in Go with Postgres, as one container.
   in private; staff get one post with a copy of the message, the reports and a Done button. Off by default.
 - **Quotes** ([docs](docs/quotes.md)): members post a message as a picture (*Quote*). Its author can remove it and
   refuse others' quotes. Off by default.
-- **Starboard** ([docs](docs/starboard.md)): messages with enough ⭐, or any reactions, shown in one channel, only where everyone there can read
+- **Starboard** ([docs](docs/starboard.md)): messages and quotes with enough ⭐, or any reactions, shown in one channel, only where everyone there can read
   the original. Off by default, with a shadow mode.
 - **Levels** ([docs](docs/levels.md)): XP for chatting, reward roles, level-up announcements, `/rank` and
   `/leaderboard`, in all or this week, as cards; members pick the look of their own; staff change XP with `/xp`. Imports

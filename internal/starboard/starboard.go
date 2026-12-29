@@ -1,5 +1,5 @@
 // Package starboard is the starboard module (ADR 0042): it shows the messages members gave enough ⭐, or
-// reactions with any emoji, in one channel, with their stars, and takes them off again with their original, their stars or their channel.
+// reactions with any emoji, and the bot's quotes of messages, in one channel, with their stars, and takes them off again with their original, their stars or their channel.
 // Events only note a message; a queue asks Discord for its stars, posts and deletes. Who starred is never stored, and a message is only shown where everyone who sees the starboard
 // can read it. The starboard_posts table says what is posted, so a crash leaves no second post.
 package starboard
@@ -145,6 +145,8 @@ type Deps struct {
 	Gateway  gatewayState
 	Self     identity
 	Locales  locales
+	// QuoteOf is the message that message, one of the bot's own, is a quote of; 0: it is none, or no quote may go up.
+	QuoteOf func(ctx context.Context, message snowflake.ID) (snowflake.ID, error)
 	// Global pauses the queue while a global rate-limit reset is pending (main's restlimit.Limiter); nil
 	// never pauses.
 	Global actionq.GlobalLimit
@@ -164,6 +166,7 @@ type Module struct {
 	gateway  gatewayState
 	self     identity
 	locales  locales
+	quoteOf  func(ctx context.Context, message snowflake.ID) (snowflake.ID, error)
 	would    shadowLog
 	now      func() time.Time
 	log      *slog.Logger
@@ -213,7 +216,7 @@ func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", Name))
 	m := &Module{
 		settings: d.Settings, db: &store{pool: d.Pool, guild: d.GuildID}, guild: d.GuildID, rest: d.REST, caches: d.Caches,
-		members: d.Members, gateway: d.Gateway, self: d.Self, locales: d.Locales, would: d.Would, now: d.Now, log: log,
+		members: d.Members, gateway: d.Gateway, self: d.Self, locales: d.Locales, quoteOf: d.QuoteOf, would: d.Would, now: d.Now, log: log,
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), looks: newSchedule(), copies: newCopies(&d, log), posts: newPosts(), woken: core.NewWake(),
 	}
 	m.missed.Store(true) // whatever happened while the bot was away

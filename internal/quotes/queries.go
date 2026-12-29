@@ -60,6 +60,16 @@ func (s *store) posted(ctx context.Context, message snowflake.ID) (snowflake.ID,
 	return db.FromDB(id), nil
 }
 
+// originalOf is the message quote is of, 0 when it is no quote that is up.
+func (s *store) originalOf(ctx context.Context, quote snowflake.ID) (snowflake.ID, error) {
+	id := db.ID64(quote)
+	original, err := queries.New().OriginalOf(ctx, s.pool, &id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("read a quote's original: %w", err)
+	}
+	return db.FromDB(original), nil
+}
+
 // attach records the answer the quote id goes in: false when it was called off meanwhile.
 func (s *store) attach(ctx context.Context, id int64, quote snowflake.ID) (bool, error) {
 	n, err := queries.New().Attach(ctx, s.pool, queries.AttachParams{ID: id, QuoteID: db.ID64(quote)})

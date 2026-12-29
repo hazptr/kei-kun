@@ -120,7 +120,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `modlog` | Caches messages and logs what happens in the server ([logging.md](logging.md)). |
 | `quotes` | Posts members' messages as pictures ([quotes.md](quotes.md)). |
 | `reports` | Posts members' reports to staff ([reports.md](reports.md)). |
-| `starboard` | Shows the messages with enough ⭐, or reactions with any emoji, in one channel ([starboard.md](starboard.md)). |
+| `starboard` | Shows the messages and quotes with enough ⭐, or reactions with any emoji, in one channel ([starboard.md](starboard.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
 | `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |

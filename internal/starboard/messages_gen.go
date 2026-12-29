@@ -134,11 +134,11 @@ func msgPrivacyPostsUntil(days int) core.Msg {
 	}
 }
 
-// msgPrivacyPostsWhat: "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions"
+// msgPrivacyPostsWhat: "Which messages and quotes are on the starboard: author, channel, a quote's original, number of stars, and checksums of the content and the numbers of reactions"
 func msgPrivacyPostsWhat() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.posts_what",
-		Pattern: "Which messages are on the starboard: author, channel, number of stars, and checksums of the content and the numbers of reactions",
+		Pattern: "Which messages and quotes are on the starboard: author, channel, a quote's original, number of stars, and checksums of the content and the numbers of reactions",
 	}
 }
 
@@ -158,11 +158,11 @@ func msgPrivacyReads() core.Msg {
 	}
 }
 
-// msgPrivacyShows: "Messages with enough reactions, in the starboard channel."
+// msgPrivacyShows: "Messages and quotes with enough reactions, in the starboard channel."
 func msgPrivacyShows() core.Msg {
 	return core.Msg{
 		ID:      "starboard.privacy.shows",
-		Pattern: "Messages with enough reactions, in the starboard channel.",
+		Pattern: "Messages and quotes with enough reactions, in the starboard channel.",
 	}
 }
 

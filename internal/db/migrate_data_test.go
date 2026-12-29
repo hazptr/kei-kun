@@ -179,3 +179,29 @@ func TestMigrateReadImages(t *testing.T) {
 			}
 		})
 }
+
+// TestMigrateStarboardQuotes (00096): posts of before are of no quote, and a message and its quote can't both be there.
+// Taken back, a quote's row is any other message's.
+func TestMigrateStarboardQuotes(t *testing.T) {
+	t.Parallel()
+	const insert = `INSERT INTO starboard_posts (guild_id, message_id, channel_id, author_id, post_channel_id, post_id, stars, needed, nonce, shown`
+	want := "10 - 99, 20 - 0"
+	testDataMigration(t, 96, insert+`) VALUES (1, 10, 5, 7, 6, 11, 5, 5, 'a', 99), (1, 20, 5, NULL, 6, NULL, 0, 5, 'b', 0)`, func(t *testing.T, pool *pgxpool.Pool) {
+		t.Helper()
+		wantText(t, pool, `SELECT string_agg(message_id || ' ' || coalesce(original_id::text, '-') || ' ' || shown, ', ' ORDER BY message_id)
+			FROM starboard_posts`, want)
+		want += ", 30 - 0"
+		if _, err := pool.Exec(t.Context(), `DELETE FROM starboard_posts WHERE message_id = 30`); err != nil { // the first run's
+			t.Fatal(err)
+		}
+		tag, err := pool.Exec(t.Context(), insert+`, original_id) VALUES (1, 30, 5, 7, 6, 31, 5, 5, 'c', 0, 29), (1, 12, 5, 7, 6, 13, 5, 5, 'd', 0, 10),
+			(1, 29, 5, 7, 6, 28, 5, 5, 'e', 0, NULL) ON CONFLICT DO NOTHING`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := tag.RowsAffected(); n != 1 {
+			t.Errorf("%d rows went in, want the quote alone: not one of a message that is up, nor its original", n)
+		}
+		wantText(t, pool, `SELECT string_agg(message_id::text, ',' ORDER BY message_id) FROM starboard_posts`, "10,20,30")
+	})
+}

@@ -12,6 +12,10 @@ RETURNING id;
 -- The message's quote that is up; no row without one.
 SELECT coalesce(quote_id, 0)::bigint AS quote_id FROM quotes WHERE message_id = $1 AND state = 'up';
 
+-- name: OriginalOf :one
+-- The message a quote that is up is of; no row for any other message.
+SELECT message_id FROM quotes WHERE quote_id = $1 AND state = 'up';
+
 -- name: Attach :execrows
 -- The answer the quote is about to be put in; 0 rows when it was called off meanwhile.
 UPDATE quotes SET quote_id = sqlc.arg(quote_id)::bigint WHERE id = $1 AND state = 'making';

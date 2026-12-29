@@ -1,6 +1,7 @@
 package starboard
 
 import (
+	"cmp"
 	"fmt"
 	"hash/fnv"
 	"slices"
@@ -58,7 +59,14 @@ type content struct {
 	text     string
 	pictures []picture // and videos
 	files    []file
+	// original is the message a quote is of; 0: it is none. alt describes its picture, for screen readers. Neither is in
+	// sum, and both stay as they are for as long as the quote is there.
+	original snowflake.ID
+	alt      string
 }
+
+// first is the message a message and its quote both go by: that of the quote, else message itself.
+func (c *content) first(message snowflake.ID) snowflake.ID { return cmp.Or(c.original, message) }
 
 type picture struct {
 	url     string
@@ -114,6 +122,11 @@ func contentOf(m *discord.Message) (content, unshown) {
 	if !byMember(m) {
 		return content{}, unshownKind
 	}
+	return partsOf(m)
+}
+
+// partsOf is contentOf for a message of any kind.
+func partsOf(m *discord.Message) (content, unshown) {
 	if blank(m) {
 		return content{}, unshownBlank
 	}

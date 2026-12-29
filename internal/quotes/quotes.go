@@ -166,6 +166,11 @@ func New(d Deps) *Module {
 // Name implements core.Module.
 func (*Module) Name() string { return Name }
 
+// OriginalOf is the message that message is a quote of, 0 when it is no quote that is up (starboard.Deps.QuoteOf).
+func (m *Module) OriginalOf(ctx context.Context, message snowflake.ID) (snowflake.ID, error) {
+	return m.db.originalOf(ctx, message)
+}
+
 // OffNote is the note the module's mode control shows under Off.
 func OffNote() core.Msg { return msgOffNote() }
 
