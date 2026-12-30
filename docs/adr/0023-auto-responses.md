@@ -82,7 +82,8 @@ scope `autoresp.exempt` (ADR 0018; no group by default). A cache miss there read
 Edits don't trigger.
 
 Rules are tried by match type in the table's order, then oldest first; the first that is allowed in
-the channel and for the member's roles, and matches, decides. It queues the response and claims. In
+the channel and for the member's roles, and matches, decides. It queues the response and claims the text, or the whole
+message when it deletes it (amendment `hint-image`). In
 its cooldown, or in a paused channel, it claims and sends nothing: a later rule doesn't step in. In its cooldown it
 leaves a message about an extension with a status update to the support hint, unless its member was told lately (amendment `updates-hints`).
 Shadow logs `would answer` (throttled) and passes.
@@ -182,3 +183,6 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
     can't write there.
   - A log's names are never read, and a message that links to the status channel gets no update.
   - The updates are read from the shared `extstatus`, again just before the send.
+- 2026-12-30, `hint-image` ([ADR 0028](0028-text-in-images.md)): **a rule claims the text of a message, not its image**, which
+  support hints may still read; in its cooldown, in a paused channel and with nothing to send too. A rule with *Delete message*
+  claims the whole message, whether or not it deletes it this time: a hint would stay under a message that is gone. No other rule reads the image.

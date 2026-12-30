@@ -99,7 +99,7 @@ func tagged(name, pattern string, id int64) RuleInput {
 // named posts content by memberID, whose nickname is nick.
 func (e *env) named(nick, content string) discord.MessageCreate {
 	e.t.Helper()
-	if v := e.step(chanA, content, func(_ *core.Message, dm *discord.Message) { dm.Member.Nick = &nick }); v != core.Claim {
+	if v := e.step(chanA, content, func(_ *core.Message, dm *discord.Message) { dm.Member.Nick = &nick }); v == core.Pass {
 		e.t.Errorf("%q: verdict %v, want claim", content, v)
 	}
 	e.settle()

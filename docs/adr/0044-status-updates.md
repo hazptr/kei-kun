@@ -101,7 +101,8 @@ Where, when and to whom is ADR 0011 §9, unchanged. The snapshot of §5 is a sec
 - **Read again before sending**: an ended or gone update isn't linked.
 - A message with a link into the status channel gets no update.
 
-**Auto responses** run first and keep a message they match, in their cooldown too. So a response to a text or image that names one
+**Auto responses** run first and keep the text they match, in their cooldown too; its image is still open to the hint
+([ADR 0028](0028-text-in-images.md), amendment `hint-image`). So a response to a text or image that names one
 extension with an update ends with its short answer and link, whether or not the rule has *Show extension*. In its cooldown a rule leaves such a message
 to the hint, unless its member was told lately. A log's names are never read. Staff's response is never cut for the update: without room the ending
 is left out.

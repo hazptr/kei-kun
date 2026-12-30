@@ -703,7 +703,7 @@ A text that names no listed extension is matched against the removed ones, one o
 newest first. A removed one without an issue doesn't keep the message's image from being read. On an image removed names
 count only when it shows no listed one.
 
-**Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
+**Skipped** when an earlier chain step claimed the message (its [image](#from-images) may still get one), when a limit applies, and when the
 message already points at an issue: any reference to a configured repository (the references'
 syntax, `#123`, `alias#123` and `owner/name#123`, whether or not the index holds the number or the
 repository's rows are in use), or any link to a GitHub issue or pull request
@@ -805,7 +805,9 @@ There is no setting for it: hints read images wherever they run. They don't read
 - **Which extension**: exactly one on the whole screen, as a whole line or a whole part between `•` or `·`
   (`Ongoing • Example Scans (EN)`). A name in capitals alone on its line doesn't count, unless the extension writes
   it so.
-- **Auto responses first**: when a rule matches the image, or a log beside it, in its cooldown too, there is no hint. One in Shadow
+- **An answered text**: the image is read too when an [auto response](autoresp.md) answered the text, or kept it in its cooldown.
+  Not when the rule deletes the message, nor for a tag call or a saved command.
+- **Auto responses first**: when no rule matched the text and a rule matches the image, or a log beside it, in its cooldown too, there is no hint. One in Shadow
   doesn't hold a hint back.
 - Settings, channel, issues and limits count as they are once the image was read (`onImage`); then the hint takes the
   way of a typed one (`offerHint`).

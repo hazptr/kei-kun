@@ -63,7 +63,9 @@ Two switches of a rule, both off by default, have it look for its pattern in the
 
 How a file is answered:
 
-- Typed text is answered at once. The files are read only when no rule matches the text.
+- Typed text is answered at once. Rules read the files only when none matches the text.
+- The image of a message whose text a rule answered can still get a [support hint](github.md#from-images), also in the rule's
+  cooldown. Not with *Delete message*.
 - With a log and an image in one message, the log is read first, the image only if no rule matches the log. One rule
   answers.
 - A rule that matches an image goes before a [support hint](github.md#from-images), also in its cooldown. In Shadow
@@ -124,7 +126,7 @@ The names come from the [extension index](extensions.md) and its open issues fro
 - The line never says there are no issues; it then ends after the version.
 - Its link shows no preview, and names and titles are shown without links, invites or Markdown.
 
-A message a rule answered gets no support hint, whether or not it has this line.
+A text a rule answered gets no support hint, whether or not it has this line. Its [image](#images-and-logs) can.
 
 ## Status updates
 
@@ -199,7 +201,8 @@ Each rule also has:
   message matched during it is taken and gets no answer; a later rule doesn't step in. Changing a
   rule's cooldown ends the ones running.
 
-A message a rule matches is claimed: later steps (a `github` reference) leave it alone. It still
+A message a rule matches is claimed: later steps (a `github` reference) leave it alone, but for its
+[image](#images-and-logs). It still
 earns XP.
 
 ## Limits

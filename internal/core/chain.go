@@ -7,7 +7,12 @@ type Message struct {
 	Event *events.GuildMessageCreate
 	// Claimed names the module that claimed the message; "" if none has.
 	Claimed string
+	// ClaimedText reports that the claim is of the message's text alone (ClaimText): what is attached is still open.
+	ClaimedText bool
 }
+
+// ClaimedWhole reports whether a step claimed all of m, not its text alone.
+func (m *Message) ClaimedWhole() bool { return m.Claimed != "" && !m.ClaimedText }
 
 // Verdict is a chain step's decision about a message.
 type Verdict int
@@ -19,6 +24,9 @@ const (
 	// Claim marks the message answered; later steps still run and see Claimed. The first
 	// claim wins.
 	Claim
+	// ClaimText is Claim for a step that answered the message's text and nothing more: later steps
+	// see ClaimedText too.
+	ClaimText
 	// Drop marks the message spam; the chain stops.
 	Drop
 )
@@ -30,6 +38,8 @@ func (v Verdict) String() string {
 		return "pass"
 	case Claim:
 		return "claim"
+	case ClaimText:
+		return "claim text"
 	case Drop:
 		return "drop"
 	default:

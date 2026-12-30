@@ -363,10 +363,10 @@ func TestMsgEnglish(t *testing.T) {
 func TestStrings(t *testing.T) {
 	t.Parallel()
 	got := []string{
-		core.Pass.String(), core.Claim.String(), core.Drop.String(), core.Verdict(9).String(),
+		core.Pass.String(), core.Claim.String(), core.ClaimText.String(), core.Drop.String(), core.Verdict(9).String(),
 		core.StateOK.String(), core.StateDegraded.String(), core.StateDown.String(), core.State(9).String(),
 	}
-	want := "pass claim drop unknown ok degraded down unknown"
+	want := "pass claim claim text drop unknown ok degraded down unknown"
 	if strings.Join(got, " ") != want {
 		t.Errorf("strings = %v, want %s", got, want)
 	}

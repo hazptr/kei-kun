@@ -56,7 +56,7 @@ func TestUpdateText(t *testing.T) {
 		"HTTP error 403, Example Scans is in <#" + statusChan.String() + ">": "Retry",
 	} {
 		e.clk.Advance(tellAgain)
-		e.wantStep(core.Claim, chanA, content)
+		e.wantStep(core.ClaimText, chanA, content)
 		if got := e.last(); got.Content != want || len(got.AllowedMentions.Parse)+len(got.AllowedMentions.Users) != 0 {
 			t.Errorf("%q: %q, want %q", content, got.Content, want)
 		}
@@ -76,14 +76,14 @@ func TestUpdateText(t *testing.T) {
 	e.clk.Advance(tellAgain)
 	in.ShowExtension = true
 	e.resave(id, in, "0s", true)
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans")
 	if got, want := e.last().Content, "Retry\n"+exampleLine+updateText("Example Scans"); got != want {
 		t.Errorf("with its line: %q, want %q", got, want)
 	}
 	e.clk.Advance(tellAgain)
 	in.Response = strings.Repeat("x", MaxResponse)
 	e.resave(id, in, "0s", true)
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans")
 	if got, tail := e.last().Content, "x…\n"+exampleLine; len([]rune(got)) != MaxResponse || !strings.HasSuffix(got, tail) {
 		t.Errorf("%d characters, %q", len([]rune(got)), got[max(0, len(got)-400):])
 	}
@@ -104,7 +104,7 @@ func TestUpdateLinks(t *testing.T) {
 	e.publish("Use [the site](https://example.org). **https://example.org**")
 	e.add(input("error", "HTTP error 403", "Retry"))
 	e.start()
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Old Toons")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Old Toons")
 	if got, want := e.last().Content, "\nUse [the site](<https://example.org>). **<https://example.org>**\n"; !strings.Contains(got, want) {
 		t.Errorf("sent %q, want %q in it", got, want)
 	}
@@ -157,7 +157,7 @@ func TestUpdateNoCatalog(t *testing.T) {
 	e.issues.Publish(&extissues.Snapshot{})
 	e.add(input("error", "HTTP error 403", "Retry"))
 	e.start()
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans Plus")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans Plus")
 	if got := e.last().Content; got != "Retry" {
 		t.Errorf("sent %q", got)
 	}
@@ -176,13 +176,13 @@ func TestUpdateTold(t *testing.T) {
 	const asks = "HTTP error 403 in Old Toons"
 	want := func(what, want string) {
 		t.Helper()
-		e.wantStep(core.Claim, chanA, asks)
+		e.wantStep(core.ClaimText, chanA, asks)
 		if got := e.last().Content; got != want {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
 	want("the first", "Retry"+updateText("Old Toons"))
-	e.wantStep(core.Claim, chanA, asks)
+	e.wantStep(core.ClaimText, chanA, asks)
 	e.wantSent("in the cooldown", 1)
 	e.clk.Advance(tellAgain - time.Second)
 	want("told lately", "Retry")
@@ -217,7 +217,7 @@ func TestUpdateLongResponse(t *testing.T) {
 		in := input(fmt.Sprint("error", tt.n), fmt.Sprint("error ", tt.n), text)
 		e.add(in)
 		e.start()
-		e.wantStep(core.Claim, chanA, fmt.Sprint("error ", tt.n, " in Old Toons"))
+		e.wantStep(core.ClaimText, chanA, fmt.Sprint("error ", tt.n, " in Old Toons"))
 		if got := e.last().Content; got != text+tt.want {
 			t.Errorf("%d characters: %d sent", tt.n, len([]rune(got)))
 		}
@@ -233,7 +233,7 @@ func TestUpdateEnded(t *testing.T) {
 	e := newEnv(t)
 	e.seedUpdates()
 	e.add(input("error", "HTTP error 403", "Retry"))
-	if v := e.step(chanA, "HTTP error 403 in Example Scans"); v != core.Claim {
+	if v := e.step(chanA, "HTTP error 403 in Example Scans"); v != core.ClaimText {
 		t.Fatalf("verdict %v", v)
 	}
 	e.m.updates.Publish(extstatus.NewSnapshot(nil))
@@ -254,13 +254,13 @@ func TestUpdateCooldown(t *testing.T) {
 	in.Cooldown, in.ReadLogs = "1h", true
 	e.add(in)
 	e.start()
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans")
 	e.wantSent("the first", 1)
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans") // told by the first
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans") // told by the first
 	e.m.updates.Untell(memberID, "a", e.clk.Now())
 	e.wantStep(core.Pass, chanA, "HTTP error 403 in Example Scans")
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Other Toons")
-	e.wantStep(core.Claim, chanA, "HTTP error 403")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Other Toons")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403")
 	kept := func(what string, want bool) {
 		t.Helper()
 		if got := e.images.answered[len(e.images.answered)-1]; got != want {
@@ -279,7 +279,7 @@ func TestUpdateCooldown(t *testing.T) {
 	e.wantSent("in the cooldown", 1)
 	e.clk.Advance(2 * time.Hour)
 	e.m.cool.Pause(chanA, e.clk.Now())
-	e.wantStep(core.Claim, chanA, "HTTP error 403 in Example Scans")
+	e.wantStep(core.ClaimText, chanA, "HTTP error 403 in Example Scans")
 	e.wantSent("in a paused channel", 1)
 }
 

@@ -31,7 +31,7 @@ func TestChain(t *testing.T) {
 	tests := []struct {
 		name  string
 		steps []stepSpec
-		// ran is each step that ran, with the Claimed it saw.
+		// ran is each step that ran, with the Claimed it saw, and "+" for ClaimedText.
 		ran        []string
 		errors     map[string]int64
 		panics     map[string]int64
@@ -50,6 +50,23 @@ func TestChain(t *testing.T) {
 		{
 			name:       "first claim wins, a later one is logged",
 			steps:      []stepSpec{{name: "a", verdict: core.Claim}, {name: "b", verdict: core.Claim}, {name: "c"}},
+			ran:        []string{"a:", "b:a", "c:a"},
+			lateClaims: 1,
+		},
+		{
+			name:  "a claim of the text is a claim",
+			steps: []stepSpec{{name: "a", verdict: core.ClaimText}, {name: "b"}, {name: "c"}},
+			ran:   []string{"a:", "b:a+", "c:a+"},
+		},
+		{
+			name:       "the first claim's kind wins, the text's",
+			steps:      []stepSpec{{name: "a", verdict: core.ClaimText}, {name: "b", verdict: core.Claim}, {name: "c"}},
+			ran:        []string{"a:", "b:a+", "c:a+"},
+			lateClaims: 1,
+		},
+		{
+			name:       "the first claim's kind wins, the whole message's",
+			steps:      []stepSpec{{name: "a", verdict: core.Claim}, {name: "b", verdict: core.ClaimText}, {name: "c"}},
 			ran:        []string{"a:", "b:a", "c:a"},
 			lateClaims: 1,
 		},
@@ -87,7 +104,11 @@ func TestChain(t *testing.T) {
 			var steps []core.Trigger
 			for _, s := range tt.steps {
 				m := &trigger{name: s.name, on: func(_ context.Context, m *core.Message) (core.Verdict, error) {
-					ran = append(ran, s.name+":"+m.Claimed)
+					saw := s.name + ":" + m.Claimed
+					if m.ClaimedText {
+						saw += "+"
+					}
+					ran = append(ran, saw)
 					if s.panics {
 						panic("step panic") //nolint:forbidigo // the panic under test
 					}
@@ -228,11 +249,14 @@ func TestChainOwnsClaimed(t *testing.T) {
 	h, logs, _ := newHost(t, host.Config{Inline: true})
 	var seen []string
 	meddler := &trigger{name: "meddler", on: func(_ context.Context, m *core.Message) (core.Verdict, error) {
-		m.Claimed = "forged" // ignored: only a verdict claims
+		m.Claimed, m.ClaimedText = "forged", true // ignored: only a verdict claims
 		return core.Verdict(42), nil
 	}}
 	after := &trigger{name: "after", on: func(_ context.Context, m *core.Message) (core.Verdict, error) {
 		seen = append(seen, m.Claimed)
+		if m.ClaimedText {
+			t.Error("later step saw ClaimedText, want it reset")
+		}
 		return core.Pass, nil
 	}}
 	mustRegister(t, h, meddler, after)

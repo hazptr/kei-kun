@@ -41,7 +41,8 @@ least 200 px on its shorter side.
 - **Latin script only.** Other scripts are missed or come out as nonsense.
 - **Not perfect**: small text, heavy compression and photos of a screen lose letters. A line much
   longer than it is high (over 33 times) is read up to there.
-- Only images a feature wants: not those of a message whose text was answered, for one.
+- Only images a feature wants. Of a message whose text an [auto response](autoresp.md#images-and-logs) answered, only support hints
+  want it. That of a tag call, a saved command or a message the response deletes isn't read.
 
 ### Logs
 

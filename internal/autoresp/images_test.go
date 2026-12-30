@@ -217,9 +217,10 @@ func TestImageNotRead(t *testing.T) {
 	e.post(chanA, "", roles(modRole))
 	e.post(chanA, "", roles(exemptRole))
 	e.post(chanA, "", func(m *core.Message, _ *discord.Message) { m.Claimed = "tags" })
+	e.post(chanA, "", func(m *core.Message, _ *discord.Message) { m.Claimed, m.ClaimedText = "another", true })
 	e.post(chanA, "", func(_ *core.Message, dm *discord.Message) { dm.Author.Bot = true })
 	e.post(chanA, "hello", roles(exemptRole))
-	if v := e.step(chanA, "hello", withImage); v != core.Claim {
+	if v := e.step(chanA, "hello", withImage); v != core.ClaimText {
 		t.Errorf("typed text: verdict %v, want claim: it is answered at once", v)
 	}
 	e.settle()
@@ -385,7 +386,7 @@ func TestNoImageReader(t *testing.T) {
 	id := e.add(image("blocked", "HTTP error 403", "x"))
 	before := e.logs.String()
 	e.post(chanA, "HTTP error 40")
-	if v := e.step(chanA, "HTTP error 403", withImage); v != core.Claim {
+	if v := e.step(chanA, "HTTP error 403", withImage); v != core.ClaimText {
 		t.Errorf("typed: %v", v)
 	}
 	e.settle()
@@ -463,7 +464,7 @@ func TestExtensionLine(t *testing.T) {
 	e.start()
 	typed := func(content string) string {
 		t.Helper()
-		e.wantStep(core.Claim, chanA, content)
+		e.wantStep(core.ClaimText, chanA, content)
 		return e.last().Content
 	}
 	if got := typed("Example Scans HTTP error 403"); got != "Retry" {
@@ -526,12 +527,12 @@ func TestExtensionLineRoom(t *testing.T) {
 	if tail := "x…\n" + exampleLine + "\n-# From the image"; len([]rune(got)) != MaxResponse || !strings.HasSuffix(got, tail) {
 		t.Errorf("%d characters, %q", len([]rune(got)), got[max(0, len(got)-300):])
 	}
-	e.wantStep(core.Claim, chanA, "Example Scans")
+	e.wantStep(core.ClaimText, chanA, "Example Scans")
 	if got := e.last().Content; got != "plain" {
 		t.Errorf("without the switch %q", got)
 	}
 	e.m.index = brokenIndex{}
-	e.wantStep(core.Claim, chanA, "Example Scans HTTP error 403")
+	e.wantStep(core.ClaimText, chanA, "Example Scans HTTP error 403")
 	if got := e.last().Content; got != strings.Repeat("x", MaxResponse) {
 		t.Errorf("index down: %q", got[max(0, len(got)-300):])
 	}
@@ -539,7 +540,7 @@ func TestExtensionLineRoom(t *testing.T) {
 		t.Error("the failed read isn't logged")
 	}
 	e.m.index = hungIndex{}
-	e.wantStep(core.Claim, chanA, "Example Scans HTTP error 403")
+	e.wantStep(core.ClaimText, chanA, "Example Scans HTTP error 403")
 	calls := e.rest.Created()
 	if c := calls[len(calls)-1]; c.Message.Content != strings.Repeat("x", MaxResponse) || c.CtxDone {
 		t.Errorf("index hung: ended context %v, %q", c.CtxDone, c.Message.Content[max(0, len(c.Message.Content)-300):])
@@ -770,7 +771,7 @@ func TestErrorRules(t *testing.T) {
 	e.start()
 	for name, texts := range errs {
 		for _, text := range texts {
-			e.wantStep(core.Claim, chanA, "Example Scans: "+text)
+			e.wantStep(core.ClaimText, chanA, "Example Scans: "+text)
 			if got, want := e.last().Content, answers[name]+"\n"+exampleLine; got != want {
 				t.Errorf("typed %q: %q, want %q", text, got, want)
 			}

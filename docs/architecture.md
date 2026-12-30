@@ -247,7 +247,7 @@ Discord gateway ──> disgo (listeners run on the gateway loop, in order)
   once and counted in the module's health.
 - **The message chain.** Modules that act on messages (`core.Trigger`) run one after another for each new message:
   `antispam`, `mod` (saved commands), `tags`, `autoresp`, `github`, `imagetext`, `emoji` (counts), `levels`. A step that answers the
-  message claims it, and later steps see that. `Drop` ends the chain. Modules that only watch messages (`modlog`,
+  message claims it, or its text alone, and later steps see that. `Drop` ends the chain. Modules that only watch messages (`modlog`,
   `sticky`) get every message beside the chain, dropped ones too, in no fixed order to it.
 - **Jobs.** The host runs each background job until shutdown. One that fails or panics is started again after 1 s, then 2 s, up
   to a minute.

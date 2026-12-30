@@ -62,13 +62,14 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 }
 
 // TakeText implements imagetext.Taker: the image of a message that may get a hint is wanted when its
-// text names no extension. A text that names some decides alone (decides), whatever kept its hint back. No limit
+// text names no extension, one an earlier step answered included (ClaimedText). A text that names some decides
+// alone (decides), whatever kept its hint back. No limit
 // is checked before the image is read. Logs aren't wanted: the names in them have nothing to do with the
 // member's problem (ADR 0028).
 func (m *Module) TakeText(msg *core.Message) imagetext.Take {
 	s := m.settings.Current()
 	k := m.known()
-	if msg.Claimed != "" || k.none() || m.limits.isPaused(msg.Event.ChannelID, m.now()) {
+	if msg.ClaimedWhole() || k.none() || m.limits.isPaused(msg.Event.ChannelID, m.now()) {
 		return imagetext.Take{}
 	}
 	text, thread, ok := m.hintable(&s, msg)

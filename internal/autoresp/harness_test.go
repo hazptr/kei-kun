@@ -84,7 +84,7 @@ func (f *fakeReader) step(ctx context.Context, t imagetext.Taker, msg *core.Mess
 		text := msg.Event.Message.Attachments[i].Width == nil
 		log, img = log || text, img || !text && f.state == imagetext.StateRunning
 	}
-	if !log && !img || msg.Claimed != "" {
+	if !log && !img || msg.ClaimedWhole() {
 		return
 	}
 	take := t.TakeText(msg)

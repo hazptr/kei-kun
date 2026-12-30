@@ -91,8 +91,10 @@ interactions, those in DMs included.
 **The message chain** decides who answers a message. `main` gives its order. The steps run one after another for a message,
 sharded by author.
 
-- A step answers `Pass`, `Claim` (answered) or `Drop` (spam: the chain stops). The first claim wins. Later steps still run
-  and see who claimed it: auto responses then keep quiet, levels still count the message.
+- A step answers `Pass`, `Claim` (answered), `ClaimText` or `Drop` (spam: the chain stops). The first claim wins. Later steps
+  still run and see who claimed it: auto responses then keep quiet, levels still count the message.
+- **`ClaimText`** (amended 2026-12-30) is a claim by a step that answered the message's text and nothing more. Later steps see
+  that too, and may still read its image ([ADR 0028](0028-text-in-images.md)). To a step that asks only who claimed it, both are the same.
 - An error keeps the step's verdict; a panic is `Pass`. A module in Shadow always passes.
 - A plain listener on message creates sees every message, dropped ones too: the message log needs them.
 

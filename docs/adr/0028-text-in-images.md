@@ -74,7 +74,7 @@ can reach it, and there is no login.
 ### 3. The service
 
 - **One step of the message chain**, near its end, asks each feature whether it wants the image, and queues one read for all
-  that do. A step per feature would read an image twice, or have to join the two by message.
+  that do. It passes on a message a step claimed whole. A step per feature would read an image twice, or have to join the two by message.
 - **The features stand in a fixed list: auto responses, then hints.** The first that answers ends it. So neither timing nor
   the order in the chain decides who answers.
 - **Only the first image** of a message, and never a spoiler: an answer would give it away.
@@ -88,9 +88,9 @@ can reach it, and there is no login.
   where it answers text (amendment `crash-logs`; at first in a channel list of its own).
 - **A rule for a whole message can't read images**, since a screen always holds other text. A pattern needs eight letters
   or digits, since short words are on every screen.
-- **Text goes first**, and the image isn't read when it was answered.
+- **Text goes first**, and no rule reads the image when it was answered. Hints may (amendment `hint-image`).
 - *Delete message* never applies: a misread must not delete a member's message.
-- **A rule that matches has answered**, also in its cooldown, so no hint follows. In Shadow it hasn't, and a hint may.
+- **A rule that matches the image has answered**, also in its cooldown, so no hint follows. In Shadow it hasn't, and a hint may.
 
 ### 5. Matching
 
@@ -182,3 +182,14 @@ images it accepts, over and over.
   - **The test (§10)** takes a log as well, told from an image by its bytes, also without a reader.
   - **Nothing of a log is stored or logged** (§8). The privacy page says that logs are read whenever auto responses run.
   - Known gaps: an error past the 4,000 characters, and a second file message within the 15 seconds.
+- 2026-12-30, `hint-image` (the maintainer): **an auto response answers the text; hints may still read the image.** A member
+  wrote of an extension by a short form of its name, which hints don't know, and mentioned another app. A rule about that app answered,
+  so the screenshot with the extension's full name was never read.
+  - **Only what a rule answered without deleting it.** The step says that it claims the text alone (`ClaimText`,
+    [ADR 0003](0003-module-architecture.md)). A tag call and a saved command are mostly about somebody else, and a hint would use up the
+    limits of the member with the problem. A new claiming step is closed until it says otherwise.
+  - **The text still decides first**: one that names an extension keeps the image unread, and an answered text gets no hint of its own.
+  - **Two messages to one member**, the response and the hint, are accepted. They can be about the same extension when the rule
+    is about a short form of its name: nothing can tell.
+  - **The image isn't matched against rules then**: one rule answers a message. So a rule that would match it doesn't keep the hint away.
+  - **More images are read**, in the same queue. One takes its member's 15 seconds, so a log posted right after it isn't read.

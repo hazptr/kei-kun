@@ -184,11 +184,11 @@ func (s *Service) Jobs() []core.Job {
 	return jobs
 }
 
-// OnMessage implements core.Trigger: it queues the files of a message no step before answered, once for
-// all the takers that want them, and always passes. An image counts only while the reader runs. Without a
-// file it asks no taker.
+// OnMessage implements core.Trigger: it queues the files of a message no step before claimed, or only the
+// text of, once for all the takers that want them, and always passes. An image counts only while the reader
+// runs. Without a file it asks no taker.
 func (s *Service) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, error) {
-	if msg.Claimed != "" {
+	if msg.ClaimedWhole() {
 		return core.Pass, nil
 	}
 	j := fromMessage(&msg.Event.Message)

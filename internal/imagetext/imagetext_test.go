@@ -460,7 +460,7 @@ func TestStepShareRace(t *testing.T) {
 }
 
 // TestStepAsksNobody: nobody is asked about a message without an image to read, one an earlier step
-// answered, or while the reader isn't running; and with no job started the step only queues: nothing is
+// claimed whole, or while the reader isn't running; and with no job started the step only queues: nothing is
 // downloaded or read (ADR 0014 §2).
 func TestStepAsksNobody(t *testing.T) {
 	t.Parallel()
@@ -494,6 +494,12 @@ func TestStepAsksNobody(t *testing.T) {
 	step("running", "a?", posted(1, "x"))
 	if len(s.queue) != 1 || len(r.read()) != 0 || s.stats.failed != 0 {
 		t.Errorf("%d images queued, %d read, %d failed; want 1 queued", len(s.queue), len(r.read()), s.stats.failed)
+	}
+	answered := posted(2, "x")
+	answered.Claimed, answered.ClaimedText = "rules", true
+	step("only its text claimed", "a?", answered)
+	if len(s.queue) != 2 {
+		t.Errorf("only its text claimed: %d images queued, want 2", len(s.queue))
 	}
 }
 

@@ -188,8 +188,8 @@ In `hint_channels` and their threads, a member's message gets a reply with up to
    a status update is about them ([ADR 0044](0044-status-updates.md) §4).
 4. **It doesn't already point at an issue**: a reference, or a link to any GitHub issue or pull request, quoted or not.
 
-A claimed message gets none, nor does a member of the scope `github.hint_exempt`: staff who name a known issue needn't hear
-of it. The hint never says that it is the same problem.
+A claimed message gets none, but from its image when only its text was answered ([ADR 0028](0028-text-in-images.md), amendment
+`hint-image`). Nor does a member of the scope `github.hint_exempt`: staff who name a known issue needn't hear of it. The hint never says that it is the same problem.
 
 - **Limits per thread** are stored: an extension once, 3 hints in all.
 - **The other limits are waits**, set by the server and kept in memory: a member's next hint (10 s), a member's next about

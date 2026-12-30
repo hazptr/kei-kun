@@ -46,8 +46,8 @@ func (e *env) step(ch snowflake.ID, content string, modify ...func(m *core.Messa
 	if err != nil {
 		e.t.Fatalf("OnMessage(%q) error %v", content, err)
 	}
-	if v == core.Claim {
-		msg.Claimed = Name
+	if v == core.Claim || v == core.ClaimText {
+		msg.Claimed, msg.ClaimedText = Name, v == core.ClaimText
 	}
 	if len(dm.Attachments) > 0 {
 		e.images.step(e.t.Context(), e.m, msg)
@@ -97,7 +97,7 @@ func TestStepPasses(t *testing.T) {
 	}
 	e.settle()
 	e.wantSent("passed messages", 0)
-	e.wantStep(core.Claim, chanA, "help")
+	e.wantStep(core.ClaimText, chanA, "help")
 	e.wantSent("a matching message", 1)
 }
 
@@ -185,7 +185,7 @@ func TestStepAnswers(t *testing.T) {
 	in.MatchType, in.Reply = MatchRegex, true
 	id := e.add(in)
 	e.start()
-	e.wantStep(core.Claim, threadA, "on v12")
+	e.wantStep(core.ClaimText, threadA, "on v12")
 	created := e.rest.Created()
 	if len(created) != 1 || created[0].ChannelID != threadA || !created[0].HasDeadline {
 		t.Fatalf("created %+v", created)
@@ -220,13 +220,13 @@ func TestStepChannels(t *testing.T) {
 		content string
 		want    core.Verdict
 	}{
-		{chanA, "only", core.Claim},
-		{threadA, "only", core.Claim},
+		{chanA, "only", core.ClaimText},
+		{threadA, "only", core.ClaimText},
 		{chanB, "only", core.Pass},
 		{unknown, "only", core.Pass},
 		{chanA, "not", core.Pass},
 		{threadA, "not", core.Pass},
-		{chanB, "not", core.Claim},
+		{chanB, "not", core.ClaimText},
 		{unknown, "not", core.Pass},
 	} {
 		if v := e.step(tt.ch, tt.content); v != tt.want {
@@ -244,14 +244,14 @@ func TestStepCooldown(t *testing.T) {
 	in.Name, in.Pattern = "b", "beta"
 	e.add(in)
 	e.start()
-	e.wantStep(core.Claim, chanA, "alpha")
-	e.wantStep(core.Claim, chanA, "alpha beta") // a's: claimed, and b doesn't answer instead
+	e.wantStep(core.ClaimText, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha beta") // a's: claimed, and b doesn't answer instead
 	e.wantSent("in the cooldown", 1)
-	e.wantStep(core.Claim, chanB, "alpha")
-	e.wantStep(core.Claim, chanA, "beta")
+	e.wantStep(core.ClaimText, chanB, "alpha")
+	e.wantStep(core.ClaimText, chanA, "beta")
 	e.wantSent("another channel and another rule", 3)
 	e.clk.Advance(10 * time.Second)
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("after the cooldown", 4)
 	if r, _ := e.rule(id); r.Uses != 3 {
 		t.Errorf("uses %d, want 3: only sent responses count", r.Uses)
@@ -272,12 +272,12 @@ func TestStepNotForRoles(t *testing.T) {
 	if v := e.step(chanA, "help", mod); v != core.Pass {
 		t.Errorf("only the first matches: verdict %v, want pass", v)
 	}
-	if v := e.step(chanA, "help me", mod); v != core.Claim {
+	if v := e.step(chanA, "help me", mod); v != core.ClaimText {
 		t.Errorf("both match: verdict %v, want claim", v)
 	}
 	e.settle()
 	e.wantSent("to a moderator", 1)
-	e.wantStep(core.Claim, chanA, "help me")
+	e.wantStep(core.ClaimText, chanA, "help me")
 	e.wantSent("to a member too", 2)
 	created := e.rest.Created()
 	if created[0].Message.Content != "second" || created[1].Message.Content != "first" {
@@ -305,38 +305,38 @@ func TestStepCooldownChanged(t *testing.T) {
 	id := e.add(in)
 	e.add(other)
 	e.start()
-	e.wantStep(core.Claim, chanA, "alpha")
-	e.wantStep(core.Claim, chanA, "beta")
+	e.wantStep(core.ClaimText, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "beta")
 	e.wantSent("both cooldowns started", 2)
 
 	in.Response = "y"
 	e.resave(id, in, "1d", true)
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("another field changed", 2)
 
 	e.resave(id, in, "0s", true)
-	e.wantStep(core.Claim, chanA, "alpha")
-	e.wantStep(core.Claim, chanA, "beta")
+	e.wantStep(core.ClaimText, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "beta")
 	e.wantSent("a's cooldown gone, b's not", 3)
 
 	e.resave(id, in, "1d", true)
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("a day again", 4)
 	e.resave(id, in, "1h", false)
 	e.resave(id, in, "1h", true)
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("changed while off", 5)
 
 	read := e.m.reader
 	e.m.reader = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
 	e.resave(id, in, "0s", true)
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("the old rule still in use", 5)
 	e.m.reader = read
 	if err := e.m.refresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.ClaimText, chanA, "alpha")
 	e.wantSent("the retry loaded it", 6)
 }
 
@@ -348,9 +348,9 @@ func TestStepEmptyResponse(t *testing.T) {
 	in.MatchType, in.Cooldown = MatchRegex, "1h"
 	e.add(in)
 	e.start()
-	e.wantStep(core.Claim, chanA, "x")
+	e.wantStep(core.ClaimText, chanA, "x")
 	e.wantSent("nothing captured", 0)
-	e.wantStep(core.Claim, chanA, "xy")
+	e.wantStep(core.ClaimText, chanA, "xy")
 	e.wantSent("captured, no cooldown started before", 1)
 }
 
@@ -422,7 +422,7 @@ func TestStepReferenceGone(t *testing.T) {
 	e.start()
 	e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.ErrUnknownReference,
 		func(c discordtest.Call) bool { return c.Message.MessageReference != nil })
-	e.wantStep(core.Claim, chanA, "help")
+	e.wantStep(core.ClaimText, chanA, "help")
 	created := e.rest.Created()
 	if len(created) != 2 || created[1].Message.MessageReference != nil || created[1].Message.Content != "Hi" {
 		t.Fatalf("created %+v", created)
@@ -438,19 +438,19 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	e.add(input("help", "help", "Hi"))
 	e.start()
 	e.rest.FailWhere(discordtest.MethodCreateMessage, forbidden(), func(c discordtest.Call) bool { return c.ChannelID == chanA })
-	e.wantStep(core.Claim, chanA, "help")
+	e.wantStep(core.ClaimText, chanA, "help")
 	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Paused channels") != "1" {
 		t.Errorf("health %+v", h)
 	}
 	if !strings.Contains(e.logs.String(), `level=WARN msg="auto responses paused: missing permissions"`) {
 		t.Errorf("logs:\n%s", e.logs)
 	}
-	e.wantStep(core.Claim, chanA, "help") // paused: claimed, not tried
+	e.wantStep(core.ClaimText, chanA, "help") // paused: claimed, not tried
 	e.wantSent("while paused", 1)
-	e.wantStep(core.Claim, chanB, "help")
+	e.wantStep(core.ClaimText, chanB, "help")
 	e.wantSent("another channel", 2)
 	e.clk.Advance(reply.PauseFor)
-	e.wantStep(core.Claim, chanA, "help")
+	e.wantStep(core.ClaimText, chanA, "help")
 	e.wantSent("after the pause", 3)
 }
 
@@ -467,8 +467,8 @@ func TestStepGivesCooldownBack(t *testing.T) {
 		var failed atomic.Bool
 		e.rest.FailWhere(discordtest.MethodCreateMessage, discordtest.FormError("{}"),
 			func(discordtest.Call) bool { return !failed.Swap(true) })
-		e.wantStep(core.Claim, chanA, "help")
-		e.wantStep(core.Claim, chanA, "help")
+		e.wantStep(core.ClaimText, chanA, "help")
+		e.wantStep(core.ClaimText, chanA, "help")
 		e.wantSent("the failed one and the next", 2)
 		if r, _ := e.rule(id); r.Uses != 1 {
 			t.Errorf("uses %d", r.Uses)
@@ -486,7 +486,7 @@ func TestStepGivesCooldownBack(t *testing.T) {
 		if st := e.m.queue.Stats(); st.Expired != 1 {
 			t.Errorf("stats %+v", st)
 		}
-		e.wantStep(core.Claim, chanA, "help")
+		e.wantStep(core.ClaimText, chanA, "help")
 		e.wantSent("after the drop", 1)
 	})
 	t.Run("dropped", func(t *testing.T) {
@@ -541,7 +541,7 @@ func TestStepAccessMiss(t *testing.T) {
 	e := newEnv(t)
 	e.add(input("help", "help", "Hi"))
 	e.client.Caches.RemoveGuild(discordtest.GuildID)
-	if v := e.step(chanA, "help"); v != core.Claim {
+	if v := e.step(chanA, "help"); v != core.ClaimText {
 		t.Errorf("verdict %v", v)
 	}
 	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Member roles unknown") != "1" {

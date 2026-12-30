@@ -96,7 +96,8 @@ func (m *Module) askedBy(ch snowflake.ID, dm *discord.Message) asked {
 
 // OnMessage implements core.Trigger (ADR 0023): the first rule in match order that is allowed in
 // the channel, isn't kept from the member's roles and matches their message claims it and queues its response; in the rule's
-// cooldown, in a paused channel, or with nothing to send it claims and sends nothing. A member in
+// cooldown, in a paused channel, or with nothing to send it claims and sends nothing. It claims the text alone, so
+// that a support hint may read the image, unless the rule deletes the message. A member in
 // autoresp.exempt is passed, as is a message no rule's text matches: its image may be answered later
 // (TakeText), or its log. A rule in its cooldown leaves a message about an extension with a status update to the
 // support hint (ADR 0044 §4). It reads the rules, the cooldowns, the published snapshots and the gateway caches
@@ -120,7 +121,10 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if !kept || m.inShadow {
 		return core.Pass, nil
 	}
-	return core.Claim, nil
+	if r.deleteMatch {
+		return core.Claim, nil
+	}
+	return core.ClaimText, nil
 }
 
 // TakeText implements imagetext.Taker: a member's log and image are wanted where a rule reads such files, in a

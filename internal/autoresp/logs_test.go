@@ -132,7 +132,7 @@ func TestLogThenImage(t *testing.T) {
 		t.Errorf("content %q", got)
 	}
 	e.images.answered = nil
-	if v := e.step(chanA, "HTTP error 403", withImage, withLog); v != core.Claim || len(e.images.answered) != 0 {
+	if v := e.step(chanA, "HTTP error 403", withImage, withLog); v != core.ClaimText || len(e.images.answered) != 0 {
 		t.Errorf("typed text: verdict %v, files answered %v", v, e.images.answered)
 	}
 	e.settle()

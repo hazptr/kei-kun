@@ -352,6 +352,12 @@ func (s *shadowHost) post(t *testing.T, module, path string, in any, id ...int64
 	if !ok {
 		t.Fatalf("%s not built", module)
 	}
+	postTo(t, m, path, in, id...)
+}
+
+// postTo is shadowHost.post for the module m.
+func postTo(t *testing.T, m webapi.Provider, path string, in any, id ...int64) {
+	t.Helper()
 	section, err := webapi.Collect(m)
 	if err != nil {
 		t.Fatal(err)

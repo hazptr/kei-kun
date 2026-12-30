@@ -423,22 +423,22 @@ type step struct {
 
 const chainEvent = "GuildMessageCreate chain step"
 
-// task returns the chain's run for one message. The host owns Message.Claimed: it is reset
-// before each step, so a step can't change it except by its verdict.
+// task returns the chain's run for one message. The host owns Message.Claimed and
+// ClaimedText: they are reset before each step, so a step can't change them except by its verdict.
 func (c *chain) task(h *Host, ev *events.GuildMessageCreate) task {
 	return func() {
 		defer c.c.handled.Add(1)
 		msg := &core.Message{Event: ev}
-		claimed := ""
+		claimed, textOnly := "", false
 		for _, s := range c.steps {
-			msg.Claimed = claimed
+			msg.Claimed, msg.ClaimedText = claimed, textOnly
 			switch v := h.step(s, msg); v {
 			case core.Pass:
 			case core.Drop:
 				return
-			case core.Claim:
+			case core.Claim, core.ClaimText:
 				if claimed == "" {
-					claimed = s.m.name
+					claimed, textOnly = s.m.name, v == core.ClaimText
 					continue
 				}
 				s.m.log.Warn("late claim ignored", slog.String("claimed_by", claimed),

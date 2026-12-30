@@ -92,6 +92,10 @@ func TestImageWanted(t *testing.T) {
 	if h.m.TakeText(msg).Image {
 		t.Error("claimed: wanted")
 	}
+	msg.ClaimedText = true
+	if !h.m.TakeText(msg).Image {
+		t.Error("its text claimed: not wanted")
+	}
 	h.m.limits.pause(hintChan, h.clk.Now())
 	if h.image(plain) != nil {
 		t.Error("in a paused channel: wanted")
