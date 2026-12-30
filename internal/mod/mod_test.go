@@ -78,8 +78,8 @@ func (e testEnv) restarted() testEnv {
 	return e
 }
 
-// loopless is the module without the loops whose steps the tests take one by one: that of the unbans and
-// those of the native cases, and with lockless that of the locks.
+// loopless is the module without the jobs the tests run themselves, step by step: the loop of the unbans, those of the
+// native cases, what ends an earlier run's actions, and with lockless the loop of the locks.
 type loopless struct {
 	*Module
 	lockless bool
@@ -87,7 +87,7 @@ type loopless struct {
 
 func (m loopless) Jobs() []core.Job {
 	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool {
-		return j.Name == "unban" || strings.HasPrefix(j.Name, "native") || m.lockless && j.Name == "locks"
+		return j.Name == "unban" || j.Name == "interrupted" || strings.HasPrefix(j.Name, "native") || m.lockless && j.Name == "locks"
 	})
 }
 
