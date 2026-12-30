@@ -381,7 +381,12 @@ func TestStatusImage(t *testing.T) {
 	if want := "Status update: Old Toons\n" + told("b"); len(got) < 2 || got[1] != want {
 		t.Errorf("hints %q", got)
 	}
-	last := h.rest.Created()[len(h.rest.Created())-1].Message
+	var last *discord.MessageCreate // in the image's channel: the other one's hint may be sent after it
+	for _, c := range h.rest.Created() {
+		if c.ChannelID == hintChan2 {
+			last = c.Message
+		}
+	}
 	if f := last.Embeds[0].Footer; f == nil || f.Text != "From the image" || !last.MessageReference.FailIfNotExists {
 		t.Errorf("from an image: %+v", last)
 	}
