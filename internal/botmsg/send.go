@@ -1,9 +1,7 @@
 package botmsg
 
 import (
-	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"uuid"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
@@ -20,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/ownpost"
 	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -38,14 +36,6 @@ const (
 	turnTimeout = 12 * time.Second
 	// answerIn is what is left of it for the row and the answer once Discord was asked.
 	answerIn = 2 * time.Second
-	// callTimeout bounds one call to Discord.
-	callTimeout = 10 * time.Second
-	// saveTimeout bounds a statement that records what Discord did.
-	saveTimeout = 5 * time.Second
-	// scan is how many messages the look for a message reads, scanSlack how far before its row's time it
-	// starts: the bot's clock and Discord's differ.
-	scan      = 100
-	scanSlack = 10 * time.Second
 )
 
 // The refusals of a change that aren't a field's.
@@ -103,25 +93,6 @@ func (m *Module) begin(r *http.Request) (ctx context.Context, end func(), err er
 	return ctx, func() { stop(); <-m.sending }, nil
 }
 
-// save runs fn, which records what Discord did, under a deadline of its own: the call may have used up
-// ctx's.
-func save(ctx context.Context, fn func(ctx context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
-	defer cancel()
-	return fn(ctx)
-}
-
-// call runs one Discord call under its own timeout.
-func call(ctx context.Context, fn func(opt rest.RequestOpt) error) error {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	return fn(rest.WithCtx(ctx))
-}
-
-// nonce is the message id's: always the same, so Discord drops a second post of it for as long as it
-// remembers the first. At most 25 characters, Discord's limit.
-func nonce(id uuid.UUID) string { return base64.RawURLEncoding.EncodeToString(id[:]) }
-
 // deliver stores msg and sends it. It comes back without its ID in Discord when there was no clear
 // answer. One Discord refuses leaves no row.
 func (m *Module) deliver(ctx context.Context, msg message) (message, error) {
@@ -130,7 +101,7 @@ func (m *Module) deliver(ctx context.Context, msg message) (message, error) {
 	}
 	out, err := m.post(ctx, msg)
 	if err != nil {
-		if gone := save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) }); gone != nil {
+		if gone := ownpost.Save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) }); gone != nil {
 			m.log.ErrorContext(ctx, "refused bot message kept", slog.Any("err", gone))
 		}
 	}
@@ -159,7 +130,7 @@ func (m *Module) again(ctx context.Context, msg message) (message, error) {
 
 // create is msg's post. It pings its role and nobody else, whatever its texts mention.
 func create(msg *message) discord.MessageCreate {
-	mc := msg.posts().Create(nonce(msg.id))
+	mc := msg.posts().Create(ownpost.Nonce(msg.id))
 	if msg.ping != 0 {
 		mc.AllowedMentions.Roles = []snowflake.ID{msg.ping}
 	}
@@ -170,7 +141,7 @@ func create(msg *message) discord.MessageCreate {
 // comes back as it was.
 func (m *Module) post(ctx context.Context, msg message) (message, error) {
 	var posted *discord.Message
-	err := call(ctx, func(opt rest.RequestOpt) (err error) {
+	err := ownpost.Call(ctx, func(opt rest.RequestOpt) (err error) {
 		posted, err = m.rest.CreateMessage(msg.channel, create(&msg), opt)
 		return err //nolint:wrapcheck // named by failure
 	})
@@ -189,7 +160,7 @@ func (m *Module) post(ctx context.Context, msg message) (message, error) {
 // next look finds it.
 func (m *Module) confirmed(ctx context.Context, msg message, id snowflake.ID) message {
 	at := m.now()
-	if err := save(ctx, func(ctx context.Context) error { return confirm(ctx, m.pool, msg.id, id, at) }); err != nil {
+	if err := ownpost.Save(ctx, func(ctx context.Context) error { return confirm(ctx, m.pool, msg.id, id, at) }); err != nil {
 		m.log.ErrorContext(ctx, "bot message not confirmed", slog.Any("err", err))
 		return msg
 	}
@@ -198,56 +169,32 @@ func (m *Module) confirmed(ctx context.Context, msg message, id snowflake.ID) me
 }
 
 // find looks for msg, whose post had no answer, among the messages after its row's time; 0 when it isn't
-// there. A sticky's copy is silent and another row's message is that one's, whatever they say.
+// there. Another row's message is that one's, whatever it says.
 func (m *Module) find(ctx context.Context, msg *message) (snowflake.ID, error) {
-	var got []discord.Message
-	err := call(ctx, func(opt rest.RequestOpt) (err error) {
-		got, err = m.rest.GetMessages(msg.channel, 0, 0, snowflake.New(msg.updatedAt.Add(-scanSlack)), scan, opt)
-		return err //nolint:wrapcheck // named by failure
-	})
+	ids, err := ownpost.Find(ctx, m.rest, msg.channel, m.self.ID(), msg.posts(), msg.updatedAt)
 	if err != nil {
 		return 0, m.failure(ctx, "look for a bot message", msg, err)
-	}
-	got = slices.DeleteFunc(got, func(p discord.Message) bool { return !says(&p, m.self.ID(), msg.posts()) })
-	ids := make([]snowflake.ID, len(got))
-	for i := range got {
-		ids[i] = got[i].ID
 	}
 	taken, err := known(ctx, m.pool, ids)
 	if err != nil {
 		return 0, err
 	}
-	ids = slices.DeleteFunc(ids, func(id snowflake.ID) bool { return taken[id] })
-	if len(ids) == 0 {
+	i := slices.IndexFunc(ids, func(id snowflake.ID) bool { return !taken[id] })
+	if i < 0 {
 		return 0, nil
 	}
-	return slices.MinFunc(ids, cmp.Compare), nil
-}
-
-// says reports whether p is a message of the bot's (self) that says b.
-func says(p *discord.Message, self snowflake.ID, b reply.Body) bool {
-	if !reply.IsPost(p, self) || p.Flags.Has(discord.MessageFlagSuppressNotifications) ||
-		reply.Match(p.Content, nil) != reply.Match(b.Content, nil) {
-		return false
-	}
-	embeds := b.Embeds()
-	if len(embeds) == 0 {
-		return true
-	}
-	want := reply.Match("", embeds)
-	// A link in the text may add its preview's embed.
-	return slices.ContainsFunc(p.Embeds, func(e discord.Embed) bool { return reply.Match("", []discord.Embed{e}) == want })
+	return ids[i], nil
 }
 
 // change edits msg to say b, by by; it pings nobody. One no longer in Discord loses its row.
 func (m *Module) change(ctx context.Context, msg message, b reply.Body, by snowflake.ID) (message, error) {
 	msg.body = b
-	err := call(ctx, func(opt rest.RequestOpt) error {
+	err := ownpost.Call(ctx, func(opt rest.RequestOpt) error {
 		_, err := m.rest.UpdateMessage(msg.channel, msg.posted, msg.posts().Update(), opt)
 		return err //nolint:wrapcheck // named by failure
 	})
 	if discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownMessage {
-		err = save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) })
+		err = ownpost.Save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) })
 		if err == nil {
 			err = errGone
 		}
@@ -258,7 +205,7 @@ func (m *Module) change(ctx context.Context, msg message, b reply.Body, by snowf
 	}
 	at := m.now()
 	ok := false
-	if err := save(ctx, func(ctx context.Context) (err error) {
+	if err := ownpost.Save(ctx, func(ctx context.Context) (err error) {
 		ok, err = edit(ctx, m.pool, msg.id, b, by, at)
 		return err
 	}); err != nil {
@@ -281,18 +228,12 @@ func (m *Module) drop(ctx context.Context, msg message, there bool) error {
 		}
 	}
 	if there && id != 0 {
-		err := call(ctx, func(opt rest.RequestOpt) error { return m.rest.DeleteMessage(msg.channel, id, opt) })
-		if err != nil && !gone(err) {
+		err := ownpost.Call(ctx, func(opt rest.RequestOpt) error { return m.rest.DeleteMessage(msg.channel, id, opt) })
+		if err != nil && !ownpost.Gone(err) {
 			return m.failure(ctx, "delete a bot message", &msg, err)
 		}
 	}
-	return save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) })
-}
-
-// gone reports whether Discord says the message, or its channel, doesn't exist.
-func gone(err error) bool {
-	code := discorderr.Classify(err).Code
-	return code == rest.JSONErrorCodeUnknownMessage || code == rest.JSONErrorCodeUnknownChannel
+	return ownpost.Save(ctx, func(ctx context.Context) error { return remove(ctx, m.pool, msg.id) })
 }
 
 // failure is a failed call as the viewer gets it: a refusal with Discord's reason, or errNoAnswer when it
@@ -310,11 +251,7 @@ func (m *Module) failure(ctx context.Context, what string, msg *message, err err
 			return webapi.Refusals{{Field: fieldChannel, Msg: missingMsg(missing)}}
 		}
 	}
-	reason := http.StatusText(discorderr.Classify(err).Status)
-	if re, ok := errors.AsType[*rest.Error](err); ok && re != nil && re.Message != "" {
-		reason = re.Message
-	}
-	return webapi.Refusals{{Msg: msgRefused(reason)}}
+	return webapi.Refusals{{Msg: msgRefused(ownpost.Reason(err))}}
 }
 
 // toSend is what sending b takes of the bot, looking for it later included.

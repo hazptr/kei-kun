@@ -119,6 +119,7 @@ linters:
         - .Errorf(
         - core.Err # the Err… constructors build a FieldError, nothing to wrap
         - core.TextError(
+        - ownpost.Save( # the error is that of our own statement, wrapped there
         - webapi.NotFound( # as are webapi's plain refusals
         - webapi.BadRequest(
         - webapi.BadParam(
@@ -525,6 +526,18 @@ linters:
             - github.com/hazptr/kei-kun/internal/discordfmt
             # A name typed after a prefix is NFC-normalised (ADR 0034).
             - golang.org/x/text/unicode/norm
+        # The sending of the bot's own messages that modules share: it knows no table, no settings and no
+        # feature. botmsg uses it.
+        ownpost-leaf:
+          list-mode: strict
+          files: ["**/internal/ownpost/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/disgoorg/disgo/rest
+            - github.com/disgoorg/snowflake
+            - github.com/hazptr/kei-kun/internal/discorderr
+            - github.com/hazptr/kei-kun/internal/reply
         # Carl-bot's dashboard data and TagScript blocks are a leaf (ADR 0016 §8):
         # the tags and auto responses imports both read them.
         carl-leaf:

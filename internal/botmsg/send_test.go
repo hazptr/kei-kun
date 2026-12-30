@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/ownpost"
 	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -208,7 +209,7 @@ func TestRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		if landed {
-			if _, err := e.rest.CreateMessage(chanA, msg.body.Create(nonce(msg.id))); err != nil {
+			if _, err := e.rest.CreateMessage(chanA, msg.body.Create(ownpost.Nonce(msg.id))); err != nil {
 				t.Fatal(err)
 			}
 		}

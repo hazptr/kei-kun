@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/ownpost"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -37,7 +38,7 @@ func TestRoutes(t *testing.T) {
 			t.Errorf("%s %s: %s, %v", ep.Method, ep.Path, ep.Cap, ep.Timeout)
 		}
 	}
-	if turnTimeout+callTimeout+answerIn > changeTimeout {
+	if turnTimeout+ownpost.CallTimeout+answerIn > changeTimeout {
 		t.Error("a request that waited its turn has no time for a call")
 	}
 }

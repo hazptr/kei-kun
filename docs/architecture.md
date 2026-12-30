@@ -183,6 +183,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `msgfmt` | Parses and renders the ICU message format. |
 | `msgtext` | Reads a message's text as Discord shows it, spoilers covered ([cards.md](cards.md#quotes)), and swaps the custom emoji in one. |
 | `outbound` | Builds the HTTP clients for fetching from the web. |
+| `ownpost` | Sends the bot's own messages for modules that keep them: the call and its timeout, the nonce, and the look for a post without an answer. |
 | `pickers` | Lists the channels a dashboard viewer may see, says which they may write in, and lists the server's roles. |
 | `readback` | Reads back once whether a ban, a timeout or their end without a clear answer was done, for `mod` and `antispam`. |
 | `redact` | Removes secrets from the log. |
