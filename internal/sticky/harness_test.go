@@ -222,7 +222,13 @@ func (e *env) advance(d time.Duration) { e.clk.Advance(d) }
 // say is a message in ch by author, held by Discord; heard: the bot is online.
 func (e *env) say(ch, author snowflake.ID, heard bool) snowflake.ID {
 	e.t.Helper()
-	m := discord.Message{ID: e.nextID(), ChannelID: ch, Content: "hi", Author: discord.User{ID: author, Bot: author != memberID}}
+	return e.sayFlagged(ch, author, 0, heard)
+}
+
+// sayFlagged is say with the message's flags.
+func (e *env) sayFlagged(ch, author snowflake.ID, flags discord.MessageFlags, heard bool) snowflake.ID {
+	e.t.Helper()
+	m := discord.Message{ID: e.nextID(), ChannelID: ch, Content: "hi", Flags: flags, Author: discord.User{ID: author, Bot: author != memberID}}
 	e.rest.SetMessage(m)
 	if heard {
 		if err := e.m.onMessage(e.t.Context(), discordtest.GuildMessage(e.client, m)); err != nil {

@@ -11,13 +11,14 @@ command. A channel has at most one.
 |---|---|
 | Channel | A text or announcement channel (an announcement isn't published). Threads, forums and voice channels are refused. Fixed once created. |
 | Type | **Embed** (the default) or **Text**, at most 2000 UTF-16 units. An embed has the parts and limits of a [tag's](tags.md); links must be `http` or `https`. |
-| Quiet time | `5s` to `10m`, default `30s`: posted again once no member wrote for this long. |
-| Message count | 1 to 100, default 10: posted again after this many members' messages, without waiting for quiet. |
+| Quiet time | `5s` to `10m`, default `30s`: posted again once no message that counts came for this long. |
+| Message count | 1 to 100, default 10: posted again after this many messages that count, without waiting for quiet. |
 | Enabled | Off deletes the posted copy and keeps the sticky. |
 
-- Only members' messages count, also ones anti-spam, a tag or an auto response took. Discord's
-  notices of a member (a join, a boost, a pin) count as that member's. Messages of bots and
-  webhooks never move a sticky, so two sticky bots don't chase each other.
+- Members' messages count, also ones anti-spam, a tag or an auto response took. Discord's
+  notices of a member (a join, a boost, a pin) count as that member's.
+- In an announcement channel the bot's own messages count too, stickies aside. Editing or publishing one doesn't.
+- Messages of other bots and of webhooks never move a sticky, so two sticky bots don't chase each other.
 - In a channel that never goes quiet the wait is at most quiet time × message count.
 - Two posts in one channel are at least 10 seconds apart.
 - A sticky pings and notifies nobody, whatever its text holds. Placeholders are sent as written.

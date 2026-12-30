@@ -11,7 +11,7 @@ dashboard, the bot posts it in a channel, and they can edit and delete it there 
 - **Ping**: one role, if wanted. Its mention stands on a line over the text, counts to the 2000, and is the only one that pings.
   Everyone may ping a mentionable role; any other takes Mention Everyone in that channel, of the sender and of the bot. @everyone
   and @here can't be pinged. **Send** asks `Ping @role in #channel?` first, each time. An edit never pings and can't change the role.
-- Messages of the bot don't move a [sticky](sticky.md), so one sent there stands under it until members write.
+- In an announcement channel a message moves the channel's [sticky](sticky.md), as a member's does. In a text channel it doesn't, and stands under the sticky until members write.
 
 ## Dashboard
 

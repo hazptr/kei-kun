@@ -191,8 +191,8 @@ func TestPlace(t *testing.T) {
 	e.onMessage(101, true, at(20))
 	e.onMessage(105, true, at(21))
 	e.place(103, "a", at(21), at(21))
-	if e.members != 1 || e.posted.old != 100 || !e.buried() {
-		t.Errorf("a message during the post: %d members, old %d, buried %v", e.members, e.posted.old, e.buried())
+	if e.counted != 1 || e.posted.old != 100 || !e.buried() {
+		t.Errorf("a message during the post: %d counted, old %d, buried %v", e.counted, e.posted.old, e.buried())
 	}
 	e.posted.old = 0
 	e.onDelete([]snowflake.ID{110}, at(40))

@@ -54,12 +54,12 @@ type entry struct {
 	posted   posted
 	unsynced bool // the row has another posted: a write failed
 
-	// The channel below the copy: members' messages counted since it, when the last came, its ID,
-	// and the newest message of anyone.
-	members      int
-	lastMember   time.Time
-	newestMember snowflake.ID
-	newest       snowflake.ID
+	// The channel below the copy: the messages that count (Module.counts) since it, when the last
+	// came, its ID, and the newest message of anyone.
+	counted       int
+	lastCounted   time.Time
+	newestCounted snowflake.ID
+	newest        snowflake.ID
 	// check: messages or deletes may have been missed; read the channel before deciding.
 	check bool
 
@@ -84,24 +84,28 @@ func (e *entry) wanted() bool { return e.enabled && !e.deleted }
 // buried reports whether any message came after the copy.
 func (e *entry) buried() bool { return e.newest > e.posted.message }
 
-// onMessage notes a message in the channel. Only members' messages count: a post of a bot or a
-// webhook, another sticky bot's or this one's, never makes the sticky move, so two can't chase
-// each other.
-func (e *entry) onMessage(id snowflake.ID, member bool, now time.Time) {
+// onMessage notes a message in the channel; counts is whether it moves the sticky (Module.counts).
+func (e *entry) onMessage(id snowflake.ID, counts bool, now time.Time) {
 	e.newest = max(e.newest, id)
-	if !member || id <= e.posted.message {
+	if !counts || id <= e.posted.message {
 		return
 	}
-	e.members++
-	e.lastMember = now
-	e.newestMember = max(e.newestMember, id)
+	e.counted++
+	e.lastCounted = now
+	e.newestCounted = max(e.newestCounted, id)
 }
 
-// isMember reports whether m counts as a member's message: by no bot, webhook or Discord's own
+// isMember reports whether m is a member's message: by no bot, webhook or Discord's own
 // account. Discord's notices of what a member did (a join, a boost, a pin) are that member's and
 // count: they bury the sticky as well.
 func isMember(m *discord.Message) bool {
 	return !m.Author.Bot && !m.Author.System && m.WebhookID == nil
+}
+
+// isOwn reports whether m is the bot's (self) and no sticky: stickies are the only silent messages
+// it posts, so a copy is told before its ID is known.
+func isOwn(m *discord.Message, self snowflake.ID) bool {
+	return m.Author.ID == self && !m.Flags.Has(discord.MessageFlagSuppressNotifications)
 }
 
 // onDelete notes deleted messages: the copy among them is gone.
@@ -141,9 +145,9 @@ func (e *entry) place(id snowflake.ID, sum string, at, now time.Time) {
 	}
 	e.posted.message, e.posted.shown, e.posted.at = id, sum, at
 	e.posted.after, e.posted.match, e.nonce, e.nonceSum = 0, "", "", ""
-	e.members, e.hold = 0, time.Time{}
-	if e.newestMember > id { // written while the bot posted
-		e.members = 1
+	e.counted, e.hold = 0, time.Time{}
+	if e.newestCounted > id { // written while the bot posted
+		e.counted = 1
 	}
 	if slices.Contains(e.gone, id) {
 		e.lost(now)
@@ -159,9 +163,9 @@ func (e *entry) postAt() (at time.Time, ok bool) {
 	switch {
 	case e.posted.message == 0:
 		at = e.hold
-	case e.posted.shown != e.sum && e.buried(), e.members >= e.every:
-	case e.members > 0:
-		at = e.lastMember.Add(e.quiet)
+	case e.posted.shown != e.sum && e.buried(), e.counted >= e.every:
+	case e.counted > 0:
+		at = e.lastCounted.Add(e.quiet)
 	default:
 		return time.Time{}, false
 	}

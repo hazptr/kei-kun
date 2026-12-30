@@ -48,6 +48,10 @@ last message, or once that many member messages followed it.
   bot's and a webhook's never move a sticky, so the bot's own copy starts no loop and two sticky
   bots in one channel don't chase each other: both move once per member activity. The last one to
   post is then the last message; that is accepted.
+- **The bot's own messages in an announcement channel** count as a member's do (amended 2026-12-30,
+  [0044](0044-status-updates.md)), heard or read after a start alike: a sticky there would stay above every
+  new announcement otherwise. Its stickies don't count; they are told by being silent (§4), so also a copy
+  whose ID isn't known yet. Edits and publishing post no message and don't count.
 - **Claimed and dropped messages count.** The module is a `Listener`: it sees what anti-spam drops
   and what tags or auto responses answer. Those answers push the sticky up as well, and a deleted
   spam message costs at most one needless repost.
@@ -93,7 +97,7 @@ is tried at once. The queue pauses on repeated transient failures and on the glo
 |---|---|
 | Deleted by a moderator or another bot | It comes back after the quiet time. Each further copy in a row deleted within 10 min of its post doubles that wait, up to 1 h; one that stays until the next post resets it. Removing it for good is done on the dashboard. |
 | Deleted before the bot knows its ID | Deletes heard while an item runs are kept and compared with the new ID. |
-| Offline, a new session, dropped deletes | One read of up to 100 messages from the copy on: whether it is still there, how many members' messages followed and when the last came. A quiet time that ran out meanwhile posts at once. |
+| Offline, a new session, dropped deletes | One read of up to 100 messages from the copy on: whether it is still there, how many messages that count (§1) followed and when the last came. A quiet time that ran out meanwhile posts at once. |
 | Channel deleted | No calls. The row stays, so the text isn't lost; health and the page name it; staff delete it. |
 | Channel renamed | Nothing: names come from the cache. |
 | Permission missing | No calls; health and the page name channel and permission. |

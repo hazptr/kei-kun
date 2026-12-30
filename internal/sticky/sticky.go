@@ -196,8 +196,23 @@ func (m *Module) Listen(subs *core.Subscriptions) {
 }
 
 func (m *Module) onMessage(_ context.Context, e *events.GuildMessageCreate) error {
-	m.with(e.ChannelID, func(s *entry) { s.onMessage(e.MessageID, isMember(&e.Message), m.now()) })
+	counts := m.counts(e.ChannelID, &e.Message)
+	m.with(e.ChannelID, func(s *entry) { s.onMessage(e.MessageID, counts, m.now()) })
 	return nil
+}
+
+// counts reports whether msg, in channel, moves the sticky there: a member's message does, and in
+// an announcement channel the bot's own, stickies aside. Another bot's or a webhook's never does,
+// so two sticky bots can't chase each other.
+func (m *Module) counts(channel snowflake.ID, msg *discord.Message) bool {
+	if isMember(msg) {
+		return true
+	}
+	if !isOwn(msg, m.self.ID()) {
+		return false
+	}
+	ch, ok := m.caches.Channel(channel)
+	return ok && ch.Type() == discord.ChannelTypeGuildNews
 }
 
 func (m *Module) onDelete(_ context.Context, e *events.GuildMessageDelete) error {

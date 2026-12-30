@@ -362,7 +362,7 @@ func (it *item) takeDown(ctx context.Context, e *entry) error {
 }
 
 // look reads what followed the copy, when messages or deletes may have been missed: whether it is
-// still there, and the members' messages after it.
+// still there, and the messages after it that count.
 func (it *item) look(ctx context.Context, e *entry) error {
 	if !e.check {
 		return nil
@@ -382,23 +382,23 @@ func (it *item) look(ctx context.Context, e *entry) error {
 		if cur.posted.message != copied {
 			return // deleted meanwhile
 		}
-		found, members := false, 0
-		var newestMember, newest snowflake.ID
+		found, counted := false, 0
+		var newestCounted, newest snowflake.ID
 		for i := range msgs {
 			msg := &msgs[i]
 			found = found || msg.ID == copied
 			newest = max(newest, msg.ID)
-			if msg.ID > copied && isMember(msg) {
-				members++
-				newestMember = max(newestMember, msg.ID)
+			if msg.ID > copied && it.m.counts(it.channel, msg) {
+				counted++
+				newestCounted = max(newestCounted, msg.ID)
 			}
 		}
 		cur.newest = max(cur.newest, newest)
-		if members > cur.members {
-			cur.members = members
+		if counted > cur.counted {
+			cur.counted = counted
 		}
-		if newestMember > cur.newestMember {
-			cur.newestMember, cur.lastMember = newestMember, newestMember.Time()
+		if newestCounted > cur.newestCounted {
+			cur.newestCounted, cur.lastCounted = newestCounted, newestCounted.Time()
 		}
 		if !found {
 			cur.lost(now)

@@ -91,6 +91,94 @@ func TestTwoStickyBots(t *testing.T) {
 	e.wantOne("a member's message", chanA, "Rules")
 }
 
+// TestOwnMessages: in an announcement channel the bot's own messages move the sticky, silent ones
+// (stickies) aside; elsewhere they don't, nor another bot's anywhere. Heard or read after a start,
+// the same ones count.
+func TestOwnMessages(t *testing.T) {
+	t.Parallel()
+	const silent = discord.MessageFlagSuppressNotifications
+	for _, tt := range []struct {
+		name       string
+		ch, author snowflake.ID
+		flags      discord.MessageFlags
+		moves      bool
+	}{
+		{"own, announcement", chanB, discordtest.SelfID, 0, true},
+		{"own and published, announcement", chanB, discordtest.SelfID, discord.MessageFlagCrossposted, true},
+		{"own and silent, announcement", chanB, discordtest.SelfID, silent, false},
+		{"own, text", chanA, discordtest.SelfID, 0, false},
+		{"another bot's, announcement", chanB, otherBot, 0, false},
+		{"another bot's, text", chanA, otherBot, 0, false},
+		{"a member's silent one, text", chanA, memberID, silent, true},
+	} {
+		for how, heard := range map[string]bool{"heard": true, "read after a start": false} {
+			t.Run(tt.name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t)
+				e.add(tt.ch, embedInput("Rules"))
+				e.tick()
+				first := e.row(tt.ch).posted.message
+				e.advance(time.Minute)
+				e.sayFlagged(tt.ch, tt.author, tt.flags, heard)
+				if !heard {
+					e.start(false)
+				}
+				e.after(29 * time.Second)
+				if e.row(tt.ch).posted.message != first {
+					t.Fatal("moved within the quiet time")
+				}
+				e.after(time.Second)
+				if moved := e.row(tt.ch).posted.message != first; moved != tt.moves {
+					t.Fatalf("moved %v, want %v", moved, tt.moves)
+				}
+				for range 3 {
+					if got := e.calls(func() { e.after(time.Hour) }); len(got) != 0 {
+						t.Fatalf("goes on: %q", got)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestOwnCopies: in an announcement channel the sticky's own copies, heard before their ID is known
+// and read again at each start, never move it.
+func TestOwnCopies(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.rest.onPost = func(id snowflake.ID) {
+		m, ok := e.rest.Message(id)
+		if !ok {
+			t.Errorf("no message %d", id)
+			return
+		}
+		if err := e.m.onMessage(t.Context(), discordtest.GuildMessage(e.client, m)); err != nil {
+			t.Error(err)
+		}
+	}
+	e.add(chanB, embedInput("News"))
+	e.tick()
+	for range 2 {
+		before := e.wantOne("before", chanB, "News")
+		e.say(chanB, memberID, true)
+		e.rest.loseNext = true // the copy is up, its ID unknown until it is found
+		e.after(30 * time.Second)
+		e.start(false)
+		e.after(retryFirst)
+		after := e.wantOne("found after a start", chanB, "News")
+		if after == before {
+			t.Fatal("not moved for a member's message")
+		}
+		e.start(false)
+		if got := e.calls(func() { e.after(time.Hour) }); !slices.Equal(got, []string{discordtest.MethodGetMessages}) {
+			t.Fatalf("restarted: %q, want one read", got)
+		}
+		if got := e.calls(func() { e.after(time.Hour) }); len(got) != 0 {
+			t.Fatalf("its own copy moved it: %q", got)
+		}
+	}
+}
+
 // TestLostAnswer: a post whose answer is lost is found and kept, not posted again.
 func TestLostAnswer(t *testing.T) {
 	t.Parallel()
