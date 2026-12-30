@@ -56,6 +56,13 @@ func (c *Cooldowns[K]) Allow(key K, ch snowflake.ID, now time.Time, d time.Durat
 	return true
 }
 
+// Cooling reports whether key's own cooldown runs at now, ch's pause aside.
+func (c *Cooldowns[K]) Cooling(key K, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return now.Before(c.until[key])
+}
+
 // Until is when key's cooldown in channel ch, or ch's pause, ends: the later one, zero without
 // either.
 func (c *Cooldowns[K]) Until(key K, ch snowflake.ID) time.Time {

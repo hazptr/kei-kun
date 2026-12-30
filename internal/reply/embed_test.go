@@ -96,11 +96,31 @@ func TestRender(t *testing.T) {
 func TestWrapLinks(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"see https://a.example/x and HTTP://b.example": "see <https://a.example/x> and <HTTP://b.example>",
-		"<https://a.example> kept":                     "<https://a.example> kept",
-		"no links":                                     "no links",
-		"[x](https://a.example/y) z":                   "[x](<https://a.example/y>) z",
-		"https://a.example/y_(z)":                      "<https://a.example/y_(z)>",
+		"see https://a.example/x and HTTP://b.example":           "see <https://a.example/x> and <HTTP://b.example>",
+		"<https://a.example> kept":                               "<https://a.example> kept",
+		"no links":                                               "no links",
+		"[x](https://a.example/y) z":                             "[x](<https://a.example/y>) z",
+		"https://a.example/y_(z)":                                "<https://a.example/y_(z)>",
+		"Use [the site](https://a.example).":                     "Use [the site](<https://a.example>).",
+		"[x](https://a.example/y_(z)), then":                     "[x](<https://a.example/y_(z)>), then",
+		"**https://a.example** ||http://b.example||":             "**<https://a.example>** ||<http://b.example>||",
+		"[https://a.example](https://b.example)":                 "[<https://a.example>](<https://b.example>)",
+		"[this](https://a.example/watch?v=abc_)":                 "[this](<https://a.example/watch?v=abc_>)",
+		"[x](https://a.example/wiki/A._(b)_.)":                   "[x](<https://a.example/wiki/A._(b)_.>)",
+		"https://a.example/watch?v=abc_":                         "<https://a.example/watch?v=abc_>",
+		"https://a.example/wiki/Jeopardy!, or":                   "<https://a.example/wiki/Jeopardy!>, or",
+		"Is it https://a.example/?q=1.2?":                        "Is it <https://a.example/?q=1.2?>",
+		"_https://a.example/x_ ~~https://b.example~~":            "_<https://a.example/x>_ ~~<https://b.example>~~",
+		"**_https://a.example/x__**.":                            "**_<https://a.example/x_>_**.",
+		"**https://a.example/x_**":                               "**<https://a.example/x_>**",
+		"**Use https://a.example/x_** or *b*":                    "**Use <https://a.example/x_>** or *b*",
+		"(see https://a.example/x).":                             "(see <https://a.example/x>).",
+		`"https://a.example/x" 'https://b.example'`:              `"<https://a.example/x>" '<https://b.example>'`,
+		"Add `https://a.example/min.json` or https://b.example":  "Add `https://a.example/min.json` or <https://b.example>",
+		"``a ` https://a.example`` https://b.example":            "``a ` https://a.example`` <https://b.example>",
+		"```\nhttps://a.example\n`x` <y\n```\nhttps://b.example": "```\nhttps://a.example\n`x` <y\n```\n<https://b.example>",
+		"one ` and https://a.example":                            "one ` and <https://a.example>",
+		"https://a.example> and <https://b.example x":            "<https://a.example> and <https://b.example> x",
 	} {
 		if got := WrapLinks(in); got != want {
 			t.Errorf("WrapLinks(%q) = %q", in, got)

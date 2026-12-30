@@ -121,6 +121,9 @@ func TestCooldownsByKey(t *testing.T) {
 	if c.Allow("c", 1, now, 0) || !c.Allow("c", 2, now, 0) {
 		t.Error("the pause isn't the channel's")
 	}
+	if !c.Cooling("a", now) || c.Cooling("c", now) || c.Cooling("a", now.Add(time.Minute)) {
+		t.Error("Cooling isn't the key's own cooldown")
+	}
 }
 
 // TestCooldownsForget: only the matching keys' cooldowns end, and no pause.

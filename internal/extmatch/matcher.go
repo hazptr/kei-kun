@@ -181,17 +181,33 @@ func forms(name string) []string {
 // the earliest; the others don't count. A name's joined form also matches written as 2 to maxSplit
 // words where the text shows that a name is meant (splitNames), unless a name is spelled as those
 // words. A nil Matcher finds nothing.
-func (m *Matcher) Find(text string) []string {
+func (m *Matcher) Find(text string) []string { return m.FindOutside(text, nil) }
+
+// FindOutside is Find without the names that are, or are within, a name other finds in text, one that names
+// nothing there (ignored, or of too many extensions) included, with or without its last s. With a nil other it is Find.
+func (m *Matcher) FindOutside(text string, other *Matcher) []string {
 	if m == nil {
 		return nil
 	}
-	var out []string
 	t := readText(text)
-	for _, s := range m.find(&t) {
+	found := m.find(&t)
+	if len(found) == 0 {
+		return nil
+	}
+	var taken []span
+	if other != nil {
+		taken = other.find(&t)
+	}
+	var out []string
+	for _, s := range found {
+		within := func(o span) bool {
+			return o.start < s.end && s.start < o.end && (o.n.size >= s.n.size || o.start <= s.start && s.end <= o.end)
+		}
+		if slices.ContainsFunc(taken, within) {
+			continue
+		}
 		for _, p := range s.n.pkgs {
-			if !slices.Contains(out, p) {
-				out = append(out, p)
-			}
+			out = appendNew(out, p)
 		}
 	}
 	return out
@@ -206,7 +222,10 @@ var screenTail = regexp.MustCompile(`(?:\s*(?:\([^()]*\)|\[[^\[\]]*\]|[vV]?\d+(?
 // nothing: on a screen that is a title or a comic's lettering. Nor does one in capitals on a line that
 // isn't split, unless the extension writes its name so: that is lettering or a credit. A nil Matcher
 // finds nothing.
-func (m *Matcher) Screen(lines []string) []string {
+func (m *Matcher) Screen(lines []string) []string { return m.ScreenOutside(lines, nil) }
+
+// ScreenOutside is Screen without the names other has too, as FindOutside.
+func (m *Matcher) ScreenOutside(lines []string, other *Matcher) []string {
 	if m == nil || m.root == nil {
 		return nil
 	}
@@ -220,7 +239,7 @@ func (m *Matcher) Screen(lines []string) []string {
 				name = screenTail.ReplaceAllString(part, "")
 				f = m.whole(name)
 			}
-			if f == nil || !split && !f.caps && inCapitals(name) {
+			if f == nil || !split && !f.caps && inCapitals(name) || other.whole(part) != nil || other.whole(name) != nil {
 				continue
 			}
 			for _, p := range f.pkgs {
@@ -234,8 +253,11 @@ func (m *Matcher) Screen(lines []string) []string {
 // isSeparator reports what stands between the parts of a screen's line.
 func isSeparator(r rune) bool { return r == '•' || r == '·' }
 
-// whole is the form s is, however its words are split; nil for none.
+// whole is the form s is, however its words are split; nil for none, and of a nil Matcher.
 func (m *Matcher) whole(s string) *node {
+	if m == nil || m.root == nil {
+		return nil
+	}
 	joined := strings.Join(matchWords(s), "")
 	if joined == "" {
 		return nil

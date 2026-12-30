@@ -111,7 +111,7 @@ WHERE r.guild_id = $1 AND r.repo = $2;
 DELETE FROM github_items WHERE guild_id = $1 AND repo = $2;
 
 -- name: DeleteRepoHints :exec
-DELETE FROM github_hint_threads WHERE guild_id = $1 AND repo = $2;
+DELETE FROM github_hint_threads WHERE guild_id = $1 AND repo = sqlc.arg(repo)::text;
 
 -- name: PurgeHintThreads :execrows
 DELETE FROM github_hint_threads WHERE guild_id = $1 AND hinted_at < sqlc.arg(cutoff)::timestamptz;
@@ -211,7 +211,7 @@ ORDER BY count(*) DESC, l.label
 LIMIT sqlc.arg(max_rows);
 
 -- name: HintThread :one
--- What a thread's stored hint limits decide on (ADR 0011 §9): the extensions hinted in it, and
+-- What a thread's stored hint limits decide on (ADR 0011 §9): the extensions and updates hinted in it, and
 -- how many hints it got; of both, those with an open issue.
 SELECT coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
                  WHERE t.guild_id = $1 AND t.thread_id = $2), '{}')::text[] AS pkgs,
@@ -224,13 +224,14 @@ SELECT coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads
 
 -- name: AddHintThreads :exec
 -- A hint sent in a thread, one row per extension it named (pkgs[i] shown from repos[i], opens[i] with an
--- open issue). A repository removed meanwhile gets no row; an extension hinted already keeps its row.
+-- open issue) and per status update, whose repository is ''. A repository removed meanwhile gets no row; what
+-- was hinted already keeps its row.
 INSERT INTO github_hint_threads (guild_id, thread_id, pkg, open, hinted_at, message_id, repo)
-SELECT $1, $2, p.pkg, o.open, sqlc.arg(hinted_at)::timestamptz, sqlc.arg(message_id)::bigint, q.repo
+SELECT $1, $2, p.pkg, o.open, sqlc.arg(hinted_at)::timestamptz, sqlc.arg(message_id)::bigint, nullif(q.repo, '')
 FROM unnest(sqlc.arg(pkgs)::text[]) WITH ORDINALITY AS p (pkg, n)
 JOIN unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
 JOIN unnest(sqlc.arg(opens)::boolean[]) WITH ORDINALITY AS o (open, n) ON o.n = p.n
-JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
+WHERE q.repo = '' OR EXISTS (SELECT FROM github_repos r WHERE r.guild_id = $1 AND r.repo = q.repo)
 ON CONFLICT DO NOTHING;
 
 -- name: SimilarItems :many

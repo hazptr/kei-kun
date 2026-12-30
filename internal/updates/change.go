@@ -156,6 +156,7 @@ func (m *Module) rewrite(ctx context.Context, id uuid.UUID, by snowflake.ID, bas
 	if err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error { return change(ctx, tx, &u) }); err != nil {
 		return update{}, false, err
 	}
+	m.tell(ctx)
 	m.settleNow(ctx, &u)
 	return u, true, nil
 }
@@ -361,6 +362,7 @@ func (m *Module) finish(ctx context.Context, id uuid.UUID, by snowflake.ID, base
 		return update{}, false, err
 	}
 	u.state, u.endedBy, u.endedAt, u.updatedAt = StateEnded, by, at, at
+	m.tell(ctx) // before its post is deleted
 	m.settleNow(ctx, &u)
 	return u, true, nil
 }

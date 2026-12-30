@@ -11,7 +11,7 @@ Discord sends the bot the messages and reactions in the channels it can see, and
 - Moderation reads messages to see whether they are one of its commands.
 - Levels counts your messages, but doesn't read them.
 - GitHub reads messages for issue numbers and links to issues.
-- Issue hints compares questions with the open issues.
+- Issue hints compares questions with open issues and status updates.
 - Auto responses compares messages with the questions it has answers for.
 - Tags reads messages to see whether they ask for a tag.
 - Stickies counts messages in its channels, but doesn't read them.
@@ -84,7 +84,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-29
+Text last changed: 2026-12-30
 
 === Every feature off, every table with rows ===
 
@@ -150,7 +150,7 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-29
+Text last changed: 2026-12-30
 
 === Every feature off, no rows ===
 
@@ -184,5 +184,5 @@ You can ask to see, correct or delete what the bot keeps about you, or report a 
 Staff can decide to keep what shows why they acted: warnings, notes, timeouts, kicks, bans, blocks from filing issues, and messages anti-spam acted on.
 The bot is for people old enough to use Discord in their country.
 
-Text last changed: 2026-12-29
+Text last changed: 2026-12-30
 

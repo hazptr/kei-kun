@@ -286,6 +286,22 @@ func msgHealthGone() core.Msg {
 	}
 }
 
+// msgHealthHints: "Issue hints"
+func msgHealthHints() core.Msg {
+	return core.Msg{
+		ID:      "updates.health.hints",
+		Pattern: "Issue hints",
+	}
+}
+
+// msgHealthHintsOff: "Not answering"
+func msgHealthHintsOff() core.Msg {
+	return core.Msg{
+		ID:      "updates.health.hints_off",
+		Pattern: "Not answering",
+	}
+}
+
 // msgHealthNotConfirmed: "Not confirmed"
 func msgHealthNotConfirmed() core.Msg {
 	return core.Msg{

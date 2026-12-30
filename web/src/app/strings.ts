@@ -747,6 +747,7 @@ const messages = {
   "autoresp.file": "Image or log",
   "autoresp.removeFile": "Remove file",
   "autoresp.extension": "Extension",
+  "autoresp.update": "Status update",
   "autoresp.textRead": "Text read",
   "autoresp.noText": "None",
   "autoresp.confidence": "{percent}%",

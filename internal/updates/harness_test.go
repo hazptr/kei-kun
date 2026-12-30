@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people/peopletest"
@@ -160,6 +161,8 @@ type env struct {
 	pool   *pgxpool.Pool
 	rest   *fateREST
 	client *bot.Client
+	status *extstatus.Service
+	hints  bool // support hints are given
 	set    *settingstest.Live[Settings]
 	index  *extindex.Service
 	clk    *clocktest.Clock
@@ -169,7 +172,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{
-		t: t, pool: testdb.Pool(t), rest: &fateREST{Rest: &discordtest.Rest{}}, set: settingstest.NewLive(Settings{Channel: news}),
+		t: t, pool: testdb.Pool(t), rest: &fateREST{Rest: &discordtest.Rest{}}, hints: true, set: settingstest.NewLive(Settings{Channel: news}),
 		clk: clocktest.New(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)), logs: &logtest.Buffer{},
 	}
 	e.client = discordtest.Client(e.rest.Rest)
@@ -186,9 +189,11 @@ func newEnv(t *testing.T) *env {
 
 // restart is the module after a crash or a stop: over the same database and Discord.
 func (e *env) restart() {
+	e.status = extstatus.New()
+	e.status.Report(func() bool { return e.hints })
 	e.m = New(Deps{
 		Settings: e.set, Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, NoRetry: e.rest, Index: e.index,
-		Caches: e.client.Caches, Self: e.client, Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()},
+		Caches: e.client.Caches, Self: e.client, Status: e.status, Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()},
 		People: &peopletest.Names{}, Now: e.clk.Now, Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 }

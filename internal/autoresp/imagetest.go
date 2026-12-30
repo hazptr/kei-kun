@@ -80,11 +80,14 @@ func (m *Module) runImageTest(r *http.Request) (Tested, error) {
 	out := noMatch()
 	s := newImageSubject(text.Lines)
 	if mt.match(&s) {
-		pkg := ""
-		if req.ShowExtension && from == imagetext.FromImage {
-			pkg = m.onScreen(text.Lines)
+		var of about
+		if from == imagetext.FromImage {
+			of = m.screenAbout("", text.Lines)
 		}
-		out = m.tested(r, a, mt.captures(&s), pkg)
+		if !req.ShowExtension {
+			of.pkg = ""
+		}
+		out = m.tested(r, a, mt.captures(&s), of)
 	}
 	for _, l := range text.Lines {
 		line := ReadLine{Text: l.Text}

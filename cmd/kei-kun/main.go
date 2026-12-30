@@ -51,6 +51,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extlookup"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/githubapi"
@@ -379,7 +380,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, takers, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, gw: gw, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, members: guard, cards: newCardParts(guild, pool, log), log: log,
-		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), github: newGitHub(cfg, log), bans: banlock.New(), postHere: newPostHere(client, pick, log),
+		images: images, shadow: shadow, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(), statuses: extstatus.New(), github: newGitHub(cfg, log), bans: banlock.New(), postHere: newPostHere(client, pick, log),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -464,6 +465,7 @@ type featureDeps struct {
 	postHere *posthere.Service
 	cards    cardParts
 	issues   *extissues.Service // github publishes to it; extlookup and autoresp read it
+	statuses *extstatus.Service // updates publishes to it; github and autoresp read it
 	// github is the one client for GITHUB_TOKEN, whatever the modes of its readers, github and extlookup.
 	github *githubapi.Client
 	// members says whether the client's member cache is complete (the guard).
@@ -612,7 +614,7 @@ func autorespModule(fb *featureBuild, d featureDeps, texts tagtext.Source) built
 	return fb.featureOrOffPage(autoresp.Name, nil, func(out discordOut) offFeature {
 		return autoresp.New(autoresp.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
-			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Tags: texts, Global: d.global,
+			People: d.ppl, Images: d.images, Issues: d.issues, Updates: d.statuses, Index: d.idx, Tags: texts, Global: d.global,
 			Would: d.shadow.For(autoresp.Name), Now: time.Now, Log: d.log,
 		})
 	})
@@ -643,7 +645,7 @@ func botmsgModule(fb *featureBuild, d featureDeps) built {
 func updatesModule(fb *featureBuild, d featureDeps) built {
 	return fb.featureOrOffPage(updates.Name, d.set.updates.problems, func(out discordOut) offFeature {
 		return updates.New(updates.Deps{
-			Settings: d.set.updates.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, NoRetry: out.noRetry, Index: d.idx,
+			Settings: d.set.updates.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, NoRetry: out.noRetry, Index: d.idx, Status: d.statuses,
 			Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick, People: d.ppl, Now: time.Now, Log: d.log,
 		})
 	})
@@ -692,7 +694,7 @@ func githubModule(fb *featureBuild, d featureDeps) built {
 		dc := github.Discord{Access: d.acc, REST: out.rest, Caches: d.client.Caches, Members: d.members, Global: d.global, Self: botSelf{d.client}, PostHere: d.postHere}
 		return github.New(github.Deps{
 			Settings: d.set.github.src, Pool: d.pool, GuildID: d.guild, Client: d.github, Token: d.cfg.GitHubToken, Catalog: d.idx,
-			Issues: d.issues, Discord: dc, Filing: filingService(fb, d, out), Would: d.shadow.For("github"), Now: time.Now,
+			Issues: d.issues, Updates: d.statuses, Discord: dc, Filing: filingService(fb, d, out), Would: d.shadow.For("github"), Now: time.Now,
 			Log: d.log,
 		})
 	})

@@ -479,7 +479,7 @@ func readThreadHints(ctx context.Context, q queries.DBTX, guild, thread snowflak
 }
 
 // addThreadHints stores the hint message sent in thread at at, one row per extension it named,
-// pkgs[i] shown from the repository repos[i].
+// pkgs[i] shown from the repository repos[i], and per status update, with none ("").
 func addThreadHints(ctx context.Context, q queries.DBTX, guild, thread, message snowflake.ID, at time.Time,
 	pkgs []hintPkg, repos []string,
 ) error {

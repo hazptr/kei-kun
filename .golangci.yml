@@ -259,6 +259,20 @@ linters:
             - $gostd
             - github.com/hazptr/kei-kun/internal/extissues
             - github.com/hazptr/kei-kun/internal/extmatch
+        # Status updates by extension are a shared service (ADR 0044): updates publishes them, other
+        # features read them; it imports no feature.
+        extstatus-no-features:
+          list-mode: strict
+          files: ["**/internal/extstatus/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake/v2
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/discordfmt
+            - github.com/hazptr/kei-kun/internal/extissues
+            - github.com/hazptr/kei-kun/internal/extmatch
+            - github.com/hazptr/kei-kun/internal/extstatus
+            - github.com/hazptr/kei-kun/internal/testdb # the scale tests' switch
         # The tags other features answer with are read through a shared interface (ADR 0023, amendment
         # autoresp-tag): tags implements it, autoresp reads it; it imports no feature.
         tagtext-no-features:

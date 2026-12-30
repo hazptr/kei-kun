@@ -324,6 +324,10 @@ export interface Tested {
    */
   extension: string;
   /**
+   * Update is the status update about the extension below that, as markdown; "" for none.
+   */
+  update: string;
+  /**
    * Lines are what was read in the file, matched or not; empty for a message.
    */
   lines: ReadLine[];

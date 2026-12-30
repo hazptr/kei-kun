@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
@@ -100,6 +101,7 @@ type Module struct {
 	// an open issue, and cleared by the job when it rebuilds.
 	catalog     atomic.Pointer[catalogBuild]
 	issues      *extissues.Service
+	updates     *extstatus.Service // the status updates hints tell of
 	openChanged atomic.Bool
 
 	limits *refLimits // the references' limits and the paused channels (§6)
@@ -184,7 +186,9 @@ type Deps struct {
 	// Catalog lists the extensions hints match (§8; extindex.Service).
 	Catalog Catalog
 	// Issues is where the extensions' open issues are published, for the hints and for other features.
-	Issues  *extissues.Service
+	Issues *extissues.Service
+	// Updates are the status updates hints tell of; nil: none.
+	Updates *extstatus.Service
 	Discord Discord         // for the references' replies
 	Filing  *filing.Service // the filing half (ADR 0026), nil in tests without it
 	Would   shadowLog       // keeps what Shadow and the trials would send
@@ -196,7 +200,8 @@ type Deps struct {
 func New(d Deps) *Module {
 	log := d.Log.With(slog.String("module", "github"))
 	m := &Module{
-		settings: d.Settings, pool: d.Pool, guild: d.GuildID, client: d.Client, token: d.Token, catalogSrc: d.Catalog, issues: d.Issues,
+		settings: d.Settings, pool: d.Pool, guild: d.GuildID, client: d.Client, token: d.Token, catalogSrc: d.Catalog,
+		issues: d.Issues, updates: d.Updates,
 		would: d.Would, now: d.Now, log: log, discord: d.Discord, queue: actionq.New(replyConfig(d.Discord.Global), d.Now, log), size: memsize.New().Of,
 		postHere: d.Discord.PostHere.Poster("github", "/post", posthere.Options{}),
 		limits:   newRefLimits(), mentionLimits: newRefLimits(), hintLimits: newHintLimits(), stepDB: d.Pool,
@@ -210,6 +215,10 @@ func New(d Deps) *Module {
 		fixFailed: map[snowflake.ID]time.Time{}, filing: d.Filing,
 	}
 	m.resolve = m.Lookup
+	d.Updates.Report(func() bool {
+		s := m.settings.Current()
+		return m.hinting(&s) && !m.trialHints(&s)
+	})
 	return m
 }
 

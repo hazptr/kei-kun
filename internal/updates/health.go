@@ -34,6 +34,9 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	}
 	h.Headline(msgHealthUp(), core.Ratio{N: up, Of: MaxUp})
 	h.Figure(msgHealthDrafts(), core.Count(drafts))
+	if problem := m.hintsProblem(all); problem != nil {
+		h.Add(*problem)
+	}
 	for i := range all {
 		u := &all[i]
 		p := core.Problem{State: core.StateDegraded, Subject: core.Literal(u.title)}

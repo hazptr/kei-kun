@@ -230,3 +230,6 @@ func letters(s string) int {
 	}
 	return n
 }
+
+// Key is name normalised (Normalize) without its spaces: "Example Scans" and "ExampleScans" have one.
+func Key(name string) string { return strings.ReplaceAll(Normalize(name), " ", "") }

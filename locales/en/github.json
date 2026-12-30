@@ -192,6 +192,10 @@
       }
     }
   },
+  "hint_open": "**Open issues**",
+  "@hint_open": {
+    "description": "Support hint: heading, in bold, between a status update and the open issues; keep the markdown as it is."
+  },
   "hint_open_note": "Same problem? It's already reported, so please wait for a fix.",
   "@hint_open_note": {
     "description": "Support hint: below the open issues, one or several. The member's problem may be another one, hence the question."
@@ -245,6 +249,10 @@
         "type": "String"
       }
     }
+  },
+  "hint_removed_only": "**Removed**",
+  "@hint_removed_only": {
+    "description": "Support hint: heading, in bold, between a status update and the issues about the website of an extension that was removed; keep the markdown as it is."
   },
   "hint_removed_note": "**{extension}** was removed on {date} because its site is down or broken.",
   "@hint_removed_note": {
@@ -870,7 +878,7 @@
   "@privacy.reads_links": {
     "description": "Public privacy page, under what the bot reads. GitHub is the feature's name; an issue is one on GitHub."
   },
-  "privacy.reads_hints": "Issue hints compares questions with the open issues.",
+  "privacy.reads_hints": "Issue hints compares questions with open issues and status updates.",
   "@privacy.reads_hints": {
     "description": "Public privacy page, under what the bot reads. Issue hints is the setting's name; an issue is one on GitHub."
   },

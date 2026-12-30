@@ -129,6 +129,14 @@ func (c *Catalog) Screen(lines []string) []string {
 	return c.matcher.Screen(lines)
 }
 
+// reads is the matcher over the names; nil without a catalog.
+func (c *Catalog) reads() *extmatch.Matcher {
+	if c == nil {
+		return nil
+	}
+	return c.matcher
+}
+
 // has reports whether name is, or holds, the name of an extension of c, one that several share included.
 func (c *Catalog) has(name string) bool {
 	return len(c.Find(name)) > 0 || c.twins[extmatch.Normalize(name)] != nil
@@ -329,6 +337,10 @@ func readTop(top []*kept) []Issue {
 // Len is how many extensions s holds.
 func (s *Snapshot) Len() int { return len(s.byPkg) }
 
+// HasCatalog reports whether the extensions are known, none listed included: false until a first snapshot is
+// published.
+func (s *Snapshot) HasCatalog() bool { return s.catalog != nil }
+
 // Indexed reports whether there is an issue index to count from.
 func (s *Snapshot) Indexed() bool { return s.indexed }
 
@@ -337,6 +349,26 @@ func (s *Snapshot) Find(text string) []string { return s.catalog.Find(text) }
 
 // Screen returns the packages a screen's lines name (extmatch.Matcher.Screen).
 func (s *Snapshot) Screen(lines []string) []string { return s.catalog.Screen(lines) }
+
+// Name is the display name of pkg, a listed extension; false when s doesn't hold it.
+func (s *Snapshot) Name(pkg string) (string, bool) {
+	e, ok := s.byPkg[pkg]
+	if !ok {
+		return "", false
+	}
+	return e.name, true
+}
+
+// FindOutside is what text names in names but not in s (extmatch.Matcher.FindOutside): a name within a listed
+// extension's longer one, or an ignored one, isn't meant.
+func (s *Snapshot) FindOutside(names *extmatch.Matcher, text string) []string {
+	return names.FindOutside(text, s.catalog.reads())
+}
+
+// ScreenOutside is FindOutside for a screen's lines.
+func (s *Snapshot) ScreenOutside(names *extmatch.Matcher, lines []string) []string {
+	return names.ScreenOutside(lines, s.catalog.reads())
+}
 
 // Gone is the catalog of the removed extensions; nil without any.
 func (s *Snapshot) Gone() *Catalog { return s.gone }

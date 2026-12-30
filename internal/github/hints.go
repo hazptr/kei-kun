@@ -10,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 )
 
 // The support hints' limits (ADR 0011 §9; docs/github.md#support-hints). The per-thread ones
@@ -66,26 +67,118 @@ type hintIssue struct {
 // open reports whether h is an open issue of a listed extension: one someone may still fix.
 func (h *hintIssue) open() bool { return h.issue.Closed.IsZero() && h.removed == nil }
 
-// namedIn are the packages text names in s: the listed ones, else the removed ones.
-func namedIn(s *extissues.Snapshot, text string) []string {
-	if pkgs := s.Find(text); len(pkgs) > 0 {
-		return pkgs
-	}
-	return s.Gone().Find(text)
+// known is what hints are made of: the extensions with their issues, and the status updates.
+type known struct {
+	issues  *extissues.Snapshot
+	updates *extstatus.Snapshot
 }
 
-// decides reports whether text alone decides on a hint, its image left unread: it names a listed extension,
-// or a removed one with an issue to show.
-func decides(s *extissues.Snapshot, text string) bool {
-	return len(s.Find(text)) > 0 || len(aboutPkgs(s, s.Gone().Find(text))) > 0
+// known is what is published now.
+func (m *Module) known() known {
+	return known{issues: m.issues.Current(), updates: m.updates.Current()}
+}
+
+// none reports whether there is nothing to hint at: no catalog yet, or neither an extension nor an update.
+func (k known) none() bool {
+	return !k.issues.HasCatalog() || k.issues.Len()+k.updates.Len() == 0
+}
+
+// namedIn are the extensions text names in k: the listed ones, else those only updates are about, else the
+// removed ones.
+func (k known) namedIn(text string) []extstatus.Named {
+	if named := k.updates.Find(k.issues, text); len(named) > 0 {
+		return k.withGone(named)
+	}
+	return goneNames(k.issues.Gone().Find(text))
 }
 
 // screenedIn is namedIn for the lines of a screen.
-func screenedIn(s *extissues.Snapshot, lines []string) []string {
-	if pkgs := s.Screen(lines); len(pkgs) > 0 {
-		return pkgs
+func (k known) screenedIn(lines []string) []extstatus.Named {
+	if named := k.updates.Screen(k.issues, lines); len(named) > 0 {
+		return k.withGone(named)
 	}
-	return s.Gone().Screen(lines)
+	return goneNames(k.issues.Gone().Screen(lines))
+}
+
+// withGone is named with the removed extensions that have a name typed for an update, for their issues.
+func (k known) withGone(named []extstatus.Named) []extstatus.Named {
+	for i := range named {
+		n := &named[i]
+		if n.Listed {
+			continue
+		}
+		for _, p := range k.issues.Gone().Find(n.Name) {
+			if r, _ := k.issues.Removed(p); extmatch.Key(r.Name) == extmatch.Key(n.Name) && !slices.Contains(n.Pkgs, p) {
+				n.Pkgs = append(n.Pkgs, p)
+			}
+		}
+	}
+	return named
+}
+
+// goneNames are pkgs, removed extensions.
+func goneNames(pkgs []string) []extstatus.Named {
+	out := make([]extstatus.Named, len(pkgs))
+	for i, p := range pkgs {
+		out[i].Pkgs = []string{p}
+	}
+	return out
+}
+
+// decides reports whether text alone decides on a hint, its image left unread: it names a listed extension,
+// one an update is about, or a removed one with an issue to show.
+func (k known) decides(text string) bool {
+	return len(k.updates.Find(k.issues, text)) > 0 || len(aboutPkgs(k.issues, k.issues.Gone().Find(text))) > 0
+}
+
+// packages are the packages of named.
+func packages(named []extstatus.Named) []string {
+	var out []string
+	for i := range named {
+		out = append(out, named[i].Pkgs...)
+	}
+	return out
+}
+
+// hintUpdate is a status update a hint tells of, and the names of the extensions it is told for.
+type hintUpdate struct {
+	id    string
+	names []string
+}
+
+// key is what the limits count u as. An update holds back as an open issue does.
+func (u *hintUpdate) key() hintPkg { return hintPkg{pkg: "update:" + u.id, open: true} }
+
+// updatesOf are the updates about named, each once.
+func updatesOf(named []extstatus.Named) []hintUpdate {
+	var out []hintUpdate
+	for i := range named {
+		n := &named[i]
+		if n.Update == nil {
+			continue
+		}
+		at := slices.IndexFunc(out, func(u hintUpdate) bool { return u.id == n.Update.ID })
+		if at < 0 {
+			at = len(out)
+			out = append(out, hintUpdate{id: n.Update.ID})
+		}
+		out[at].names = append(out[at].names, n.Name)
+	}
+	return out
+}
+
+// updateKeys are what the limits count updates as.
+func updateKeys(updates []hintUpdate) []hintPkg {
+	out := make([]hintPkg, len(updates))
+	for i := range updates {
+		out[i] = updates[i].key()
+	}
+	return out
+}
+
+// keepUpdates are those of updates whose key is in keys.
+func keepUpdates(updates []hintUpdate, keys []hintPkg) []hintUpdate {
+	return slices.DeleteFunc(slices.Clone(updates), func(u hintUpdate) bool { return !slices.Contains(keys, u.key()) })
 }
 
 // pickIssues are the issues s lists under pkgs (§9 step 3), each once: the open ones, then the site
@@ -154,7 +247,7 @@ func listIssue(list *[]hintIssue, it *extissues.Issue) *hintIssue {
 }
 
 // hintPkg is an extension a hint is about, and whether with an open issue: one with only closed issues, or
-// removed, holds back only its like.
+// removed, holds back only its like. Or it is a status update (hintUpdate.key).
 type hintPkg struct {
 	pkg  string
 	open bool
@@ -275,6 +368,18 @@ func (l *hintLimits) unsent(ch, author snowflake.ID, pkgs []hintPkg, thread bool
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.members.undo(author, at)
+	l.undo(ch, author, pkgs, thread, at)
+}
+
+// untold is unsent for pkgs that dropped out of a hint that was sent.
+func (l *hintLimits) untold(ch, author snowflake.ID, pkgs []hintPkg, thread bool, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.undo(ch, author, pkgs, thread, at)
+}
+
+// undo takes pkgs back. l.mu must be held.
+func (l *hintLimits) undo(ch, author snowflake.ID, pkgs []hintPkg, thread bool, at time.Time) {
 	for _, p := range pkgs {
 		l.memberPkgs.undo(memberPkg{author, p}, at)
 		if !thread {

@@ -322,3 +322,33 @@ func TestScreen(t *testing.T) {
 		t.Errorf("nil matcher %q", got)
 	}
 }
+
+// TestOutside: a name counts unless the text has it as, or within, one of the other matcher's.
+func TestOutside(t *testing.T) {
+	t.Parallel()
+	m := New([]Extension{{Pkg: "one", Names: []string{"Example"}}, {Pkg: "two", Names: []string{"Example Scans Extra"}}}, nil)
+	other := New([]Extension{{Pkg: "x", Names: []string{"Example Scans"}}}, []string{"Sample"})
+	for text, want := range map[string]string{
+		"Example is down":             "one",
+		"Example Scans is down":       "",
+		"example scan, and Example":   "one",
+		"Example Scans Extra is down": "two",
+	} {
+		if got := strings.Join(m.FindOutside(text, other), " "); got != want {
+			t.Errorf("FindOutside(%q) = %q, want %q", text, got, want)
+		}
+	}
+	ignored := New([]Extension{{Pkg: "s", Names: []string{"Sample"}}}, nil)
+	if got := ignored.FindOutside("Sample", other); len(got) != 0 {
+		t.Errorf("an ignored name: %v", got)
+	}
+	if got := ignored.ScreenOutside([]string{"Sample (EN)"}, other); len(got) != 0 {
+		t.Errorf("an ignored name on a screen: %v", got)
+	}
+	if got := strings.Join(m.ScreenOutside([]string{"Example (EN)", "Example Scans"}, other), " "); got != "one" {
+		t.Errorf("ScreenOutside = %q", got)
+	}
+	if got := strings.Join(m.ScreenOutside([]string{"Example"}, nil), " "); got != "one" {
+		t.Errorf("without another: %q", got)
+	}
+}

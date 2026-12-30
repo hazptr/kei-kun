@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -66,6 +67,8 @@ type hintsHarness struct {
 	client *bot.Client
 	logs   *logtest.Buffer
 	would  shadowlogtest.Log
+	// updates are the status updates a module built from here on tells of; nil: none.
+	updates *extstatus.Service
 	// unread makes the member list one that hasn't been read.
 	unread bool
 }
@@ -125,7 +128,7 @@ func (h *hintsHarness) build() {
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches, Members: h}
 	h.m = New(Deps{
 		Settings: h.set, Pool: h.pool, GuildID: testGuild, Client: h.c, Token: "tok", Catalog: h.cat, Issues: extissues.New(),
-		Discord: dc, Would: &h.would, Now: h.clk.Now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+		Updates: h.updates, Discord: dc, Would: &h.would, Now: h.clk.Now, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
 	})
 	h.m.perPage, h.m.minPerPage = 2, 1
 }

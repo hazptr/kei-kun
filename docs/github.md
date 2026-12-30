@@ -531,6 +531,10 @@ with the site, not the extension. No need to report it again.` The title names o
 without open issues it is `Site problem: Example Scans`, without those either `Recently fixed: Example Scans`. The hint
 never says that it is the same problem.
 
+With [status updates](#status-updates) those come first and the first makes the title, `Status update: Example Scans`: its short
+answer, then `[Full update](url) · <date>`. A second one follows under a heading like that title, then the issues as above, the open ones
+under `**Open issues**`, those of removed extensions under `**Removed**`. An issue's line starts with its extension's name as soon as the hint is about two.
+
 Of removed extensions the hint is `Removed: Gone Comics`, the issues' lines, and `**Gone Comics** was removed on <date>
 because its site is down or broken.`, once per extension.
 
@@ -552,6 +556,7 @@ at most, as does a character outside the BMP):
 | Hint line's title | 100 runes, then escaped |
 | Extension name, hint | 60 runes, then escaped; in the title also to its share of the 256 units |
 | Extension version, hint | 30 runes, then escaped |
+| Issues beside status updates | the last left out until the description fits |
 
 The worst cases, checked in `TestWorstCase` with every text (repository included) at its cut and at
 four times it, made of characters that grow (`*`, `\`, `😀`, `@here`, `<@&1>`, `a://`, `e` with a
@@ -682,6 +687,8 @@ bots, webhooks or the system.
 **Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
 a guild or role the cache lacks, is in no scope, so is hinted and counted in `Member roles unknown`).
 
+**Status updates** go before the issues, and an extension with one needs no issue ([below](#status-updates)).
+
 **What is read** (`hints.go`, pure): the message's content without [References](#references)' skipped
 text; for the first message of a forum post (its ID is the thread's), the post's name before it. A
 thread started from a text-channel message has no such starter, so its messages are read alone.
@@ -708,11 +715,11 @@ a channel that is in both lists a message with a reference gets the reference re
 
 | Limit | Bound | Kept |
 |---|---|---|
-| per thread and extension | once | stored (`github_hint_threads`), across restarts |
+| per thread and extension, or status update | once | stored (`github_hint_threads`), across restarts |
 | per thread | 3 hints in total | stored |
 | per member, across channels | one per `hint_wait_member` (10 s) | in memory |
-| per member and extension | one per `hint_wait_member_extension` (6 h) | in memory |
-| per channel and extension, outside threads, whoever asks | one per `hint_wait_channel_extension` (2 min) | in memory |
+| per member and extension, or status update | one per `hint_wait_member_extension` (6 h) | in memory |
+| per channel and extension, or status update, outside threads, whoever asks | one per `hint_wait_channel_extension` (2 min) | in memory |
 
 The three waits are settings; `0` is no such limit. A changed wait holds at once for the hints already
 given. An extension held back by a limit drops out of a message, which still gets a hint about its other one.
@@ -744,7 +751,7 @@ before the first hint went out: the second finds the first's rows), drops the is
 hinted meanwhile, renders the hint and sends it as the references' replies are sent: without a ping,
 once more without `message_reference` when the member's message is gone (a hint [from an image](#from-images) isn't), the channel paused on
 `50001` or `50013` (`<#id>: missing permissions` while hints run and the channel is listed). In a
-thread it then stores one row per extension shown with the message that went out, on the queue's
+thread it then stores one row per extension and per status update shown with the message that went out, on the queue's
 bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) and stores nothing.
 
 **Shadow** (the value `trial`, and hints `on` while the module runs in Shadow) does everything but the post and the
@@ -753,7 +760,8 @@ a thread's stored limits (read, never written, so in a thread nothing it would h
 later), takes the in-memory limits (forgotten at the first message naming an extension once hints are on, so
 no would-be hint holds back a real one), is logged at info (`would hint`, `channel`, `message`, `issues`), and is counted in health
 (*Would hint*). A fixed issue reads `owner/name#123 (fixed: Example Scans 1.6.33)` in the log and in the
-shadow log, a site problem `owner/name#123 (site problem)`, one of a removed extension `owner/name#123 (removed: Gone Comics)`. Nothing is queued.
+shadow log, a site problem `owner/name#123 (site problem)`, one of a removed extension `owner/name#123 (removed: Gone Comics)`. A status update is in the log as `updates`, by its ID, and in the shadow log
+as `Status update: Example Scans`. Nothing is queued.
 
 **Health**, while `hints` is on or in Shadow: the group *Issue hints* with *Sent* and *From images* (those of them [from an image](#from-images)),
 since the start; in Shadow *Would hint*; the queue *Replies*;
@@ -765,6 +773,26 @@ instead.
 **Deleting one**: nobody can dismiss a hint, and it has no button. Staff delete it like any other message. It still counts
 for the thread's limits, so it isn't given again, and a [fixed reply](#fixed-replies) no longer counts it as asking. The
 *Dismiss* button of a hint sent by an older version gets `Expired.`
+
+### Status updates
+
+A hint also tells of the [status updates](updates.md) that are up ([ADR 0044](adr/0044-status-updates.md) §4), read from
+`internal/extstatus`, a shared service in memory. With none up, hints are as if there were no such thing.
+
+- **Which one**: of several about an extension, the one about the fewest extensions and names, then the newest. One about both extensions
+  of a message shows once.
+- **Which names**: a text without a listed extension is matched against the names only updates have: the typed ones, and those of picked
+  extensions no longer listed. Then come the removed extensions. Typed names within a longer listed one, or in `hint_ignore`, aren't meant. A typed name that is
+  a removed extension's shows that one's site problems too.
+- **Limits**: an update counts by its ID, apart from the extension's issues, and holds back as an open issue does. So one posted after a
+  hint about the extension is still told, and what is held drops out alone. The update is chosen before the limits: a held one makes no
+  room for a broader one.
+- **In a thread** its row in `github_hint_threads` has `update:<id>` in place of the package, and no repository.
+- **Told once**: who was told of it by an [auto response](autoresp.md#status-updates) isn't told again within `hint_wait_member_extension`.
+- **Before the send** it is read again: its text is the one of then, and one that ended isn't linked and holds nothing back.
+- **No update** for a message with a link to its channel, or the channel's mention. Its issues still show.
+- Hints tell `extstatus` whether they answer (`on`, not in Shadow, with a token, a repository and a channel), which the health of
+  Status updates shows.
 
 ### From images
 

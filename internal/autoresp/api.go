@@ -235,6 +235,8 @@ type Tested struct {
 	Embed *discord.Embed `json:"embed" tstype:"reply.Embed | null,required"`
 	// Extension is the line about the extension under it, as markdown; "" for none.
 	Extension string `json:"extension"`
+	// Update is the status update about the extension below that, as markdown; "" for none.
+	Update string `json:"update"`
 	// Lines are what was read in the file, matched or not; empty for a message.
 	Lines []ReadLine `json:"lines"`
 }

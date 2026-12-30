@@ -60,6 +60,21 @@ A member who lost `updates.manage` while the form was open gets `Not allowed.`, 
 gets `Expired.`; while the server or one of the member's roles isn't cached, after a start or in an outage, it is `Error. Logged.` The texts
 don't come back then.
 
+## In support
+
+While an update is up and its post confirmed, it is told to whoever names one of its extensions or other names:
+
+- in a [support hint](github.md#status-updates), before the open issues. That needs `github` On with *Issue hints* on, a token, a
+  repository and hint channels;
+- at the end of an [auto response](autoresp.md#status-updates), which needs `autoresp` On, and `github` On for the extensions' names: until
+  it has read them no update is told, as a longer name couldn't be told from one of an update.
+
+Nobody is told of one twice in a short time, whichever of the two told them. What they say is the short answer, the link and the date
+of the last line. Ending an update stops it before its post is deleted. It starts again when an update is posted again, and stops when
+its post is gone. An extension no longer listed is still known by its name.
+
+A typed name that a listed extension has by now is that extension's from then on: pick the extension instead. The form marks it.
+
 ## Dashboard
 
 The Status updates section, all of it under `updates.manage`:
@@ -130,12 +145,13 @@ editing and deleting them needs no more.
 ## Health
 
 How many updates are up and how many drafts there are. Degraded: no channel, a deleted one or missing permissions there; each post that
-isn't confirmed or is gone; and each one Discord refused to change, with its reason and the next try.
+isn't confirmed or is gone; each one Discord refused to change, with its reason and the next try; and *Issue hints: Not answering*,
+while an update about an extension or a name is up and hints aren't given (Off, in Shadow, or without what they need).
 
 ## Privacy
 
 Who wrote, last changed and last ended an update is kept with it, as is everything staff did ([ADR 0036](adr/0036-privacy-page.md)). Nothing about
-members is stored.
+members is stored; which member was told of which update last is in memory only.
 
 ## In the code
 

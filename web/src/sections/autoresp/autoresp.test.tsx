@@ -468,6 +468,7 @@ describe("images and logs", () => {
       ...tested,
       captures: [],
       extension: "**Example Scans** 1.6.12",
+      update: "**Status update: Example Scans**",
       lines: [
         { text: "<b>HTTP error 403", confidence: 0.984 },
         { text: "Retry", confidence: 0.61 },
@@ -492,6 +493,9 @@ describe("images and logs", () => {
     expect(screen.getByRole("region", { name: "Extension" }).textContent).toBe(
       "Extension**Example Scans** 1.6.12",
     );
+    expect(screen.getByRole("region", { name: "Status update" }).textContent).toBe(
+      "Status update**Status update: Example Scans**",
+    );
     expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([`POST ${base}/test-image`]);
     const form = sent[0]?.body as FormData;
     expect(form.get("file")).toHaveProperty("name", "shot.png");
@@ -510,7 +514,15 @@ describe("images and logs", () => {
   it("says why an image wasn't read, and when it has no text", async () => {
     const answers: unknown[] = [
       apiError(409, "refused", "File unreadable."),
-      { matches: false, captures: [], response: "", embed: null, extension: "", lines: [] },
+      {
+        matches: false,
+        captures: [],
+        response: "",
+        embed: null,
+        extension: "",
+        update: "",
+        lines: [],
+      },
     ];
     const { api } = rulesApi({ [`${list}/5`]: stored() }, () => answers.shift());
     const { user } = render(api, "/m/autoresp/5");
@@ -572,8 +584,24 @@ describe("Test box", () => {
 
   it("says no match, and an empty response", async () => {
     const answers = [
-      { matches: false, captures: [], response: "", embed: null, extension: "", lines: [] },
-      { matches: true, captures: [], response: "", embed: null, extension: "", lines: [] },
+      {
+        matches: false,
+        captures: [],
+        response: "",
+        embed: null,
+        extension: "",
+        update: "",
+        lines: [],
+      },
+      {
+        matches: true,
+        captures: [],
+        response: "",
+        embed: null,
+        extension: "",
+        update: "",
+        lines: [],
+      },
     ];
     const { api } = rulesApi({ [`${list}/5`]: rule() }, () => answers.shift());
     const { user } = render(api, "/m/autoresp/5");

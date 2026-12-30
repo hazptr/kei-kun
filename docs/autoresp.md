@@ -126,6 +126,25 @@ The names come from the [extension index](extensions.md) and its open issues fro
 
 A message a rule answered gets no support hint, whether or not it has this line.
 
+## Status updates
+
+When the message or image is about one extension with a [status update](updates.md) that is up, the response ends with it,
+with or without *Show extension*:
+
+> Check the site in WebView first.\
+> **Status update: Example Scans**\
+> The login changed: sign in again.\
+> [Full update](updates.md) · December 13, 2026
+
+- **Which extension**: as above, so none until `github` has read the extensions, and also the names only an update has ([github.md](github.md#status-updates)). Exactly one, or no update. An answer
+  to a log has none.
+- It is read again when the response is sent: an update that ended meanwhile isn't linked.
+- A message with a link to the status channel gets none.
+- **Told once**: a member told of the update in the last 6 hours, here or by a support hint, isn't told again.
+- The response is never cut for the update: without room for it, it is left out.
+- **In its cooldown** a rule leaves such a message or image to the support hint, unless the member was told lately. It keeps all others.
+- *Test* shows it below the response.
+
 ## Responses
 
 A rule answers with a text or with a [tag](#tags), never both. A text has at most 2000 UTF-16 units. **Placeholders** are filled in one pass (text a
@@ -226,7 +245,7 @@ A rule with *Delete message* is saved, switched on or imported only by someone w
 | `PATCH /api/m/autoresp/rules/{id}` | Replaces every field: `{"rule", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
 | `PATCH /api/m/autoresp/rules/{id}/enabled` | Switches the rule: `{"enabled", "baseUpdatedAt"}`. |
 | `DELETE /api/m/autoresp/rules/{id}` | Deletes the rule: `{"id", "name"}`. |
-| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "tagId", "showExtension", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response", "embed", "extension", "lines"}`: `embed` is the tag's, filled in (`null` for none), `extension` is the line under the response (`""` for none), `lines` is empty. |
+| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "tagId", "showExtension", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response", "embed", "extension", "update", "lines"}`: `embed` is the tag's, filled in (`null` for none), `extension` is the line under the response (`""` for none), `update` what it tells of a status update (`""` for none), `lines` is empty. |
 | `POST /api/m/autoresp/test-image` | The same on a file: an image by its bytes, anything else a log. Multipart: `rule` (the test's JSON, `message` unused) and `file` (at most 8 MiB). Answers as `test`, with `lines` the text read: `[{"text", "confidence"}]`, `confidence` `null` in a log. `autoresp.manage`. |
 | `GET /api/m/autoresp/image-reader` | `{"state"}`: `running`, `not_running` or `no_avx2`. |
 | `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
@@ -339,7 +358,7 @@ start; [architecture.md](architecture.md#module-modes)):
 - **Off**: nothing runs. The pages, the test and the import work, so rules can be prepared.
 - **Shadow**: a message On would answer (not in the rule's cooldown, nor with an empty response) is logged as `would answer`, with the rule, channel and
   member (one line a minute, the rest at debug and counted), and passes on. Images and logs are read too, logged
-  with `source=image` or `source=log`; a rule that matched the log is the only one logged, as On answers once. `extension` names the extension of a rule with *Show extension*. The pages and changes
+  with `source=image` or `source=log`; a rule that matched the log is the only one logged, as On answers once. `extension` names the extension of a rule with *Show extension*, `update` the status update it would end with. The pages and changes
   work, so rules can be written and tried first. Each answer is in the dashboard's [shadow log](shadowlog.md).
 - **On**: rules answer.
 

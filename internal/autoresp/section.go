@@ -18,7 +18,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
-	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/reply"
@@ -259,18 +258,18 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	if !mt.match(&text) {
 		return noMatch(), nil
 	}
-	pkg := ""
-	if req.ShowExtension {
-		pkg = only(m.issues.Current().Find(extmatch.SkipText(req.Message)))
+	of := m.typedAbout(req.Message)
+	if !req.ShowExtension {
+		of.pkg = ""
 	}
-	return m.tested(r, a, mt.captures(&text), pkg), nil
+	return m.tested(r, a, mt.captures(&text), of), nil
 }
 
 // noMatch is a test's result without a match.
 func noMatch() Tested { return Tested{Captures: []Capture{}, Lines: []ReadLine{}} }
 
-// tested is the result of a match with the captures c naming the extension pkg ("" for none).
-func (m *Module) tested(r *http.Request, a answer, c captures, pkg string) Tested {
+// tested is the result of a match with the captures c, about of.
+func (m *Module) tested(r *http.Request, a answer, c captures, of about) Tested {
 	out := noMatch()
 	out.Matches = true
 	for i := range c.groups() {
@@ -295,7 +294,10 @@ func (m *Module) tested(r *http.Request, a answer, c captures, pkg string) Teste
 	sent := m.fill(a, f, c)
 	out.Response, out.Embed = sent.text, sent.embed
 	if !sent.empty() {
-		out.Extension = m.extensionLine(r.Context(), pkg)
+		out.Extension = m.extensionLine(r.Context(), of.pkg)
+		if update := m.updateText(of); sent.fits(out.Extension, update) {
+			out.Update = update
+		}
 	}
 	return out
 }

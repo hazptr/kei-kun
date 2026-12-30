@@ -80,11 +80,11 @@ func (q *Queries) AddHintMentions(ctx context.Context, db DBTX, arg AddHintMenti
 
 const addHintThreads = `-- name: AddHintThreads :exec
 INSERT INTO github_hint_threads (guild_id, thread_id, pkg, open, hinted_at, message_id, repo)
-SELECT $1, $2, p.pkg, o.open, $3::timestamptz, $4::bigint, q.repo
+SELECT $1, $2, p.pkg, o.open, $3::timestamptz, $4::bigint, nullif(q.repo, '')
 FROM unnest($5::text[]) WITH ORDINALITY AS p (pkg, n)
 JOIN unnest($6::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
 JOIN unnest($7::boolean[]) WITH ORDINALITY AS o (open, n) ON o.n = p.n
-JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
+WHERE q.repo = '' OR EXISTS (SELECT FROM github_repos r WHERE r.guild_id = $1 AND r.repo = q.repo)
 ON CONFLICT DO NOTHING
 `
 
@@ -99,7 +99,8 @@ type AddHintThreadsParams struct {
 }
 
 // A hint sent in a thread, one row per extension it named (pkgs[i] shown from repos[i], opens[i] with an
-// open issue). A repository removed meanwhile gets no row; an extension hinted already keeps its row.
+// open issue) and per status update, whose repository is ”. A repository removed meanwhile gets no row; what
+// was hinted already keeps its row.
 func (q *Queries) AddHintThreads(ctx context.Context, db DBTX, arg AddHintThreadsParams) error {
 	_, err := db.Exec(ctx, addHintThreads,
 		arg.GuildID,
@@ -413,7 +414,7 @@ func (q *Queries) DeleteMentions(ctx context.Context, db DBTX, arg DeleteMention
 }
 
 const deleteRepoHints = `-- name: DeleteRepoHints :exec
-DELETE FROM github_hint_threads WHERE guild_id = $1 AND repo = $2
+DELETE FROM github_hint_threads WHERE guild_id = $1 AND repo = $2::text
 `
 
 type DeleteRepoHintsParams struct {
@@ -875,7 +876,7 @@ type HintThreadRow struct {
 	OpenHints int32
 }
 
-// What a thread's stored hint limits decide on (ADR 0011 §9): the extensions hinted in it, and
+// What a thread's stored hint limits decide on (ADR 0011 §9): the extensions and updates hinted in it, and
 // how many hints it got; of both, those with an open issue.
 func (q *Queries) HintThread(ctx context.Context, db DBTX, arg HintThreadParams) (HintThreadRow, error) {
 	row := db.QueryRow(ctx, hintThread, arg.GuildID, arg.ThreadID)

@@ -28,10 +28,10 @@ func (m *Module) Jobs() []core.Job {
 // check does what is left for the posts and gives how long until there is more. Each post has a turn of its
 // own, so staff's changes get in between.
 func (m *Module) check(ctx context.Context) (time.Duration, error) {
+	all, err := m.publishUp(ctx) // when the server isn't there too
 	if !m.ready() {
 		return readyEvery, nil
 	}
-	all, err := posts(ctx, m.pool, m.guild)
 	if err != nil {
 		return 0, err
 	}

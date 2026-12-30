@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/memsize"
@@ -95,10 +96,11 @@ type Deps struct {
 	Caches  guildCache
 	Locales locales
 	People  peopleResolver
-	Images  imageService   // reads the text in images
-	Issues  issueSource    // which extension a text names, and its open issues
-	Index   extensionIndex // the extensions' versions
-	Tags    tagtext.Source // the tags a rule may answer with
+	Images  imageService       // reads the text in images
+	Issues  issueSource        // which extension a text names, and its open issues
+	Updates *extstatus.Service // the status updates about extensions; nil: none
+	Index   extensionIndex     // the extensions' versions
+	Tags    tagtext.Source     // the tags a rule may answer with
 	// Global pauses the response queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
@@ -119,6 +121,7 @@ type Module struct {
 	people  peopleResolver
 	images  imageService
 	issues  issueSource
+	updates *extstatus.Service
 	index   extensionIndex
 	tags    tagtext.Source
 
@@ -166,7 +169,7 @@ func New(d Deps) *Module {
 		pool:   pool,
 		reader: func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) },
 		guild:  d.GuildID, rest: d.REST, access: d.Access, caches: d.Caches, locales: d.Locales, people: d.People,
-		images: d.Images, issues: d.Issues, index: d.Index, tags: d.Tags, testing: make(chan struct{}, maxImageTests),
+		images: d.Images, issues: d.Issues, updates: d.Updates, index: d.Index, tags: d.Tags, testing: make(chan struct{}, maxImageTests),
 		writing: make(chan struct{}, 1), cool: reply.NewCooldowns[coolKey](maxCooldowns),
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, would: d.Would, now: d.Now, log: log,
 	}

@@ -117,6 +117,17 @@ func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 // empty reports whether there is nothing to send.
 func (r *rendered) empty() bool { return r.text == "" && r.embed == nil }
 
+// fits reports whether lines have room below r's text without cutting it.
+func (r *rendered) fits(lines ...string) bool {
+	n := discordfmt.Units(r.text)
+	for _, l := range lines {
+		if l != "" {
+			n += len("\n") + discordfmt.Units(l)
+		}
+	}
+	return n <= MaxResponse
+}
+
 // under is r with lines below its text, the empty ones left out, which is cut to make room for them.
 func (r rendered) under(lines ...string) rendered {
 	var tail strings.Builder

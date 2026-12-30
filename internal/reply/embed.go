@@ -262,8 +262,9 @@ func blank(out *discord.Embed) bool {
 		out.Author == nil && out.Footer == nil && out.Image == nil && out.Thumbnail == nil
 }
 
-// linkPattern is a link Discord would preview in a message's text, with the <…> around it if any.
-var linkPattern = regexp.MustCompile(`(?i)<?https?://[^\s<>]+>?`)
+// linkPattern is a link Discord would preview in a message's text, with the <…> around it if any, or code, whose
+// links it shows as text.
+var linkPattern = regexp.MustCompile("(?is)```.+?```|``.+?``|`[^`]+`|<?https?://[^\\s<>]+>?")
 
 // WrapLinks puts every link of s in <…>, so Discord shows no preview of it, while the message's
 // embeds stay (where SUPPRESS_EMBEDS would hide them); one already wrapped stays as it is.
@@ -272,17 +273,93 @@ func WrapLinks(s string) string { return WrapNewLinks(s, "") }
 // WrapNewLinks is WrapLinks for the links of s that template, the text s was made from, doesn't
 // hold.
 func WrapNewLinks(s, template string) string {
-	own := linkPattern.FindAllString(template, -1)
-	return linkPattern.ReplaceAllStringFunc(s, func(m string) string {
-		if strings.HasPrefix(m, "<") && strings.HasSuffix(m, ">") || slices.Contains(own, m) {
+	var own []string
+	eachLink(template, func(_, link string, _ bool) { own = append(own, link) })
+	var b strings.Builder
+	b.WriteString(eachLink(s, func(before, link string, wrapped bool) {
+		b.WriteString(before)
+		if !wrapped && !slices.Contains(own, link) {
+			link = "<" + link + ">"
+		}
+		b.WriteString(link)
+	}))
+	return b.String()
+}
+
+// eachLink calls f with each link of s outside code, <…> included when it is wrapped, and the text between it and
+// the one before. A < or > right at a link that isn't one of a pair is dropped. It returns the text after the last.
+func eachLink(s string, f func(before, link string, wrapped bool)) (rest string) {
+	done, from := 0, 0 // what f was given, and where to search on
+	for {
+		at := linkPattern.FindStringIndex(s[from:])
+		if at == nil {
+			return s[done:]
+		}
+		start, end := from+at[0], from+at[1]
+		m := s[start:end]
+		switch {
+		case m[0] == '`':
+			from = end
+			continue
+		case strings.HasPrefix(m, "<") && strings.HasSuffix(m, ">"):
+			f(s[done:start], m, true)
+		default:
+			m = strings.TrimPrefix(m, "<")
+			link := linkAt(s[:start], strings.TrimSuffix(m, ">"))
+			f(s[done:start], link, false)
+			if m != link+">" {
+				end -= len(m) - len(link)
+			}
+		}
+		done, from = end, end
+	}
+}
+
+// linkAt is the link m starts with, m being without a space and before what stands ahead of it, as Discord
+// has it: in [text](link) all up to the closing bracket; else without punctuation at its end, a closing bracket it
+// didn't open, and marks of emphasis: those that begin right before it, and any *, as hardly an address ends in one.
+func linkAt(before, m string) string {
+	if strings.HasSuffix(before, "](") {
+		if end := unopened(m); end >= 0 {
+			return m[:end]
+		}
+	}
+	m, _, _ = strings.Cut(m, "](") // a link as the text of another
+	marks := []byte(before[len(strings.TrimRight(before, "*_~|")):])
+	slices.Reverse(marks)
+	for {
+		was := m
+		m = strings.TrimRight(m, `.,:;"']*`)
+		if strings.HasSuffix(m, ")") && strings.Count(m, ")") > strings.Count(m, "(") {
+			m = m[:len(m)-1]
+		}
+		for n := len(marks); n > 0; n-- {
+			if cut, ok := strings.CutSuffix(m, string(marks[:n])); ok {
+				m, marks = cut, marks[n:]
+				break
+			}
+		}
+		if m == was {
 			return m
 		}
-		m = strings.TrimSuffix(strings.TrimPrefix(m, "<"), ">")
-		if strings.HasSuffix(m, ")") && strings.Count(m, ")") > strings.Count(m, "(") { // the end of [text](link)
-			return "<" + strings.TrimSuffix(m, ")") + ">)"
+	}
+}
+
+// unopened is where the first closing bracket is that m doesn't open; -1 for none.
+func unopened(m string) int {
+	open := 0
+	for i, r := range m {
+		switch r {
+		case '(':
+			open++
+		case ')':
+			open--
+			if open < 0 {
+				return i
+			}
 		}
-		return "<" + m + ">"
-	})
+	}
+	return -1
 }
 
 // Shown is what a message of text and e (nil: none) shows, for a reader of plain text: the text, then the

@@ -400,6 +400,14 @@
   "@health.drafts": {
     "description": "Health: how many drafts of status updates there are."
   },
+  "health.hints": "Issue hints",
+  "@health.hints": {
+    "description": "Subject of a health problem: the bot's answers in the support channels, which tell members of status updates."
+  },
+  "health.hints_off": "Not answering",
+  "@health.hints_off": {
+    "description": "Health problem of the support hints (health.hints): they are off, in shadow mode, or lack something, so nobody is told of the status updates."
+  },
   "health.not_confirmed": "Not confirmed",
   "@health.not_confirmed": {
     "description": "Health: Discord gave no answer to a status update's post, so it may be there. After the update's title."

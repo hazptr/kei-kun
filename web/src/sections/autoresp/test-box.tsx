@@ -192,7 +192,7 @@ function TextRead({ lines }: { readonly lines: readonly ReadLine[] }) {
   );
 }
 
-/** A test's result: whether it matches, what was captured, the response filled in and the extension's line. */
+/** A test's result: whether it matches, what was captured, the response filled in and what stands under it. */
 function Result({ result }: { readonly result: Tested }) {
   const channels = useChannels().data?.channels;
   const { roles } = useRoles();
@@ -237,14 +237,23 @@ function Result({ result }: { readonly result: Tested }) {
         )}
         {result.embed !== null && <EmbedPreview embed={result.embed} names={{ channels, roles }} />}
       </section>
-      {result.extension !== "" && (
-        <section aria-label={t("autoresp.extension")} className="flex flex-col gap-1.5">
-          <h3 className="font-medium text-sm">{t("autoresp.extension")}</h3>
-          <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm">
-            {result.extension}
-          </pre>
-        </section>
-      )}
+      <Below label={t("autoresp.extension")} text={result.extension} />
+      <Below label={t("autoresp.update")} text={result.update} />
     </>
+  );
+}
+
+/** What stands under the response; nothing for "". */
+function Below({ label, text }: { readonly label: string; readonly text: string }) {
+  if (text === "") {
+    return null;
+  }
+  return (
+    <section aria-label={label} className="flex flex-col gap-1.5">
+      <h3 className="font-medium text-sm">{label}</h3>
+      <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm">
+        {text}
+      </pre>
+    </section>
   );
 }

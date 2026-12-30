@@ -101,6 +101,7 @@ type Deps struct {
 	Index    extensionIndex
 	Caches   guildCache
 	Self     identity
+	Status   sharedUpdates // told of the updates that are up
 	Locales  locales
 	People   peopleResolver
 	Now      func() time.Time
@@ -117,6 +118,7 @@ type Module struct {
 	index    extensionIndex
 	caches   guildCache
 	self     identity
+	status   sharedUpdates
 	locales  locales
 	people   peopleResolver
 	clock    func() time.Time
@@ -127,7 +129,8 @@ type Module struct {
 	// sending holds one token: whoever changes an update, a request or the job, holds it over the row and the
 	// calls to Discord, for one update at a time.
 	sending chan struct{}
-	wake    core.Wake // something is left to do in Discord
+	wake    core.Wake  // something is left to do in Discord
+	telling sync.Mutex // held over a read of the updates and its publishing (tell)
 
 	mu sync.Mutex // guards what is below
 	// session counts what may have hidden deletions: a start, a new session, dropped events. seen is in which
@@ -156,7 +159,7 @@ var (
 func New(d Deps) *Module {
 	return &Module{
 		settings: d.Settings, pool: d.Pool, guild: d.GuildID, rest: d.REST, noRetry: d.NoRetry, index: d.Index, caches: d.Caches,
-		self: d.Self, locales: d.Locales, people: d.People, clock: d.Now, log: d.Log.With(slog.String("module", Name)),
+		self: d.Self, status: d.Status, locales: d.Locales, people: d.People, clock: d.Now, log: d.Log.With(slog.String("module", Name)),
 		sending: make(chan struct{}, 1), wake: core.NewWake(),
 		session: 1, seen: map[uuid.UUID]int{}, tries: map[work]try{}, holds: map[hold]time.Time{},
 	}
@@ -207,6 +210,7 @@ func (m *Module) onDeleted(ctx context.Context, drop func(ctx context.Context) (
 	n, err := drop(ctx)
 	if n > 0 {
 		m.log.InfoContext(ctx, "status posts deleted in Discord", slog.Int64("posts", n))
+		m.tell(ctx)
 	}
 	if err != nil {
 		m.missed() // the look for each post finds it

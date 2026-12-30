@@ -13,8 +13,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
-	"github.com/hazptr/kei-kun/internal/extissues"
-	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/shadowlog"
@@ -73,7 +73,7 @@ type response struct {
 	out      rendered
 	reply    bool
 	from     imagetext.Source // the message's file it answers; 0: its text
-	pkg      string           // the extension to name under it, "" for none
+	of       about            // what to say under it
 	remove   bool             // delete the message once the response was sent
 	at       time.Time
 	cooldown time.Duration
@@ -98,8 +98,9 @@ func (m *Module) askedBy(ch snowflake.ID, dm *discord.Message) asked {
 // the channel, isn't kept from the member's roles and matches their message claims it and queues its response; in the rule's
 // cooldown, in a paused channel, or with nothing to send it claims and sends nothing. A member in
 // autoresp.exempt is passed, as is a message no rule's text matches: its image may be answered later
-// (TakeText), or its log. It reads the rules, the cooldowns and the gateway caches only: no
-// database, no Discord (ADR 0014 §1). In Shadow it logs what it would answer and passes.
+// (TakeText), or its log. A rule in its cooldown leaves a message about an extension with a status update to the
+// support hint (ADR 0044 §4). It reads the rules, the cooldowns, the published snapshots and the gateway caches
+// only: no database, no Discord (ADR 0014 §1). In Shadow it logs what it would answer and passes.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	dm := &msg.Event.Message
 	if msg.Claimed != "" || !reply.MemberText(dm) || dm.Content == "" {
@@ -115,10 +116,8 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if r == nil || m.exempt(dm.Author.ID, dm.Member) {
 		return core.Pass, nil
 	}
-	m.respondTo(ctx, m.askedBy(ch, dm), r, r.captures(&text), 0, func(s *extissues.Snapshot) []string {
-		return s.Find(extmatch.SkipText(dm.Content))
-	})
-	if m.inShadow {
+	kept := m.respondTo(ctx, m.askedBy(ch, dm), r, r.captures(&text), 0, func() about { return m.typedAbout(dm.Content) })
+	if !kept || m.inShadow {
 		return core.Pass, nil
 	}
 	return core.Claim, nil
@@ -160,7 +159,8 @@ func (m *Module) TakeText(msg *core.Message) imagetext.Take {
 
 // onFile answers a's file, of which lines were read, by the first rule in use now that reads such files
 // in at and matches them. It reports whether one matched: in its cooldown or with nothing to send too,
-// as such a message with typed text is claimed. In Shadow nothing is answered.
+// as such a message with typed text is claimed, unless its rule leaves it to the hint. In Shadow nothing is
+// answered.
 func (m *Module) onFile(ctx context.Context, a asked, at place, from imagetext.Source, lines []imagetext.Line) (matched bool) {
 	set := m.rules.Load()
 	if len(lines) == 0 || !set.reads(from, at) {
@@ -171,13 +171,12 @@ func (m *Module) onFile(ctx context.Context, a asked, at place, from imagetext.S
 	if r == nil {
 		return false
 	}
-	m.respondTo(ctx, a, r, r.image.captures(&s), from, func(s *extissues.Snapshot) []string { return s.Screen(lineTexts(lines)) })
-	return true
-}
-
-// onScreen is the one extension an image's lines name, "" for none or several.
-func (m *Module) onScreen(lines []imagetext.Line) string {
-	return only(m.issues.Current().Screen(lineTexts(lines)))
+	return m.respondTo(ctx, a, r, r.image.captures(&s), from, func() about {
+		if from == imagetext.FromLog { // the names in one have nothing to do with the error
+			return about{}
+		}
+		return m.screenAbout(a.content, lines)
+	})
 }
 
 func lineTexts(lines []imagetext.Line) []string {
@@ -189,9 +188,10 @@ func lineTexts(lines []imagetext.Line) []string {
 }
 
 // respondTo queues r's response to a, whose text or file from from it matched with c, unless it is in its
-// cooldown, the channel is paused or there is nothing to send, its tag gone included. names finds the extensions a names,
-// asked only when r shows one and never of a log, whose names have nothing to do with the error. In Shadow it logs the answer instead, which takes the cooldown as a sent one would.
-func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, from imagetext.Source, names func(*extissues.Snapshot) []string) {
+// cooldown, the channel is paused or there is nothing to send, its tag gone included. names gives what a is about, asked only where it matters. It
+// reports whether r keeps the message: not one about an extension with an update while r is in its cooldown. In
+// Shadow it logs the answer instead, which takes the cooldown as a sent one would.
+func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, from imagetext.Source, names func() about) (kept bool) {
 	attrs := []slog.Attr{slog.String("rule", r.name), slog.Uint64("channel", uint64(a.channel)), slog.Uint64("user", uint64(a.author))}
 	if from != 0 {
 		attrs = append(attrs, slog.String("source", from.String()))
@@ -200,49 +200,72 @@ func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, fr
 		t, ok := m.tags.Tag(id)
 		if !ok {
 			m.log.LogAttrs(ctx, slog.LevelDebug, "auto response tag unavailable", append(attrs, slog.Int64("tag_id", id))...)
-			return
+			return true
 		}
 		attrs = append(attrs, slog.String("tag", t.Name))
-	}
-	named := func() string {
-		if !r.showExt || from == imagetext.FromLog {
-			return ""
-		}
-		return only(names(m.issues.Current()))
 	}
 	out := m.fill(r.answer, a.fill, c)
 	if out.empty() {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response empty", attrs...)
-		return
+		return true
 	}
 	key, now := coolKey{rule: r.id, channel: a.channel}, m.now()
 	if !m.cool.Allow(key, a.channel, now, r.cooldown) {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response in cooldown", attrs...)
-		return
+		return m.updates.Current().Len() == 0 || !m.cool.Cooling(key, now) || m.toTell(names(), a.author, now).update == ""
+	}
+	var of about
+	if r.showExt || m.updates.Current().Len() > 0 {
+		of = m.toTell(names(), a.author, now)
+	}
+	if !r.showExt {
+		of.pkg = ""
 	}
 	if m.inShadow {
-		if pkg := named(); pkg != "" {
-			attrs = append(attrs, slog.String("extension", pkg))
-		}
-		level, all := m.shadow.Next(now, slog.LevelInfo, attrs)
-		m.log.LogAttrs(ctx, level, "would answer", all...)
-		if from != 0 { // text read in a file isn't stored: its placeholders stay as written
-			out = m.fill(r.answer, a.fill, captures{})
-		}
-		m.would.Record(ctx, shadowlog.Entry{
-			Kind: shadowlog.KindAutoResponse, Channel: a.channel, Message: a.id, Content: a.content, Users: []snowflake.ID{a.author},
-			Detail: shadowlog.Detail{
-				Name: r.name, Text: out.shown(), Deletes: r.deleteMatch && from == 0,
-				Image: from == imagetext.FromImage, Log: from == imagetext.FromLog,
-			},
-		})
-		return
+		m.wouldAnswer(ctx, a, r, out, from, of, attrs)
+		return true
+	}
+	if of.update != "" {
+		m.updates.Tell(a.author, of.update, now)
 	}
 	m.enqueue(ctx, &response{
-		key: key, name: r.name, message: a.id, author: a.author, out: out, from: from, pkg: named(),
+		key: key, name: r.name, message: a.id, author: a.author, out: out, from: from, of: of,
 		// A misread must not delete a message, and an answer to a file says which.
 		reply: r.reply || from != 0, remove: r.deleteMatch && from == 0, at: now, cooldown: r.cooldown,
 	})
+	return true
+}
+
+// wouldAnswer logs out, the answer of r to a with attrs, in place of sending it. An update without room isn't in it.
+func (m *Module) wouldAnswer(ctx context.Context, a asked, r *rule, out rendered, from imagetext.Source, of about, attrs []slog.Attr) {
+	if of.pkg != "" {
+		attrs = append(attrs, slog.String("extension", of.pkg))
+	}
+	var links []shadowlog.Link
+	if u, ok := m.updates.Current().Get(of.update); ok && out.fits(m.updateText(of)) {
+		attrs = append(attrs, slog.String("update", u.ID))
+		links = []shadowlog.Link{{Text: extstatus.Title(discordfmt.Truncate(discordfmt.Plain(of.name), maxExtName)).English(), URL: u.URL}}
+	}
+	level, all := m.shadow.Next(m.now(), slog.LevelInfo, attrs)
+	m.log.LogAttrs(ctx, level, "would answer", all...)
+	if from != 0 { // text read in a file isn't stored: its placeholders stay as written
+		out = m.fill(r.answer, a.fill, captures{})
+	}
+	m.would.Record(ctx, shadowlog.Entry{
+		Kind: shadowlog.KindAutoResponse, Channel: a.channel, Message: a.id, Content: a.content, Users: []snowflake.ID{a.author},
+		Detail: shadowlog.Detail{
+			Name: r.name, Text: out.shown(), Links: links, Deletes: r.deleteMatch && from == 0,
+			Image: from == imagetext.FromImage, Log: from == imagetext.FromLog,
+		},
+	})
+}
+
+// toTell is of without an update its author was told of lately.
+func (m *Module) toTell(of about, author snowflake.ID, now time.Time) about {
+	if m.updates.Told(author, of.update, tellAgain, now) {
+		of.update = ""
+	}
+	return of
 }
 
 // placeOf is ch as the rules' channel lists see it, a thread counting as its parent, for member, nil
@@ -289,18 +312,22 @@ func (m *Module) enqueue(ctx context.Context, r *response) {
 		Run:    func(ctx context.Context) error { return m.respond(ctx, r) },
 		Drop: func() int {
 			m.cool.Release(r.key, r.at, r.cooldown)
+			m.updates.Untell(r.author, r.of.update, r.at)
 			return 1
 		},
 		Size: m.size(r),
 	})
 }
 
-// respond sends r with its lines (the extension's, From the image or log), deletes the matched message when the rule says so (only once the response went
+// respond sends r with its lines (the extension's, the status update's, From the image or log), deletes the matched message when the rule says so (only once the response went
 // out), then counts the use on the queue's bookkeeping context. A refusal for permissions pauses
 // the channel; another failure gives the cooldown back; neither deletes the message.
 func (m *Module) respond(ctx context.Context, r *response) error {
 	ch := r.key.channel
-	err := m.send(ctx, ch, r)
+	told, err := m.send(ctx, ch, r)
+	if err != nil || !told {
+		m.updates.Untell(r.author, r.of.update, r.at)
+	}
 	switch {
 	case err == nil:
 	case r.from != 0 && discorderr.UnknownReference(err): // the file is gone: nothing left to answer
@@ -328,8 +355,9 @@ func (m *Module) respond(ctx context.Context, r *response) error {
 }
 
 // send posts r in ch, once more without the reference when Discord says the message it replies
-// to is unknown, unless it answers that message's file. Each call is observed under the send route.
-func (m *Module) send(ctx context.Context, ch snowflake.ID, r *response) error {
+// to is unknown, unless it answers that message's file. Each call is observed under the send route. told
+// reports whether it ends with a status update.
+func (m *Module) send(ctx context.Context, ch snowflake.ID, r *response) (told bool, err error) {
 	var to snowflake.ID
 	if r.reply {
 		to = r.message
@@ -341,16 +369,20 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, r *response) error {
 	case imagetext.FromLog:
 		source = "-# " + m.locales.ForServer().Text(msgFromLog())
 	}
-	out := r.out.under(m.extensionLine(ctx, r.pkg), source)
+	ext, update := m.extensionLine(ctx, r.of.pkg), m.updateText(r.of)
+	if !r.out.fits(ext, update, source) {
+		update = ""
+	}
+	out := r.out.under(ext, update, source)
 	mc := out.message(r.author, to)
-	_, err := m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
+	_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeSend, err)
 	if err != nil && r.from == 0 && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
 		_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)
 	}
-	return err //nolint:wrapcheck // the caller names the send
+	return update != "", err //nolint:wrapcheck // the caller names the send
 }
 
 // deleteMessage deletes the message r answered, observed under the delete route; while that

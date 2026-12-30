@@ -142,6 +142,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `cases` | Numbers and stores moderation cases, posts them and sends members their DMs ([cases.md](cases.md)). |
 | `extindex` | Polls the extension repositories and keeps their packages and changes ([extensions.md](extensions.md)). |
 | `extissues` | Holds the open and recently fixed issues and site problems of each extension, and the extensions removed because of one, published by `github`. |
+| `extstatus` | Holds the status updates that are up, by extension and name, published by `updates`, whether support hints answer, and which member was told of which one last. |
 | `githubapi` | The client for GitHub's API with `GITHUB_TOKEN`: its queues, limits and the token's state ([github.md](github.md#fetching)). |
 | `gwwatch` | Restarts the process when the gateway stays away though Discord can be reached, and spaces out the logins. |
 | `imagetext` | Has the text in images read by the image reader, and reads the start of log files itself ([imagetext.md](imagetext.md)). |
@@ -473,6 +474,8 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `github`: the issue numbers of open resyncs | 10 repositories, 500 pages of 100 | 8 MiB |
 | `github`: issues looked up and not found | 1000 | 1 MiB |
 | `extissues`: the extensions with their open and fixed issues | 20,000 extensions, 100,000 words; 3 open issues, 3 fixed ones and 3 site problems each | 82 MiB; 164 MiB while it is rebuilt. Measured with 10 × 50,000 issues: 30 MiB |
+| `extstatus`: the status updates that are up | 50 updates of 30 extensions and 10 typed names each | 6 MiB, measured; twice that while they are read again |
+| `extstatus`: who was told of which update last | 10,000 pairs of a member and an update | 2 MiB |
 | `github`: the reply queue | 100 items, 1 MiB; hints at most half | 1.2 MiB |
 | `github`: the limits on references | 10,000 references, 10,000 members, 1000 channels | 4 MiB |
 | `github`: the limits on mentions | 10,000 members | 3 MiB |

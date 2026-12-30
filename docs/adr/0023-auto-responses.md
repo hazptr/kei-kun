@@ -83,7 +83,8 @@ Edits don't trigger.
 
 Rules are tried by match type in the table's order, then oldest first; the first that is allowed in
 the channel and for the member's roles, and matches, decides. It queues the response and claims. In
-its cooldown, or in a paused channel, it claims and sends nothing: a later rule doesn't step in.
+its cooldown, or in a paused channel, it claims and sends nothing: a later rule doesn't step in. In its cooldown it
+leaves a message about an extension with a status update to the support hint, unless its member was told lately (amendment `updates-hints`).
 Shadow logs `would answer` (throttled) and passes.
 
 Responses go through an `actionq` keyed by channel, configured as the tag replies are, with the
@@ -174,3 +175,10 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
     the picker, a save and *Test* know no other. A rule keeps the tag it has whoever edits it, and shows its
     name to all staff, as it posts the text anyway.
   - The module also needs Embed Links.
+- 2026-12-30, `updates-hints` ([ADR 0044](0044-status-updates.md) §4): **a response ends with the status update** of the one
+  extension its message or image names, its short answer and link, whether or not the rule has *Show extension*. Rules run
+  before the hints and keep what they match, so the general answer would hide the one about the extension.
+  - **In its cooldown the rule passes** such a message on, so that the hint tells it, unless its member was told lately. In a paused channel it doesn't: the bot
+    can't write there.
+  - A log's names are never read, and a message that links to the status channel gets no update.
+  - The updates are read from the shared `extstatus`, again just before the send.

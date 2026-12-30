@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extstatus"
 	"github.com/hazptr/kei-kun/internal/githubapi"
 	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 )
@@ -116,12 +117,18 @@ func (h *HintIssue) group() hintGroup {
 	return groupOpen
 }
 
-// HintReply is a support hint (§9): up to 3 issues, each group (hintGroup) together, as a reply to replyTo that
+// HintUpdate is a status update a hint tells of and the names of the extensions it is told for.
+type HintUpdate struct {
+	Update     *extstatus.Update
+	Extensions []string
+}
+
+// HintReply is a support hint (§9): the status updates (ADR 0044 §4), then up to 3 issues, each group (hintGroup) together, as a reply to replyTo that
 // pings nobody. With fromImage the extension was read in replyTo's image: the embed's footer says so, and
 // the hint isn't sent when replyTo is gone, since nothing would show what it is about.
-func HintReply(replyTo snowflake.ID, issues []HintIssue, fromImage bool) discord.MessageCreate {
+func HintReply(replyTo snowflake.ID, issues []HintIssue, fromImage bool, updates ...HintUpdate) discord.MessageCreate {
 	r := newRenderer(core.Msg.English)
-	e := r.hint(issues)
+	e := r.hint(updates, issues)
 	if fromImage {
 		e.Footer = &discord.EmbedFooter{Text: r.text(msgFromImage())}
 	}
@@ -230,23 +237,44 @@ func (r *renderer) listLines(items []githubapi.Item) []string {
 	return lines
 }
 
-// hint is the hint's embed: a line per issue, at most 3: `[owner/name#123](url) <title>`, titles cut to 100
-// runes. The first group of issues makes the title, with the extensions it is about; another follows under
-// a heading of its own. With two extensions that don't share a name, each line starts with the name of its
-// own. After a group comes what it means (groupNotes), set off when the group made the title but for the
-// fixed one.
-func (r *renderer) hint(issues []HintIssue) discord.Embed {
+// hint is hintOf for at most 3 issues, the last left out until it fits: only beside updates, as 3 alone do.
+func (r *renderer) hint(updates []HintUpdate, issues []HintIssue) discord.Embed {
 	issues = issues[:min(len(issues), maxHintIssues)]
-	named := len(extensionNames(issues)) > 1
+	e := r.hintOf(updates, issues)
+	for len(issues) > 0 && discordfmt.Units(e.Description) > maxDescription {
+		issues = issues[:len(issues)-1]
+		e = r.hintOf(updates, issues)
+	}
+	return e
+}
+
+// hintOf is the hint's embed: each update's text, then a line per issue: `[owner/name#123](url) <title>`,
+// titles cut to 100 runes. The first update, or without any the first group of issues, makes the title, with the
+// extensions it is about; another follows under a heading of its own. With two extensions that don't share a
+// name, each issue's line starts with the name of its own. After a group comes what it means (groupNotes), set
+// off when the group made the title but for the fixed one.
+func (r *renderer) hintOf(updates []HintUpdate, issues []HintIssue) discord.Embed {
+	about := extensionNames(issues)
 	var title string
-	lines := make([]string, 0, 2*len(issues)+4)
+	lines := make([]string, 0, 3*len(updates)+2*len(issues)+4)
+	for i := range updates {
+		u := &updates[i]
+		about = distinctNames(append(about, u.Extensions...))
+		if names := distinctNames(u.Extensions); i == 0 {
+			title = r.hintTitle(extstatus.Title, names)
+		} else {
+			lines = append(lines, "", "**"+r.text(extstatus.Title(r.names(names, func(n string) string { return short(n, maxHintName) })))+"**")
+		}
+		lines = append(lines, u.Update.Text(r.text))
+	}
+	named := len(about) > 1
 	for rest := issues; len(rest) > 0; {
 		g := rest[0].group()
 		n := slices.IndexFunc(rest, func(h HintIssue) bool { return h.group() != g })
 		if n < 0 {
 			n = len(rest)
 		}
-		part, first := rest[:n], len(rest) == len(issues)
+		part, first := rest[:n], len(updates) == 0 && len(rest) == len(issues)
 		rest = rest[n:]
 		if first {
 			title = r.hintTitle(groupTitle(g), extensionNames(part))
@@ -278,12 +306,18 @@ func groupTitle(g hintGroup) func(names string) core.Msg {
 	}
 }
 
-// groupHeading is the heading of a group after another: the open issues and removed extensions' never are.
+// groupHeading is the heading of a group after another, or after an update.
 func groupHeading(g hintGroup) core.Msg {
-	if g == groupFixed {
+	switch g {
+	case groupSite:
+		return msgHintSite()
+	case groupFixed:
 		return msgHintFixed()
+	case groupRemoved:
+		return msgHintRemovedOnly()
+	default:
+		return msgHintOpen()
 	}
-	return msgHintSite()
 }
 
 // groupNotes are the lines after a group's issues: to wait for the fix of open ones, that a site problem

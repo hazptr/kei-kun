@@ -111,6 +111,7 @@ export const tested: Tested = {
   response: "See the guide for kei",
   embed: null,
   extension: "",
+  update: "",
   lines: [],
 };
 

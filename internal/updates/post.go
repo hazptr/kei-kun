@@ -215,6 +215,7 @@ func (m *Module) confirmed(ctx context.Context, u *update, id snowflake.ID, dele
 		return nil
 	}
 	u.post.message = id
+	m.tell(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.tries, work{u.id, stepFind})
@@ -241,6 +242,7 @@ func (m *Module) over(ctx context.Context, u *update, why string) error {
 	}
 	m.log.InfoContext(ctx, "status post over", slog.Uint64("channel", uint64(u.post.channel)), slog.Uint64("message", uint64(u.post.message)), slog.String("reason", why))
 	u.post = post{}
+	m.tell(ctx)
 	m.forget(u.id)
 	return nil
 }

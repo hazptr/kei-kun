@@ -1,0 +1,25 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/extstatus",
+  "title": "Status update: {names}",
+  "@title": {
+    "description": "Line above a status update's short answer, in a support hint and at the end of an auto response: the extension it is about, or two (hint_both).",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "link": "[Full update]({url}) · {date}",
+  "@link": {
+    "description": "Below a status update's short answer: a link to its post in the status channel, then its date as Discord shows one. Keep the markdown as it is.",
+    "placeholders": {
+      "url": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  }
+}

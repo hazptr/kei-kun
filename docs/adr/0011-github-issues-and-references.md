@@ -184,7 +184,8 @@ In `hint_channels` and their threads, a member's message gets a reply with up to
 1. **its text**, without §6's skipped text, names an extension. The first message of a forum post is read with the post's
    name. With no name in the text, its image is read ([ADR 0028](0028-text-in-images.md)).
 2. **It names one or two extensions.** Three are a list, not a report. In an image it must be exactly one.
-3. **They have issues** in the map: open ones first, newest updated first, then site problems, then recently fixed ones.
+3. **They have issues** in the map: open ones first, newest updated first, then site problems, then recently fixed ones; or
+   a status update is about them ([ADR 0044](0044-status-updates.md) §4).
 4. **It doesn't already point at an issue**: a reference, or a link to any GitHub issue or pull request, quoted or not.
 
 A claimed message gets none, nor does a member of the scope `github.hint_exempt`: staff who name a known issue needn't hear
@@ -217,6 +218,12 @@ of it. The hint never says that it is the same problem.
     most 7 days before it, whatever the reason but as a duplicate; without one the bot stays silent, as it can't tell why.
   - A listed extension always wins: a message naming one is about it, and a name it shares is its own.
   - Closed ones and removals count against the limits as fixed ones do.
+- **Status updates** (2026-12, [ADR 0044](0044-status-updates.md) §4): staff's own short answer about an extension comes before
+  its issues, in the same card. The updates are read from a shared service, `extstatus`, as they are another feature's.
+  - Names that only an update has count after the listed extensions' and before the removed ones'. `hint_ignore` holds for them too.
+  - An update has limits of its own, by its ID, so one posted after a hint about the extension's issues is still told. It counts
+    as an open issue does. In a thread its row is of no repository.
+  - One that ended before the hint is sent isn't linked.
 - **From an image**, the card says so and is only sent as a reply: without the message nothing would show
   what it is about.
 

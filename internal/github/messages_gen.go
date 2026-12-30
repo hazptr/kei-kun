@@ -464,6 +464,14 @@ func msgHintFixedOnly(names string) core.Msg {
 	}
 }
 
+// msgHintOpen: "**Open issues**"
+func msgHintOpen() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_open",
+		Pattern: "**Open issues**",
+	}
+}
+
 // msgHintOpenNote: "Same problem? It's already reported, so please wait for a fix."
 func msgHintOpenNote() core.Msg {
 	return core.Msg{
@@ -487,6 +495,14 @@ func msgHintRemovedNote(extension, date string) core.Msg {
 		ID:      "github.hint_removed_note",
 		Args:    []core.Arg{{Name: "extension", Value: extension}, {Name: "date", Value: date}},
 		Pattern: "**{extension}** was removed on {date} because its site is down or broken.",
+	}
+}
+
+// msgHintRemovedOnly: "**Removed**"
+func msgHintRemovedOnly() core.Msg {
+	return core.Msg{
+		ID:      "github.hint_removed_only",
+		Pattern: "**Removed**",
 	}
 }
 
@@ -616,11 +632,11 @@ func msgPrivacyIssuesWhy() core.Msg {
 	}
 }
 
-// msgPrivacyReadsHints: "Issue hints compares questions with the open issues."
+// msgPrivacyReadsHints: "Issue hints compares questions with open issues and status updates."
 func msgPrivacyReadsHints() core.Msg {
 	return core.Msg{
 		ID:      "github.privacy.reads_hints",
-		Pattern: "Issue hints compares questions with the open issues.",
+		Pattern: "Issue hints compares questions with open issues and status updates.",
 	}
 }
 

@@ -103,14 +103,18 @@ Where, when and to whom is ADR 0011 §9, unchanged. The snapshot of §5 is a sec
 
 **Auto responses** run first and keep a message they match, in their cooldown too. So a response to a text or image that names one
 extension with an update ends with its short answer and link, whether or not the rule has *Show extension*. In its cooldown a rule leaves such a message
-to the hint. A log's names are never read.
+to the hint, unless its member was told lately. A log's names are never read. Staff's response is never cut for the update: without room the ending
+is left out.
+
+**Told once**: who was told of an update by either isn't told it again by a hint within `hint_wait_member_extension`, nor by an auto response within
+6 hours, a constant, as the setting is `github`'s. `extstatus` keeps who was told what last, in memory; Shadow writes nothing there.
 
 ### 5. Packages
 
 | Package | |
 |---|---|
 | `internal/updates` | the feature: tables, page, commands, posts |
-| `internal/extstatus` | shared, in memory: the updates that are up and confirmed, by package and by name, one immutable snapshot swapped whole. `updates` publishes it, `github` and `autoresp` read it, as they do `extissues`. Readers report whether hints are answering, which `updates` shows in its health; neither side knows the other |
+| `internal/extstatus` | shared, in memory: the updates that are up and confirmed, by package and by name, one immutable snapshot swapped whole. `updates` publishes it, `github` and `autoresp` read it, as they do `extissues`. Readers report whether hints are answering, which `updates` shows in its health; neither side knows the other. It also keeps who was told of which update last (§4) |
 | `internal/ownpost` | shared, stateless: the parts of `botmsg`'s sending that know no table. Each module keeps its rows |
 
 Extensions, names and versions come from `extindex`. Off, `updates` publishes nothing; its page works, so texts can be prepared.
