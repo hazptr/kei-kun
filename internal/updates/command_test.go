@@ -31,7 +31,7 @@ import (
 // said is what an interaction was answered with: at once, or as an edit of the deferred answer.
 type said struct {
 	kind    discord.InteractionResponseType
-	text    string // the content, then the embed's fields as "name: value"
+	text    string // the content, then the embed's text and its fields as "name: value"
 	buttons map[string]string
 	modal   *discord.ModalCreate
 	choices []discord.AutocompleteChoiceString
@@ -134,6 +134,9 @@ func (s *said) read(t *testing.T, content string, embeds []discord.Embed, rows [
 	}
 	s.text, s.buttons = content, map[string]string{}
 	for i := range embeds {
+		if d := embeds[i].Description; d != "" {
+			s.text += "\n" + d
+		}
 		for _, f := range embeds[i].Fields {
 			if n := discordfmt.Units(f.Value); n > 1024 || n == 0 {
 				t.Errorf("%s of %d units", f.Name, n)
@@ -408,7 +411,7 @@ func TestUpdatePreviewEdit(t *testing.T) {
 	if got.kind != discord.InteractionResponseTypeDeferredUpdateMessage || len(got.after) != 0 {
 		t.Errorf("not in the preview: %+v", got)
 	}
-	wantText(t, "preview", got.text, "## Two\nText.\n-# Updated <t:1797156001:D>\nShort answer: Short.")
+	wantText(t, "preview", got.text, "## Two\nText.\n-# Updated <t:1797156001:D>\n"+nobodyTold+"\nShort answer: Short.")
 	// The preview from before is out of date: nothing happens but that it is brought up to date.
 	e.advance(time.Second)
 	for _, button := range []string{"Post", "Discard"} {
@@ -468,6 +471,249 @@ func TestUpdateEditDraft(t *testing.T) {
 	wantText(t, "preview", got.text, "## Down\n"+u.text+"\n-# Updated "+today)
 	e.press(otherID, got.buttons["Post"])
 	e.wantPosts(news, e.only(StateUp))
+}
+
+// nobodyTold is what the preview of a draft says that has a short answer and is about nothing.
+const nobodyTold = "No extension: nobody is told. Add one with /update edit."
+
+// TestUpdatePreviewNobodyTold: the preview says that nobody is told of a draft with a short answer that is about
+// nothing, and only of such a one. It can be posted all the same.
+func TestUpdatePreviewNobodyTold(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, tt := range []struct {
+		name, short string
+		pkgs, names []string
+		want        bool
+	}{
+		{name: "short answer alone", short: "Short.", want: true},
+		{name: "no short answer"},
+		{name: "extension", short: "Short.", pkgs: []string{alpha}},
+		{name: "other name", short: "Short.", names: []string{"Something Else"}},
+	} {
+		u := e.draft(Input{Title: tt.name, Text: "Text.", Short: tt.short, Extensions: tt.pkgs, Names: tt.names})
+		form := e.slash(staffID, subEdit, "update", u.id.String()).modal
+		got := e.fill(staffID, form, false, u.title, u.text, u.short, tt.pkgs)
+		if strings.Contains(got.text, nobodyTold) != tt.want || strings.Contains(got.text, "nobody") != tt.want || got.buttons["Post"] == "" {
+			t.Errorf("%s: %+v", tt.name, got)
+		}
+		if tt.want {
+			e.press(staffID, got.buttons["Post"])
+			e.wantPosts(news, e.only(StateUp))
+		}
+	}
+}
+
+// values are what a form's choice of extensions offers.
+func values(t *testing.T, m *discord.ModalCreate) []string {
+	t.Helper()
+	if m == nil {
+		t.Fatal("no form")
+	}
+	_, menu := parts(t, m)
+	if menu == nil {
+		return nil
+	}
+	out := make([]string, len(menu.Options))
+	for i, o := range menu.Options {
+		out[i] = o.Value
+	}
+	return out
+}
+
+func wantPkgs(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: %q, want %q", what, got, want)
+	}
+}
+
+// TestUpdateEditAdd: the extensions given to /update edit are in the form after the update's own, and those that come
+// back chosen are added at the end, in a draft and in one that is up. The command alone saves nothing.
+func TestUpdateEditAdd(t *testing.T) {
+	t.Parallel()
+	for _, up := range []bool{false, true} {
+		t.Run(fmt.Sprintf("up %t", up), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			in := input("Down", beta)
+			in.Names = []string{"Something Else"}
+			u := e.draft(in)
+			if up {
+				e.advance(time.Second)
+				u = e.post(u)
+			}
+			e.advance(time.Second)
+			// Given twice, by package and by name, and one it has already.
+			form := e.slash(otherID, subEdit, "update", u.id.String(), "extension", gamma, "extension2", "Gamma", "extension3", beta).modal
+			wantPkgs(t, "form", values(t, form), beta, gamma)
+			if now := e.again(u); !now.updatedAt.Equal(u.updatedAt) || len(now.names) != 2 {
+				t.Errorf("saved by the command: %+v", now)
+			}
+			got := e.fill(otherID, form, false, u.title, u.text, u.short, []string{beta, gamma})
+			u = e.again(u)
+			wantPkgs(t, "added", pkgsOf(&u), beta, gamma, "")
+			if up {
+				wantText(t, "saved", got.text, "Saved: "+linkTo(&u))
+				e.wantPosts(news, u)
+			} else if !strings.Contains(got.text, "\nExtensions: Beta · en, Gamma · en\n") {
+				t.Errorf("preview %q", got.text)
+			}
+			// The same form again adds nothing twice.
+			wantText(t, "sent twice", e.fill(otherID, form, false, u.title, u.text, u.short, []string{beta, gamma}).text, "Update changed since you opened it.")
+			// Only one it has: nothing changes.
+			e.advance(time.Second)
+			form = e.slash(otherID, subEdit, "update", u.id.String(), "extension2", gamma).modal
+			wantPkgs(t, "form with one it has", values(t, form), beta, gamma)
+			e.fill(otherID, form, false, u.title, u.text, u.short, []string{beta, gamma})
+			// One given is taken out again in the form, and one of its own.
+			e.advance(time.Second)
+			u = e.again(u)
+			form = e.slash(otherID, subEdit, "update", u.id.String(), "extension", alpha).modal
+			e.fill(otherID, form, false, u.title, u.text, u.short, []string{gamma})
+			u = e.again(u)
+			wantPkgs(t, "taken out", pkgsOf(&u), gamma, "")
+		})
+	}
+}
+
+// TestUpdateEditAddToNothing: one that is up and about nothing is told of once it has an extension, which needs a short
+// answer.
+func TestUpdateEditAddToNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	u := e.up(input("Down"))
+	e.advance(time.Second)
+	if u.told() {
+		t.Error("told before")
+	}
+	form := e.slash(staffID, subEdit, "update", u.id.String(), "extension", beta, "extension2", alpha).modal
+	inputs, _ := parts(t, form)
+	if !inputs[fieldShort].Required {
+		t.Error("short answer not required")
+	}
+	wantPkgs(t, "form", values(t, form), beta, alpha)
+	// In the order the form gives them.
+	e.fill(staffID, form, false, u.title, u.text, "Short.", []string{alpha, beta})
+	u = e.again(u)
+	wantPkgs(t, "added", pkgsOf(&u), alpha, beta)
+	if !u.told() {
+		t.Error("not told")
+	}
+	e.wantPosts(news, u)
+}
+
+// TestUpdateEditAddRefused: what can't be added is refused, before the form where that is known, and the post stays as
+// it is.
+func TestUpdateEditAddRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ended := e.up(input("Over"))
+	e.end(ended)
+	wantText(t, "ended", e.slash(staffID, subEdit, "update", ended.id.String(), "extension", alpha).text, "Ended.")
+	u := e.up(input("Down"))
+	e.advance(time.Second)
+	wantText(t, "no such extension", e.slash(staffID, subEdit, "update", u.id.String(), "extension", "nope").text, "nope isn't listed.")
+	form := e.slash(staffID, subEdit, "update", u.id.String(), "extension", alpha, "extension2", beta).modal
+	// The post had room for its text, and has none for a last line with extensions.
+	long := strings.Repeat("x", MaxPost-frameRoom()-discordfmt.Units(u.title))
+	got := e.fill(staffID, form, false, u.title, long, "Short.", []string{alpha})
+	wantText(t, "too long", got.text, fmt.Sprintf("%d characters too long.", roomOf("Alpha")))
+	if !strings.Contains(got.file, long) {
+		t.Errorf("file %q", got.file)
+	}
+	// One leaves the repositories before the form comes back.
+	extindextest.Remove(t, e.pool, discordtest.GuildID, repoA, e.clk.Now(), beta)
+	got = e.fill(staffID, form, false, "Title", " Text", "Short", []string{alpha, beta})
+	wantText(t, "no longer listed", got.text, beta+" isn't listed.")
+	wantText(t, "file", got.file, typedBack)
+	if now := e.again(u); !now.updatedAt.Equal(u.updatedAt) || len(now.names) != 0 {
+		t.Errorf("saved: %+v", now)
+	}
+	e.wantPosts(news, u)
+}
+
+// TestUpdateEditAddKeeps: one of the update's own that is no longer listed stays when another is added.
+func TestUpdateEditAddKeeps(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	u := e.draft(input("Down", beta))
+	extindextest.Remove(t, e.pool, discordtest.GuildID, repoA, e.clk.Now(), beta)
+	form := e.slash(staffID, subEdit, "update", u.id.String(), "extension", alpha).modal
+	e.fill(staffID, form, false, u.title, u.text, u.short, []string{beta, alpha})
+	u = e.again(u)
+	wantPkgs(t, "extensions", pkgsOf(&u), beta, alpha)
+}
+
+// TestUpdateEditAddRoom: given extensions the form or the update has no room for are refused before the form opens;
+// one the update has already never is, also when the form can't have it.
+func TestUpdateEditAddRoom(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	pkgs := make([]string, MaxExtensions+1)
+	for i := range pkgs {
+		pkgs[i] = fmt.Sprintf("app.example.en.x%02d", i)
+	}
+	long := "app." + strings.Repeat("y", 150)
+	e.list(repoB, "1.4.1", append(slices.Clone(pkgs), long)...)
+	const full, many = "The form holds 25 extensions. Change them on the dashboard.", "Over 30 extensions."
+	for _, tt := range []struct {
+		name  string
+		own   []string
+		given []string
+		want  string
+		form  int
+	}{
+		{name: "last places", own: pkgs[:22], given: pkgs[22:25], form: 25},
+		{name: "one over the form", own: pkgs[:23], given: pkgs[23:26], want: full},
+		{name: "one place, two of three its own", own: pkgs[:24], given: []string{pkgs[0], pkgs[24], pkgs[23]}, form: 25},
+		{name: "full, given its own", own: pkgs[:30], given: []string{pkgs[0], pkgs[29]}, form: 25},
+		{name: "one the form can't have takes no place", own: append([]string{long}, pkgs[:24]...), given: pkgs[24:25], form: 25},
+		{name: "over the update", own: pkgs[:28], given: pkgs[28:31], want: many},
+		{name: "up to the update", own: pkgs[:28], given: pkgs[28:30], want: full},
+	} {
+		u := e.draft(input(tt.name, tt.own...))
+		pairs := []string{"update", u.id.String()}
+		for i, pkg := range tt.given {
+			pairs = append(pairs, extensionOptions()[i], pkg)
+		}
+		got := e.slash(staffID, subEdit, pairs...)
+		wantText(t, tt.name, got.text, tt.want)
+		if (got.modal != nil) != (tt.form > 0) {
+			t.Errorf("%s: %+v", tt.name, got)
+			continue
+		}
+		if tt.form == 0 {
+			continue
+		}
+		offered := values(t, got.modal)
+		if len(offered) != tt.form {
+			t.Errorf("%s: %d in the form, want %d", tt.name, len(offered), tt.form)
+		}
+		e.fill(staffID, got.modal, false, u.title, u.text, u.short, offered)
+		want := slices.Clone(tt.own)
+		for _, pkg := range tt.given {
+			if !slices.Contains(want, pkg) {
+				want = append(want, pkg)
+			}
+		}
+		u = e.again(u)
+		wantPkgs(t, tt.name, pkgsOf(&u), want...)
+	}
+}
+
+// TestUpdateEditOldForm: a form opened by a version of the bot whose /update edit took no extensions means the same.
+func TestUpdateEditOldForm(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	u := e.up(input("Down", alpha, beta))
+	e.advance(time.Second)
+	old := &discord.ModalCreate{CustomID: fmt.Sprintf("/updates/edit/%s/%d", u.id, u.updatedAt.UnixMicro())}
+	got := e.fill(staffID, old, false, u.title, "New.", u.short, []string{beta})
+	u = e.again(u)
+	wantText(t, "saved", got.text, "Saved: "+linkTo(&u))
+	wantPkgs(t, "extensions", pkgsOf(&u), beta)
+	e.wantPosts(news, u)
 }
 
 // typedBack is the file of the form that says Title, Text and Short.
@@ -765,6 +1011,12 @@ func TestUpdateCompleteUpdate(t *testing.T) {
 	}
 	if got := e.complete(subEdit, "update", "down se"); len(got) != 1 {
 		t.Errorf("both words: %+v", got)
+	}
+	// The other options of edit offer extensions, whatever update is given.
+	for _, option := range extensionOptions() {
+		if got := names(e.complete(subEdit, "update", down.id.String(), option, "alp")); !slices.Equal(got, []string{"Alpha · en"}) {
+			t.Errorf("%s offers %q", option, got)
+		}
 	}
 	for range 30 {
 		e.draft(input(strings.Repeat("😀", MaxTitle)))

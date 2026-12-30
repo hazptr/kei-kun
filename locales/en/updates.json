@@ -200,7 +200,7 @@
   },
   "opt_extension": "Extension it is about",
   "@opt_extension": {
-    "description": "Discord option description: an extension the new status update is about, completed while typing; there are three of these.",
+    "description": "Discord option description: an extension the status update is about, of /update new and /update edit, completed while typing; there are three of these.",
     "x-discord": "description"
   },
   "opt_update": "Update",
@@ -245,6 +245,10 @@
   "field_names": "Other names",
   "@field_names": {
     "description": "Above the other names a status update is about, in its preview."
+  },
+  "nobody_told": "No extension: nobody is told. Add one with /update edit.",
+  "@nobody_told": {
+    "description": "In a draft's preview, with its short answer: it is about no extension and no other name, so no member who asks is told of it."
   },
   "button_post": "Post",
   "@button_post": {
@@ -340,6 +344,15 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "form_full": "The form holds {max, number} extensions. Change them on the dashboard.",
+  "@form_full": {
+    "description": "Refusal of /update edit: the status update's extensions and the ones to add don't fit its form.",
+    "placeholders": {
+      "max": {
+        "type": "int"
       }
     }
   },

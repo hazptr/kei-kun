@@ -42,7 +42,7 @@ set to be public or posted with [*Post here*](#post-here).
 | `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
 | `/update new [extension] [extension2] [extension3]` | Opens the form of a status update and shows its draft privately, with *Post*, *Edit* and *Discard* (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
-| `/update edit <update>` | Opens the form of an update that is up or a draft; its post follows (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
+| `/update edit <update> [extension] [extension2] [extension3]` | Opens the form of an update that is up or a draft, with the extensions given added; its post follows (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
 | `/update end <update>` | Ends an update and deletes its post, after an End button (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
 | `/rank [member]` | Shows a member's level, rank and XP; its *Style* button changes the look of one's own card. | public | [levels.md](levels.md#rank) |
 | `/leaderboard` | Lists the members by XP, in all or this week, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |

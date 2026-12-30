@@ -153,7 +153,11 @@ func (m *Module) preview(ctx context.Context, p *i18n.Printer, u *update) (disco
 	field(msgFieldNames(), strings.Join(names, ", "), discordfmt.Inline)
 	mu.Embeds = &[]discord.Embed{}
 	if len(fs) > 0 {
-		mu.Embeds = &[]discord.Embed{{Fields: fs}}
+		notes := discord.Embed{Fields: fs}
+		if len(u.names) == 0 { // it has a short answer alone
+			notes.Description = p.Text(msgNobodyTold())
+		}
+		mu.Embeds = &[]discord.Embed{notes}
 	}
 	return mu.AddActionRow(
 		discord.NewSuccessButton(p.Text(msgButtonPost()), buttonID(doPost, u)),
@@ -359,7 +363,7 @@ func (m *Module) buttonChange(_ discord.ButtonInteractionData, e *handler.Compon
 		}
 		return updated(e, mu)
 	}
-	return m.openEdit(ctx, p, &u, e.Modal)
+	return m.openEdit(ctx, p, &u, nil, e.Modal)
 }
 
 func updated(e *handler.ComponentEvent, mu discord.MessageUpdate) error {

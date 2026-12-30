@@ -54,13 +54,24 @@ func inForm(exts []Extension) []Extension {
 	return exts[:min(len(exts), maxChoices)]
 }
 
-// openEdit answers with u's form, filled in.
-func (m *Module) openEdit(ctx context.Context, p *i18n.Printer, u *update, open func(discord.ModalCreate, ...rest.RequestOpt) error) error {
+// packages are the extensions as with their packages alone, which is all inForm goes by.
+func packages(as []about) []Extension {
+	out := make([]Extension, len(as))
+	for i, a := range as {
+		out[i] = Extension{Pkg: a.pkg}
+	}
+	return out
+}
+
+// openEdit answers with u's form, filled in, and the extensions add after u's own.
+func (m *Module) openEdit(ctx context.Context, p *i18n.Printer, u *update, add []Extension,
+	open func(discord.ModalCreate, ...rest.RequestOpt) error,
+) error {
 	exts, err := m.shownExtensions(ctx, u)
 	if err != nil {
 		return err
 	}
-	if err := open(form(p, buttonID(subEdit, u), msgModalEdit(), &u.fields, inForm(exts), len(u.names) > 0)); err != nil {
+	if err := open(form(p, buttonID(subEdit, u), msgModalEdit(), &u.fields, slices.Concat(inForm(exts), add), len(u.names)+len(add) > 0)); err != nil {
 		return fmt.Errorf("open the form of a status update: %w", err)
 	}
 	return nil
@@ -90,23 +101,23 @@ func (t *typed) file(p *i18n.Printer) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// over is t over u, whose other names, publishing and extensions the form didn't have stay.
+// over is t over u, whose other names, publishing and extensions the form didn't have stay. A picked one u isn't about
+// was given with the command, and comes after u's own.
 func (t *typed) over(u *update) Input {
 	in := Input{Title: t.title, Text: t.text, Short: t.short, Publish: u.publish}
-	var all []Extension
 	for _, a := range u.names {
 		if a.pkg == "" {
 			in.Names = append(in.Names, a.name)
-		} else {
-			all = append(all, Extension{Pkg: a.pkg})
 		}
 	}
+	all := packages(u.extensions(MaxExtensions))
 	had := inForm(all)
 	for _, x := range all {
 		if !slices.Contains(had, x) || slices.Contains(t.picked, x.Pkg) {
 			in.Extensions = append(in.Extensions, x.Pkg)
 		}
 	}
+	in.Extensions = append(in.Extensions, t.picked...) // clean takes each once, where it is first
 	return in
 }
 

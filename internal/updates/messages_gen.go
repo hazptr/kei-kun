@@ -262,6 +262,15 @@ func msgFieldTitle() core.Msg {
 	}
 }
 
+// msgFormFull: "The form holds {max, number} extensions. Change them on the dashboard."
+func msgFormFull(max int) core.Msg {
+	return core.Msg{
+		ID:      "updates.form_full",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "The form holds {max, number} extensions. Change them on the dashboard.",
+	}
+}
+
 // msgGone: "This update was discarded."
 func msgGone() core.Msg {
 	return core.Msg{
@@ -384,6 +393,14 @@ func msgNoAnswer() core.Msg {
 	return core.Msg{
 		ID:      "updates.no_answer",
 		Pattern: "No answer from Discord.",
+	}
+}
+
+// msgNobodyTold: "No extension: nobody is told. Add one with /update edit."
+func msgNobodyTold() core.Msg {
+	return core.Msg{
+		ID:      "updates.nobody_told",
+		Pattern: "No extension: nobody is told. Add one with /update edit.",
 	}
 }
 

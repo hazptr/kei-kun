@@ -43,7 +43,7 @@ const (
 	minName = 20
 )
 
-// extensionOptions are the options of /update new, one per extension the post's last line names.
+// extensionOptions are the options of /update new and edit, one per extension the post's last line names.
 func extensionOptions() []string {
 	out := make([]string, MaxShown)
 	for i := range out {
@@ -85,7 +85,7 @@ func (m *Module) Commands() []core.Command {
 			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 			Options: []discord.ApplicationCommandOption{
 				sub(subNew, msgSubNew(), extensions...),
-				sub(subEdit, msgSubEdit(), option(optUpdate, msgOptUpdate(), true)),
+				sub(subEdit, msgSubEdit(), append([]discord.ApplicationCommandOption{option(optUpdate, msgOptUpdate(), true)}, extensions...)...),
 				sub(subEnd, msgSubEnd(), option(optUpdate, msgOptUpdate(), true)),
 			},
 		},
@@ -95,7 +95,7 @@ func (m *Module) Commands() []core.Command {
 			r.SlashCommand("/"+cmdUpdate+"/"+subEdit, m.slashEdit)
 			r.SlashCommand("/"+cmdUpdate+"/"+subEnd, m.slashEnd)
 			r.Autocomplete("/"+cmdUpdate+"/"+subNew, m.completeExtension)
-			r.Autocomplete("/"+cmdUpdate+"/"+subEdit, m.completeUpdate(StateUp, StateDraft))
+			r.Autocomplete("/"+cmdUpdate+"/"+subEdit, m.completeEdit)
 			r.Autocomplete("/"+cmdUpdate+"/"+subEnd, m.completeUpdate(StateUp))
 		},
 	}}
@@ -103,6 +103,14 @@ func (m *Module) Commands() []core.Command {
 
 // hasChannel reports whether the settings name a channel to post in.
 func (m *Module) hasChannel() bool { return m.settings.Current().Channel != 0 }
+
+// completeEdit completes the option of /update edit that is typed in.
+func (m *Module) completeEdit(e *handler.AutocompleteEvent) error {
+	if e.Data.Focused().Name != optUpdate {
+		return m.completeExtension(e)
+	}
+	return m.completeUpdate(StateUp, StateDraft)(e)
+}
 
 // completeExtension completes an extension's name.
 func (m *Module) completeExtension(e *handler.AutocompleteEvent) error {
@@ -215,7 +223,7 @@ func (m *Module) slashNew(data discord.SlashCommandInteractionData, e *handler.C
 	return nil
 }
 
-// given are the extensions of the options of /update new, each once: a choice's package, or a name as it was
+// given are the extensions of the options of /update new or edit, each once: a choice's package, or a name as it was
 // typed. no says why one isn't any.
 func (m *Module) given(ctx context.Context, data discord.SlashCommandInteractionData) (exts []Extension, no core.Msg, err error) {
 	var typed []string
@@ -293,7 +301,7 @@ func (m *Module) named(ctx context.Context, value string, states ...State) (u up
 	return update{}, webapi.MsgNotFound(), nil
 }
 
-// slashEdit answers /update edit: the form, filled in.
+// slashEdit answers /update edit: the form, filled in, with the extensions given.
 func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
@@ -302,10 +310,34 @@ func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.
 	if err != nil {
 		return fmt.Errorf("/update edit: %w", err)
 	}
+	var exts []Extension
+	if no.ID == "" {
+		if exts, no, err = m.given(ctx, data); err != nil {
+			return fmt.Errorf("/update edit: %w", err)
+		}
+	}
+	if no.ID == "" {
+		exts, no = added(&u, exts)
+	}
 	if no.ID != "" {
 		return answer.Text(e.CreateMessage, p.Text(no), "answer /update edit")
 	}
-	return m.openEdit(ctx, p, &u, e.Modal)
+	return m.openEdit(ctx, p, &u, exts, e.Modal)
+}
+
+// added are those of given that u isn't about yet; no says why its form can't have them.
+func added(u *update, given []Extension) (exts []Extension, no core.Msg) {
+	own := u.extensions(MaxExtensions)
+	exts = slices.DeleteFunc(given, func(x Extension) bool {
+		return slices.ContainsFunc(own, func(a about) bool { return a.pkg == x.Pkg })
+	})
+	switch {
+	case len(own)+len(exts) > MaxExtensions:
+		return nil, msgExtensionsMany(MaxExtensions)
+	case len(inForm(packages(own)))+len(exts) > maxChoices:
+		return nil, msgFormFull(maxChoices)
+	}
+	return exts, core.Msg{}
 }
 
 // slashEnd answers /update end: whether to, with the updates that link to the post.

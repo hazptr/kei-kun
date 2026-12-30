@@ -79,7 +79,11 @@ Text, not an embed: `## <title>`, the text, and a last line of the bot's: `-# Up
 
 - **`/update new`** takes up to 3 extensions, completed while typing, then opens a modal: title, text, short answer, and the extensions as a preselected list. A
   custom ID has no room for them, and a row made before the modal would stay for each one dismissed. The modal makes a draft and shows it privately, with *Post*, *Edit* and *Discard*.
-- **`/update edit`** opens the modal filled in and saves at once.
+- **`/update edit`** opens the modal filled in and saves at once. It takes up to 3 extensions as `/update new` does (amended 2026-12-30; before, the modal
+  could only take extensions out). They are chosen in the list after the update's own, and what comes back chosen that the update doesn't have is
+  added at the end. The list holds 25: what doesn't fit, or makes more than 30, is refused before the modal opens, so nothing typed is lost.
+- **The preview** of a draft with a short answer and nothing it is about says that nobody is told (amended 2026-12-30). It can still be posted: an update
+  may be about no extension.
 - **A refused modal** of either gives the typed text back as a file in the private answer.
 - **`/update end`** asks first.
 - **The page *Status updates*** has every field, and the lists *Up*, *Drafts* and *Ended*.
