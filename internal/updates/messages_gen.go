@@ -57,6 +57,38 @@ func msgAuditPosted(title string) core.Msg {
 	}
 }
 
+// msgButtonDiscard: "Discard"
+func msgButtonDiscard() core.Msg {
+	return core.Msg{
+		ID:      "updates.button_discard",
+		Pattern: "Discard",
+	}
+}
+
+// msgButtonEdit: "Edit"
+func msgButtonEdit() core.Msg {
+	return core.Msg{
+		ID:      "updates.button_edit",
+		Pattern: "Edit",
+	}
+}
+
+// msgButtonEnd: "End"
+func msgButtonEnd() core.Msg {
+	return core.Msg{
+		ID:      "updates.button_end",
+		Pattern: "End",
+	}
+}
+
+// msgButtonPost: "Post"
+func msgButtonPost() core.Msg {
+	return core.Msg{
+		ID:      "updates.button_post",
+		Pattern: "Post",
+	}
+}
+
 // msgCapManage: "Manage status updates"
 func msgCapManage() core.Msg {
 	return core.Msg{
@@ -89,6 +121,30 @@ func msgChannelNone() core.Msg {
 	}
 }
 
+// msgChoiceDraft: "Draft"
+func msgChoiceDraft() core.Msg {
+	return core.Msg{
+		ID:      "updates.choice_draft",
+		Pattern: "Draft",
+	}
+}
+
+// msgCmdUpdate: "Manage status updates"
+func msgCmdUpdate() core.Msg {
+	return core.Msg{
+		ID:      "updates.cmd_update",
+		Pattern: "Manage status updates",
+	}
+}
+
+// msgDiscarded: "Discarded."
+func msgDiscarded() core.Msg {
+	return core.Msg{
+		ID:      "updates.discarded",
+		Pattern: "Discarded.",
+	}
+}
+
 // msgDraftsFull: "{max, number} drafts already."
 func msgDraftsFull(max int) core.Msg {
 	return core.Msg{
@@ -103,6 +159,40 @@ func msgEditStale() core.Msg {
 	return core.Msg{
 		ID:      "updates.edit_stale",
 		Pattern: "Update changed since you opened it.",
+	}
+}
+
+// msgEndConfirm: "End {title}?"
+func msgEndConfirm(title string) core.Msg {
+	return core.Msg{
+		ID:      "updates.end_confirm",
+		Args:    []core.Arg{{Name: "title", Value: title}},
+		Pattern: "End {title}?",
+	}
+}
+
+// msgEndLinked: "Linked in: {titles}"
+func msgEndLinked(titles string) core.Msg {
+	return core.Msg{
+		ID:      "updates.end_linked",
+		Args:    []core.Arg{{Name: "titles", Value: titles}},
+		Pattern: "Linked in: {titles}",
+	}
+}
+
+// msgEnded: "Ended."
+func msgEnded() core.Msg {
+	return core.Msg{
+		ID:      "updates.ended",
+		Pattern: "Ended.",
+	}
+}
+
+// msgEndedRemoving: "Ended. The post isn't deleted yet."
+func msgEndedRemoving() core.Msg {
+	return core.Msg{
+		ID:      "updates.ended_removing",
+		Pattern: "Ended. The post isn't deleted yet.",
 	}
 }
 
@@ -121,6 +211,62 @@ func msgExtensionsMany(max int) core.Msg {
 		ID:      "updates.extensions_many",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Over {max, number} extensions.",
+	}
+}
+
+// msgFailed: "Error. Logged."
+func msgFailed() core.Msg {
+	return core.Msg{
+		ID:      "updates.failed",
+		Pattern: "Error. Logged.",
+	}
+}
+
+// msgFieldExtensions: "Extensions"
+func msgFieldExtensions() core.Msg {
+	return core.Msg{
+		ID:      "updates.field_extensions",
+		Pattern: "Extensions",
+	}
+}
+
+// msgFieldNames: "Other names"
+func msgFieldNames() core.Msg {
+	return core.Msg{
+		ID:      "updates.field_names",
+		Pattern: "Other names",
+	}
+}
+
+// msgFieldShort: "Short answer"
+func msgFieldShort() core.Msg {
+	return core.Msg{
+		ID:      "updates.field_short",
+		Pattern: "Short answer",
+	}
+}
+
+// msgFieldText: "Text"
+func msgFieldText() core.Msg {
+	return core.Msg{
+		ID:      "updates.field_text",
+		Pattern: "Text",
+	}
+}
+
+// msgFieldTitle: "Title"
+func msgFieldTitle() core.Msg {
+	return core.Msg{
+		ID:      "updates.field_title",
+		Pattern: "Title",
+	}
+}
+
+// msgGone: "This update was discarded."
+func msgGone() core.Msg {
+	return core.Msg{
+		ID:      "updates.gone",
+		Pattern: "This update was discarded.",
 	}
 }
 
@@ -162,6 +308,22 @@ func msgMissing(permissions string) core.Msg {
 		ID:      "updates.missing",
 		Args:    []core.Arg{{Name: "permissions", Value: permissions}},
 		Pattern: "Missing: {permissions}.",
+	}
+}
+
+// msgModalEdit: "Edit status update"
+func msgModalEdit() core.Msg {
+	return core.Msg{
+		ID:      "updates.modal_edit",
+		Pattern: "Edit status update",
+	}
+}
+
+// msgModalNew: "New status update"
+func msgModalNew() core.Msg {
+	return core.Msg{
+		ID:      "updates.modal_new",
+		Pattern: "New status update",
 	}
 }
 
@@ -209,6 +371,30 @@ func msgNoAnswer() core.Msg {
 	}
 }
 
+// msgNotConfirmed: "Not confirmed."
+func msgNotConfirmed() core.Msg {
+	return core.Msg{
+		ID:      "updates.not_confirmed",
+		Pattern: "Not confirmed.",
+	}
+}
+
+// msgNotPublished: "Not published yet."
+func msgNotPublished() core.Msg {
+	return core.Msg{
+		ID:      "updates.not_published",
+		Pattern: "Not published yet.",
+	}
+}
+
+// msgNotUpdated: "Not updated yet."
+func msgNotUpdated() core.Msg {
+	return core.Msg{
+		ID:      "updates.not_updated",
+		Pattern: "Not updated yet.",
+	}
+}
+
 // msgOff: "Status updates are Off."
 func msgOff() core.Msg {
 	return core.Msg{
@@ -222,6 +408,39 @@ func msgOffNote() core.Msg {
 	return core.Msg{
 		ID:      "updates.off_note",
 		Pattern: "Off leaves the posts up.",
+	}
+}
+
+// msgOptExtension: "Extension it is about"
+func msgOptExtension() core.Msg {
+	return core.Msg{
+		ID:      "updates.opt_extension",
+		Pattern: "Extension it is about",
+	}
+}
+
+// msgOptUpdate: "Update"
+func msgOptUpdate() core.Msg {
+	return core.Msg{
+		ID:      "updates.opt_update",
+		Pattern: "Update",
+	}
+}
+
+// msgPostGone: "Post gone."
+func msgPostGone() core.Msg {
+	return core.Msg{
+		ID:      "updates.post_gone",
+		Pattern: "Post gone.",
+	}
+}
+
+// msgPosted: "Posted: {url}"
+func msgPosted(url string) core.Msg {
+	return core.Msg{
+		ID:      "updates.posted",
+		Args:    []core.Arg{{Name: "url", Value: url}},
+		Pattern: "Posted: {url}",
 	}
 }
 
@@ -258,11 +477,37 @@ func msgRemoving() core.Msg {
 	}
 }
 
+// msgSaved: "Saved."
+func msgSaved() core.Msg {
+	return core.Msg{
+		ID:      "updates.saved",
+		Pattern: "Saved.",
+	}
+}
+
+// msgSavedAt: "Saved: {url}"
+func msgSavedAt(url string) core.Msg {
+	return core.Msg{
+		ID:      "updates.saved_at",
+		Args:    []core.Arg{{Name: "url", Value: url}},
+		Pattern: "Saved: {url}",
+	}
+}
+
 // msgSectionTitle: "Status updates"
 func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "updates.section_title",
 		Pattern: "Status updates",
+	}
+}
+
+// msgSeveralNamed: "Several named {name}. Pick one from the list."
+func msgSeveralNamed(name string) core.Msg {
+	return core.Msg{
+		ID:      "updates.several_named",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Several named {name}. Pick one from the list.",
 	}
 }
 
@@ -280,6 +525,30 @@ func msgShortMissing() core.Msg {
 	return core.Msg{
 		ID:      "updates.short_missing",
 		Pattern: "Short answer missing.",
+	}
+}
+
+// msgSubEdit: "Edit a status update"
+func msgSubEdit() core.Msg {
+	return core.Msg{
+		ID:      "updates.sub_edit",
+		Pattern: "Edit a status update",
+	}
+}
+
+// msgSubEnd: "End a status update and delete its post"
+func msgSubEnd() core.Msg {
+	return core.Msg{
+		ID:      "updates.sub_end",
+		Pattern: "End a status update and delete its post",
+	}
+}
+
+// msgSubNew: "Write a status update"
+func msgSubNew() core.Msg {
+	return core.Msg{
+		ID:      "updates.sub_new",
+		Pattern: "Write a status update",
 	}
 }
 

@@ -72,7 +72,7 @@ func TestEveryRouteGated(t *testing.T) {
 		wantOpen []string
 		silent   []string // modules with no command or component
 	}{
-		{core.ModeOn, allOpen, []string{"autoresp", "sticky", "updates", "welcome", "starboard"}},
+		{core.ModeOn, allOpen, []string{"autoresp", "sticky", "welcome", "starboard"}},
 		{core.ModeShadow, []string{
 			"command /ext", "component /extlookup/post/{caller}/{embeds}", "component /extlookup/changes/{row}", "component /extlookup/changes/{row}/more",
 			"command /report", "command /suggest-emoji", "command /emojis", "component /emoji/post/{caller}/{embeds}", "command /Report to staff", "component /reports/send/{token}",

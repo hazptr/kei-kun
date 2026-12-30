@@ -41,6 +41,9 @@ set to be public or posted with [*Post here*](#post-here).
 | `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down). | public | [tags.md](tags.md#using-a-tag) |
 | `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
+| `/update new [extension] [extension2] [extension3]` | Opens the form of a status update and shows its draft privately, with *Post*, *Edit* and *Discard* (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
+| `/update edit <update>` | Opens the form of an update that is up or a draft; its post follows (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
+| `/update end <update>` | Ends an update and deletes its post, after an End button (autocomplete). | `updates.manage` | [updates.md](updates.md#update) |
 | `/rank [member]` | Shows a member's level, rank and XP; its *Style* button changes the look of one's own card. | public | [levels.md](levels.md#rank) |
 | `/leaderboard` | Lists the members by XP, in all or this week, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
 | `/xp set\|add\|remove <member> <amount> <reason>` | Changes a member's XP. | `levels.xp` | [levels.md](levels.md#xp) |
@@ -67,6 +70,7 @@ setting's change, without a restart. A member whose list is old gets the answer 
 | `/suggest-emoji` | `emoji` `vote_channel` is unset | `Off.` |
 | `/emoji 7tv` | `emoji` `seventv` is off | `Off.` |
 | `/report`, *Report to staff* | `reports` `channel` is unset | `Not sent. Try later.` |
+| `/update` | `updates` `channel` is unset | `/update new`: `No channel set.` The others work |
 | `/ext` | `extensions` `repositories` is empty | `Not found.` |
 | `/issue search` | `github` `search` is off, `repositories` is empty, or there is no GitHub token | `Off.` |
 | `/issue new` | `filing` `mode` is off, or `forms` is empty | `Off.` or `No forms.` |

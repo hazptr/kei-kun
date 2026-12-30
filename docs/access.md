@@ -129,7 +129,7 @@ bot still checks the capability. So that members' `/` list doesn't show what the
 | Every path needs one and the same required permission: the member and channel actions, `/emoji`, *Add emoji*, `/emoji-manage` | who has that permission |
 | A path is public or granted to `@everyone`: `/tags`, `/issue` | everyone |
 | No role is granted it | administrators |
-| Any other: `/warn`, `/note`, `/reason`, `/case`, `/history`, `/xp`, `/status` | who has the first permission below that every role granted it has and `@everyone` hasn't; everyone, when there is none |
+| Any other: `/warn`, `/note`, `/reason`, `/case`, `/history`, `/xp`, `/status`, `/update` | who has the first permission below that every role granted it has and `@everyone` hasn't; everyone, when there is none |
 
 The permissions, in order: Manage Messages, Moderate Members, Kick Members, Ban Members, Manage Channels, Manage Roles,
 Manage Server. The role must have it by itself, server-wide; one with Administrator has them all. With a grant by hand, only

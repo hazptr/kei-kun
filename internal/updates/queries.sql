@@ -97,3 +97,8 @@ SELECT * FROM status_updates
 WHERE guild_id = $1 AND state = $2
   AND (sqlc.narg(before_at)::timestamptz IS NULL OR (updated_at, id) < (sqlc.narg(before_at)::timestamptz, sqlc.narg(before_id)::uuid))
 ORDER BY updated_at DESC, id DESC LIMIT sqlc.arg(most)::int;
+
+-- name: Titles :many
+-- The updates in states, those that are up before the drafts, the one changed last first.
+SELECT id, title, state, updated_at FROM status_updates
+WHERE guild_id = $1 AND state = ANY(sqlc.arg(states)::text[]) ORDER BY state DESC, updated_at DESC, id DESC;

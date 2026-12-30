@@ -19,7 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// What staff do with an update, from the dashboard. Each stores its change first, then settles the post as far
+// What staff do with an update, from the dashboard and with /update. Each stores its change first, then settles the post as far
 // as it can right now; a failure of that isn't one of the change's.
 
 const (
@@ -338,8 +338,9 @@ func (m *Module) again(ctx context.Context, id uuid.UUID) (u update, sent bool, 
 	return m.sent(ctx, &u, unposted)
 }
 
-// finish ends the update id, by by, and deletes its post; ended is false for one that has ended already.
-func (m *Module) finish(ctx context.Context, id uuid.UUID, by snowflake.ID) (u update, ended bool, err error) {
+// finish ends the update id, by by, and deletes its post; ended is false for one that has ended already. base is as
+// it was read, zero for whatever it says.
+func (m *Module) finish(ctx context.Context, id uuid.UUID, by snowflake.ID, base time.Time) (u update, ended bool, err error) {
 	ctx, done, err := m.begin(ctx)
 	if err != nil {
 		return update{}, false, err
@@ -352,7 +353,7 @@ func (m *Module) finish(ctx context.Context, id uuid.UUID, by snowflake.ID) (u u
 	switch {
 	case err != nil || u.state == StateEnded:
 		return u, false, err
-	case u.state == StateDraft:
+	case u.state == StateDraft || changedSince(&u, base):
 		return update{}, false, errStale
 	}
 	at := m.now()
@@ -364,8 +365,11 @@ func (m *Module) finish(ctx context.Context, id uuid.UUID, by snowflake.ID) (u u
 	return u, true, nil
 }
 
-// drop discards the draft id, and gives its title.
-func (m *Module) drop(ctx context.Context, id uuid.UUID) (title string, err error) {
+// changedSince reports whether u changed since it was read at base; never for a zero base.
+func changedSince(u *update, base time.Time) bool { return !base.IsZero() && !u.updatedAt.Equal(base) }
+
+// drop discards the draft id, and gives its title. base is as finish has it.
+func (m *Module) drop(ctx context.Context, id uuid.UUID, base time.Time) (title string, err error) {
 	ctx, end, err := m.begin(ctx)
 	if err != nil {
 		return "", err
@@ -374,6 +378,9 @@ func (m *Module) drop(ctx context.Context, id uuid.UUID) (title string, err erro
 	u, err := load(ctx, m.pool, m.guild, id)
 	if err != nil {
 		return "", err
+	}
+	if changedSince(&u, base) {
+		return "", errStale
 	}
 	ok, err := discard(ctx, m.pool, m.guild, id)
 	if err == nil && !ok { // no longer a draft

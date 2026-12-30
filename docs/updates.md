@@ -35,6 +35,31 @@ A text that pings nobody: the title as a heading, the text, and a last line of t
 - **What Discord refuses** or doesn't answer is tried again: after 10 seconds, then twice as long each time up to 10
   minutes; a refusal after 10 minutes; a missing permission after a minute; a rate limit when Discord says.
 
+## /update
+
+Under `updates.manage`, in any channel, while a *Channel* is set. The answers are private.
+
+| Command | What |
+|---|---|
+| `/update new [extension] [extension2] [extension3]` | Opens a form with the title, the text, the short answer and the extensions given, each of which can be taken out again. Sending it writes a draft and shows it as its post will be, with **Post**, **Edit** and **Discard**. |
+| `/update edit <update>` | Opens the form of an update that is up, or of a draft, filled in. Sending it saves at once, and the post follows; a draft's preview comes back. |
+| `/update end <update>` | Asks first, naming the drafts and updates that link to the post. |
+
+- **Options** are completed while typing: extensions with the same name by language, then package; updates with the time (UTC) of their last
+  change. A name or title typed in full works too, when only one has it.
+- **The form** has up to 25 of an update's extensions, those whose package has at most 100 characters. An edit leaves the others, the other names and
+  *Publish* as they are; those are changed on the dashboard. A new update is to be published.
+- **Refused**, or not saved for any other reason, the form's texts come back as the file `update.txt`. One is saved also when the answer to it gets lost; sent again, a new update is the same
+  draft, and an edit is refused as below, with the file. An edit is refused
+  when the update changed since its form was opened.
+- **The buttons** hold after a restart, and act on what they were shown with: when the draft changed since, the message shows it as it is now, and
+  nothing else happens. A draft whose preview is gone is found with `/update edit` or on the dashboard.
+- Post, Discard and the like are in the bot's log with the title and who pressed them, not in the dashboard's audit trail.
+
+A member who lost `updates.manage` while the form was open gets `Not allowed.`, and one whose form was open while the feature was switched Off
+gets `Expired.`; while the server or one of the member's roles isn't cached, after a start or in an outage, it is `Error. Logged.` The texts
+don't come back then.
+
 ## Dashboard
 
 The Status updates section, all of it under `updates.manage`:

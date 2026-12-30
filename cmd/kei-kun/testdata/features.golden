@@ -26,7 +26,7 @@ botmsg off: stand-in
 botmsg on: module; section; events GuildMessageDelete GuildMessageDeleteBulk
 updates off: stand-in; section
 updates off, invalid: stand-in
-updates on: module; section; events GuildChannelDelete GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs posts
+updates on: module; section; events GuildChannelDelete GuildMessageDelete GuildMessageDeleteBulk GuildReady; jobs posts; gates command /update/new, command /update/edit, command /update/end, component /updates/new/{id}, component /updates/edit/{id}/{base}, component /updates/post/{id}/{base}, component /updates/change/{id}/{base}, component /updates/discard/{id}/{base}, component /updates/end/{id}/{base}
 updates on, invalid: stand-in
 welcome off: stand-in
 welcome off, invalid: stand-in

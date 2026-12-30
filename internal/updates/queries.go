@@ -288,3 +288,21 @@ func page(ctx context.Context, q db.DBTX, guild snowflake.ID, state State, befor
 	}
 	return withNames(ctx, q, rows)
 }
+
+// titles are the updates in states with their title, state and version only: those that are up before the drafts,
+// the one changed last first.
+func titles(ctx context.Context, q db.DBTX, guild snowflake.ID, states ...State) ([]update, error) {
+	in := make([]string, len(states))
+	for i, s := range states {
+		in[i] = string(s)
+	}
+	rows, err := queries.New().Titles(ctx, q, queries.TitlesParams{GuildID: db.ID64(guild), States: in})
+	if err != nil {
+		return nil, fmt.Errorf("list the titles of status updates: %w", err)
+	}
+	out := make([]update, len(rows))
+	for i, r := range rows {
+		out[i] = update{fields: fields{title: r.Title}, id: r.ID.Bytes, state: State(r.State), updatedAt: r.UpdatedAt}
+	}
+	return out, nil
+}

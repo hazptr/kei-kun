@@ -294,7 +294,7 @@ func (e *env) edit(u update, in Input) update {
 
 func (e *env) end(u update) update {
 	e.t.Helper()
-	got, _, err := e.m.finish(e.t.Context(), u.id, otherID)
+	got, _, err := e.m.finish(e.t.Context(), u.id, otherID, time.Time{})
 	return must(e, got, err)
 }
 

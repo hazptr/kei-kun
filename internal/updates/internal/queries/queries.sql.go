@@ -532,6 +532,49 @@ func (q *Queries) StartPost(ctx context.Context, db DBTX, arg StartPostParams) e
 	return err
 }
 
+const titles = `-- name: Titles :many
+SELECT id, title, state, updated_at FROM status_updates
+WHERE guild_id = $1 AND state = ANY($2::text[]) ORDER BY state DESC, updated_at DESC, id DESC
+`
+
+type TitlesParams struct {
+	GuildID int64
+	States  []string
+}
+
+type TitlesRow struct {
+	ID        pgtype.UUID
+	Title     string
+	State     string
+	UpdatedAt time.Time
+}
+
+// The updates in states, those that are up before the drafts, the one changed last first.
+func (q *Queries) Titles(ctx context.Context, db DBTX, arg TitlesParams) ([]TitlesRow, error) {
+	rows, err := db.Query(ctx, titles, arg.GuildID, arg.States)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TitlesRow
+	for rows.Next() {
+		var i TitlesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.State,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const tryAgain = `-- name: TryAgain :exec
 UPDATE status_updates SET tried_at = $3::timestamptz WHERE id = $1 AND attempt = $2 AND message_id IS NULL
 `

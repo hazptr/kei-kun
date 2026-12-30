@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/reports"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/updates"
 )
 
 const (
@@ -41,6 +42,7 @@ type listSettings struct {
 	filing  *settingstest.Live[filing.Settings]
 	quotes  *settingstest.Live[quotes.Settings]
 	reports *settingstest.Live[reports.Settings]
+	updates *settingstest.Live[updates.Settings]
 }
 
 // listHost builds the bot over a set that offers every command, with Staff's and Moderators' roles, both
@@ -68,11 +70,11 @@ func listHost(t *testing.T) (builtHost, *listSettings, *bot.Client) {
 	live := &listSettings{
 		access: settingstest.NewLive(doc), emoji: settingstest.NewLive(em), exts: settingstest.NewLive(exts),
 		github: settingstest.NewLive(gh), filing: settingstest.NewLive(file), quotes: settingstest.NewLive(quotes.DefaultSettings()),
-		reports: settingstest.NewLive(reports.Settings{Channel: 7}),
+		reports: settingstest.NewLive(reports.Settings{Channel: 7}), updates: settingstest.NewLive(updates.Settings{Channel: 7}),
 	}
 	set := defaultSettings(t)
 	set.access.src, set.emoji.src, set.extensions.src, set.github.src = live.access, live.emoji, live.exts, live.github
-	set.filing.src, set.quotes.src, set.reports.src = live.filing, live.quotes, live.reports
+	set.filing.src, set.quotes.src, set.reports.src, set.updates.src = live.filing, live.quotes, live.reports, live.updates
 	client := discordtest.Client(&discordtest.Rest{})
 	for id, p := range map[snowflake.ID]discord.Permissions{
 		discordtest.GuildID: discord.PermissionSendMessages, listStaff: discord.PermissionManageMessages,
@@ -173,6 +175,11 @@ func TestOfferedCommands(t *testing.T) {
 		{
 			"reports channel", func() { live.reports.Change(func(s *reports.Settings) { s.Channel = 0 }) },
 			func() { live.reports.Change(func(s *reports.Settings) { s.Channel = 7 }) }, report,
+		},
+		{
+			"updates channel", func() { live.updates.Change(func(s *updates.Settings) { s.Channel = 0 }) },
+			func() { live.updates.Change(func(s *updates.Settings) { s.Channel = 7 }) },
+			[]string{"/update/new", "/update/edit", "/update/end"},
 		},
 		{"extension repositories", func() { live.exts.Set(extindex.DefaultSettings()) }, func() {
 			live.exts.Change(func(s *extindex.Settings) {

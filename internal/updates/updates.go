@@ -1,5 +1,5 @@
 // Package updates is the status updates module (ADR 0044): what staff keep in a status channel about what is
-// broken, as posts of the bot's. They write an update on the dashboard, and the bot posts it in the channel of
+// broken, as posts of the bot's. They write an update on the dashboard or with /update, and the bot posts it in the channel of
 // the settings, keeps the post at what the row says, publishes it to following servers and deletes it when the
 // update ends. The row is what should be, the post what is: a change is stored first, and whatever is left to
 // do in Discord is done by the job, so a crash in between is finished after the start.
@@ -81,7 +81,9 @@ type identity interface {
 // locales picks each output's printer (i18n.Locales).
 type locales interface {
 	ForServer() *i18n.Printer
+	ForInteraction(i discord.Interaction) *i18n.Printer
 	ForRequest(r *http.Request) *i18n.Printer
+	Descriptions(m core.Msg) map[discord.Locale]string
 }
 
 // peopleResolver names the users the dashboard shows (people.Resolver); from requests only.
@@ -139,6 +141,8 @@ type Module struct {
 }
 
 var (
+	_ core.Commander    = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
 	_ core.Listener     = (*Module)(nil)
 	_ core.DropObserver = (*Module)(nil)
 	_ core.Limited      = (*Module)(nil)

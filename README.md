@@ -50,7 +50,7 @@ in Go with Postgres, as one container.
 - **Bot messages** ([docs](docs/botmsg.md)): staff write a text or an embed on the dashboard and the bot posts it in a
   channel they can write in. It can ping one role, and be edited, copied and deleted later. Off by default.
 - **Status updates** ([docs](docs/updates.md)): staff keep posts about what is broken in one channel, written on the
-  dashboard, changed in place, published to following servers and taken down when it is over. The last line has the versions of the
+  dashboard or with `/update`, changed in place, published to following servers and taken down when it is over. The last line has the versions of the
   extensions a post is about. Off by default.
 - **Welcome** ([docs](docs/welcome.md)): one of the server's tags posted for each new member, once they accepted
   the rules where the server asks for that, at most 10 in 10 minutes. Off by default, with a shadow mode.

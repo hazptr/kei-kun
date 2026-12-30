@@ -69,7 +69,7 @@ func TestCrash(t *testing.T) {
 		in := input("New title", beta)
 		_, _, _ = e.m.rewrite(e.t.Context(), u.id, otherID, u.updatedAt, &in)
 	}
-	end := func(e *env, u update) { _, _, _ = e.m.finish(e.t.Context(), u.id, otherID) }
+	end := func(e *env, u update) { _, _, _ = e.m.finish(e.t.Context(), u.id, otherID, time.Time{}) }
 	for _, tt := range []struct {
 		name   string
 		isUp   bool
@@ -226,7 +226,7 @@ func TestPostAgain(t *testing.T) {
 	e.check()
 	e.wantStatus(u, StatusEnded)
 	e.wantPosts(news)
-	if got, ended, err := e.m.finish(t.Context(), u.id, staffID); err != nil || ended || got.endedBy != otherID {
+	if got, ended, err := e.m.finish(t.Context(), u.id, staffID, time.Time{}); err != nil || ended || got.endedBy != otherID {
 		t.Errorf("ended twice: %v, %v", ended, err)
 	}
 }
@@ -658,13 +658,13 @@ func TestOff(t *testing.T) {
 		in := input("New", alpha)
 		for name, err := range map[string]error{
 			"post": errOf(e.m.put(t.Context(), d.id, d.updatedAt)), "send": errOf(e.m.again(t.Context(), u.id)),
-			"end": errOf(e.m.finish(t.Context(), u.id, staffID)), "edit": errOf(e.m.rewrite(t.Context(), u.id, staffID, u.updatedAt, &in)),
+			"end": errOf(e.m.finish(t.Context(), u.id, staffID, time.Time{})), "edit": errOf(e.m.rewrite(t.Context(), u.id, staffID, u.updatedAt, &in)),
 		} {
 			if !errors.Is(err, errOff) {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
-		if _, err := e.m.drop(t.Context(), d.id); err != nil {
+		if _, err := e.m.drop(t.Context(), d.id, time.Time{}); err != nil {
 			t.Error(err)
 		}
 	})

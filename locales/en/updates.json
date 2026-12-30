@@ -178,6 +178,175 @@
   "@off": {
     "description": "Refusal: while the feature is Off only drafts can be changed."
   },
+  "cmd_update": "Manage status updates",
+  "@cmd_update": {
+    "description": "Discord command description of /update.",
+    "x-discord": "description"
+  },
+  "sub_new": "Write a status update",
+  "@sub_new": {
+    "description": "Discord command description of /update new.",
+    "x-discord": "description"
+  },
+  "sub_edit": "Edit a status update",
+  "@sub_edit": {
+    "description": "Discord command description of /update edit.",
+    "x-discord": "description"
+  },
+  "sub_end": "End a status update and delete its post",
+  "@sub_end": {
+    "description": "Discord command description of /update end.",
+    "x-discord": "description"
+  },
+  "opt_extension": "Extension it is about",
+  "@opt_extension": {
+    "description": "Discord option description: an extension the new status update is about, completed while typing; there are three of these.",
+    "x-discord": "description"
+  },
+  "opt_update": "Update",
+  "@opt_update": {
+    "description": "Discord option description: the status update to edit or end, completed while typing.",
+    "x-discord": "description"
+  },
+  "choice_draft": "Draft",
+  "@choice_draft": {
+    "description": "Discord, in the list of status updates to pick from, after the title: it isn't posted yet."
+  },
+  "modal_new": "New status update",
+  "@modal_new": {
+    "description": "Title of the form of /update new.",
+    "x-max": 45
+  },
+  "modal_edit": "Edit status update",
+  "@modal_edit": {
+    "description": "Title of the form of /update edit.",
+    "x-max": 45
+  },
+  "field_title": "Title",
+  "@field_title": {
+    "description": "Field of a status update in its form, and its heading in the file with what was typed.",
+    "x-max": 45
+  },
+  "field_text": "Text",
+  "@field_text": {
+    "description": "Field of a status update in its form, and its heading in the file with what was typed.",
+    "x-max": 45
+  },
+  "field_short": "Short answer",
+  "@field_short": {
+    "description": "Field of a status update in its form, above it in the preview, and its heading in the file with what was typed: what members who ask about the extension are told.",
+    "x-max": 45
+  },
+  "field_extensions": "Extensions",
+  "@field_extensions": {
+    "description": "Field of a status update in its form and above them in the preview: the extensions it is about.",
+    "x-max": 45
+  },
+  "field_names": "Other names",
+  "@field_names": {
+    "description": "Above the other names a status update is about, in its preview."
+  },
+  "button_post": "Post",
+  "@button_post": {
+    "description": "Button under a draft's preview: posts it in the status channel."
+  },
+  "button_edit": "Edit",
+  "@button_edit": {
+    "description": "Button under a draft's preview: opens its form."
+  },
+  "button_discard": "Discard",
+  "@button_discard": {
+    "description": "Button under a draft's preview: deletes the draft."
+  },
+  "button_end": "End",
+  "@button_end": {
+    "description": "Button that confirms ending a status update."
+  },
+  "end_confirm": "End {title}?",
+  "@end_confirm": {
+    "description": "Question of /update end, above its End button.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "end_linked": "Linked in: {titles}",
+  "@end_linked": {
+    "description": "Under the question of /update end: the other status updates whose text links to the post that is to be deleted. titles is a list of their titles.",
+    "placeholders": {
+      "titles": {
+        "type": "String"
+      }
+    }
+  },
+  "posted": "Posted: {url}",
+  "@posted": {
+    "description": "Answer: the status update is posted; url links to its post.",
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "saved": "Saved.",
+  "@saved": {
+    "description": "Answer: a posted status update is changed as it was typed; what became of its post follows."
+  },
+  "saved_at": "Saved: {url}",
+  "@saved_at": {
+    "description": "Answer: a posted status update is changed; url links to its post.",
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "not_confirmed": "Not confirmed.",
+  "@not_confirmed": {
+    "description": "Answer: Discord gave no answer to the status update's post, so it may be there."
+  },
+  "post_gone": "Post gone.",
+  "@post_gone": {
+    "description": "Answer: the status update's post was deleted in Discord."
+  },
+  "not_updated": "Not updated yet.",
+  "@not_updated": {
+    "description": "Answer, after the link to the post: it doesn't show the last change yet."
+  },
+  "not_published": "Not published yet.",
+  "@not_published": {
+    "description": "Answer, after the link to the post: it isn't sent to following servers yet."
+  },
+  "ended": "Ended.",
+  "@ended": {
+    "description": "Answer: the status update has ended and its post is deleted."
+  },
+  "ended_removing": "Ended. The post isn't deleted yet.",
+  "@ended_removing": {
+    "description": "Answer: the status update has ended, and its post is still to be deleted."
+  },
+  "discarded": "Discarded.",
+  "@discarded": {
+    "description": "Answer: the draft is deleted."
+  },
+  "gone": "This update was discarded.",
+  "@gone": {
+    "description": "Refusal: the draft was deleted in the meantime."
+  },
+  "several_named": "Several named {name}. Pick one from the list.",
+  "@several_named": {
+    "description": "Refusal: a typed name or title fits several extensions or status updates.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "failed": "Error. Logged.",
+  "@failed": {
+    "description": "Answer when what was typed couldn't be saved, with the text as a file: something went wrong in the bot."
+  },
   "audit_created": "status update {title}: write",
   "@audit_created": {
     "description": "Dashboard audit trail: a status update was written as a draft.",

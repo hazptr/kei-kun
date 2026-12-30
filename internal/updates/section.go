@@ -158,7 +158,9 @@ func (m *Module) endUpdate(r *http.Request, _ struct{}) (Update, error) {
 	if err != nil {
 		return Update{}, err
 	}
-	return m.changed(r, msgAuditEnded, func(ctx context.Context, by snowflake.ID) (update, bool, error) { return m.finish(ctx, id, by) })
+	return m.changed(r, msgAuditEnded, func(ctx context.Context, by snowflake.ID) (update, bool, error) {
+		return m.finish(ctx, id, by, time.Time{})
+	})
 }
 
 // discardUpdate answers DELETE /updates/{id}.
@@ -167,7 +169,7 @@ func (m *Module) discardUpdate(r *http.Request) (Discarded, error) {
 	if err != nil {
 		return Discarded{}, err
 	}
-	title, err := m.drop(r.Context(), id)
+	title, err := m.drop(r.Context(), id, time.Time{})
 	if err != nil {
 		return Discarded{}, m.refuse(r, err)
 	}
