@@ -71,3 +71,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0041](0041-bot-messages.md) | Bot messages | Accepted |
 | [0042](0042-starboard.md) | Starboard | Accepted |
 | [0043](0043-local-api.md) | The CLI goes through the running bot | Accepted |
+| [0044](0044-status-updates.md) | Status updates | Accepted |
