@@ -212,8 +212,8 @@ SELECT greatest(
 )::bigint;
 
 -- name: Listed :many
--- Where the packages pkgs are listed, with their versions.
-SELECT url, pkg, code, version, top_code, top_at, top_since, first_at
+-- Where the packages pkgs are listed, with their names and versions.
+SELECT url, pkg, name, langs, code, version, top_code, top_at, top_since, first_at
 FROM extindex_packages
 WHERE guild_id = $1 AND pkg = ANY(sqlc.arg(pkgs)::text[]) AND removed_at IS NULL
 ORDER BY pkg, url;

@@ -145,6 +145,26 @@
   "@settings.botmsg.on": {
     "description": "Settings form: the bot messages module's mode: running."
   },
+  "settings.updates.label": "Status updates",
+  "@settings.updates.label": {
+    "description": "Settings form: label of the status updates module's mode (on the feature's page, in the menu and the settings history)."
+  },
+  "settings.updates.help": "Posts staff keep in one channel about what is broken.",
+  "@settings.updates.help": {
+    "description": "Settings form: help under the status updates module's mode: what the module does."
+  },
+  "settings.updates.search": "known issues, broken extensions, outage, incident, down, maintenance, announcement",
+  "@settings.updates.search": {
+    "description": "Dashboard search, never shown: other words people use for the feature Status updates, separated by commas. Write the words of your language, not a translation of these."
+  },
+  "settings.updates.off": "Off",
+  "@settings.updates.off": {
+    "description": "Settings form: the status updates module's mode: not running; drafts can still be written."
+  },
+  "settings.updates.on": "On",
+  "@settings.updates.on": {
+    "description": "Settings form: the status updates module's mode: running."
+  },
   "settings.welcome.label": "Welcome",
   "@settings.welcome.label": {
     "description": "Settings form: label of the welcome module's mode (on the feature's page, in the menu and the settings history)."

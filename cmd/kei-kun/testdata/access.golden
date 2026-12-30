@@ -1030,6 +1030,71 @@
       "scopes": []
     },
     {
+      "name": "updates",
+      "title": "Status updates",
+      "caps": [
+        {
+          "id": "updates.manage",
+          "label": "Manage status updates",
+          "help": "Write, post, edit and end updates in the status channel.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": true
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "Manage Messages",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": []
+        },
+        {
+          "id": "settings.updates",
+          "label": "Edit settings: Status updates",
+          "help": "Change the settings under Status updates, except protected ones.",
+          "default": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "grant": {
+            "groups": [
+              "staff"
+            ],
+            "roles": [],
+            "hand": false
+          },
+          "changed": false,
+          "stored": null,
+          "ignored": "",
+          "permission": "",
+          "required": false,
+          "dangerous": false,
+          "locked": false,
+          "sensitive": false,
+          "everyoneOk": false,
+          "picker": []
+        }
+      ],
+      "scopes": []
+    },
+    {
       "name": "welcome",
       "title": "Welcome",
       "caps": [

@@ -188,6 +188,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"reports":     {core.ErrNotString("channel")},
 		"quotes":      {core.ErrAtMostItems("exempt_channels", 25)},
 		"starboard":   {core.ErrBetween("stars_needed", 1, 50)},
+		"updates":     {core.ErrNotString("channel")},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -291,6 +292,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Channel: must be a string.",
 		"Ignored channels: must have at most 25 items.",
 		"Stars needed: must be between 1 and 50.",
+		"Channel: must be a string.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)

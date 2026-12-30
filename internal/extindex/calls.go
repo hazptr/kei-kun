@@ -383,6 +383,8 @@ func (s *Service) HeadAt(ctx context.Context, q db.DBTX, t time.Time) (int64, er
 // Listing is a repository listing a package.
 type Listing struct {
 	URL     string // normalised
+	Name    string // as ShownName gives it
+	Lang    string // as ShownLang gives it
 	Code    int64
 	Version string
 	// At is when the version was first listed, on the database's clock, and Since when the index was
@@ -405,7 +407,10 @@ func (s *Service) Listed(ctx context.Context, q db.DBTX, pkgs []string) (map[str
 	}
 	for i := range rows {
 		r := &rows[i]
-		l := Listing{URL: r.Url, Code: r.Code, Version: r.Version, Added: r.FirstAt}
+		l := Listing{
+			URL: r.Url, Name: ShownName(&Package{Pkg: r.Pkg, Name: r.Name}), Lang: ShownLang(r.Langs),
+			Code: r.Code, Version: r.Version, Added: r.FirstAt,
+		}
 		if r.Code == r.TopCode && r.TopAt != nil {
 			l.At, l.Since = *r.TopAt, deref(r.TopSince)
 		}

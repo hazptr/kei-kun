@@ -48,6 +48,8 @@ func invalidate(s *botSettings, name string) bool {
 		s.quotes.src, s.quotes.problems = nil, bad
 	case "starboard":
 		s.starboard.src, s.starboard.problems = nil, bad
+	case "updates":
+		s.updates.src, s.updates.problems = nil, bad
 	default:
 		return false
 	}

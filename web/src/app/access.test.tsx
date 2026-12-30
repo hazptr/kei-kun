@@ -146,8 +146,8 @@ describe("access page", () => {
   it("counts what a built-in group is used for, the defaults included", async () => {
     renderAccess(realAccess);
     await screen.findByRole("heading", { name: "Groups" });
-    expect(row("Staff").textContent).toContain("Permissions: 37, exceptions: 7");
-    expect(row("Moderators").textContent).toContain("Permissions: 44, exceptions: 7");
+    expect(row("Staff").textContent).toContain("Permissions: 39, exceptions: 7");
+    expect(row("Moderators").textContent).toContain("Permissions: 46, exceptions: 7");
     expect(screen.queryByText("Not used")).toBeNull();
   });
 

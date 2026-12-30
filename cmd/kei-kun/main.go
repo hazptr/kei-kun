@@ -80,6 +80,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/tagtext"
+	"github.com/hazptr/kei-kun/internal/updates"
 	"github.com/hazptr/kei-kun/internal/webapi"
 	"github.com/hazptr/kei-kun/internal/welcome"
 	"github.com/hazptr/kei-kun/locales"
@@ -354,7 +355,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err != nil {
 		return builtHost{}, err
 	}
-	// The no-retry client is the emoji module's, the starboard's, the bot profile's and cmdsync's; tests' hosts have
+	// The no-retry client is the emoji module's, the starboard's, the status updates', the bot profile's and cmdsync's; tests' hosts have
 	// none and use the client's (a fake).
 	noRetry := cmp.Or(ops.noRetry, client.Rest)
 	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, noRetry: noRetry, posts: posts}, started, text, log)
@@ -482,6 +483,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	auto := autorespModule(fb, d, texts)
 	stick := stickyModule(fb, d)
 	botMsg := botmsgModule(fb, d)
+	statuses := updatesModule(fb, d)
 	greet := welcomeModule(fb, d, texts)
 	announce := extannounceModule(fb, d)
 	lookup := extlookupModule(fb, d)
@@ -493,7 +495,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	stars := starboardModule(fb, d, quoteOf(quote))
 
 	for _, f := range []built{
-		logging, spam, tag, auto, stick, botMsg, greet,
+		logging, spam, tag, auto, stick, botMsg, statuses, greet,
 		{module: d.idx}, // a shared service, ahead of its consumers (ADR 0017 §3)
 		announce, lookup, gh, level, moderation, emo, report, quote, stars,
 	} {
@@ -514,7 +516,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 			chain = append(chain, f.step)
 		}
 	}
-	for _, f := range []built{logging, moderation, tag, auto, stick, botMsg, gh, level, emo} {
+	for _, f := range []built{logging, moderation, tag, auto, stick, botMsg, statuses, gh, level, emo} {
 		if f.page != nil {
 			pages = append(pages, f.page)
 		}
@@ -633,6 +635,16 @@ func botmsgModule(fb *featureBuild, d featureDeps) built {
 		return botmsg.New(botmsg.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick,
 			People: d.ppl, Now: time.Now, Log: d.log,
+		})
+	})
+}
+
+// updatesModule is the status updates module (ADR 0044).
+func updatesModule(fb *featureBuild, d featureDeps) built {
+	return fb.featureOrOffPage(updates.Name, d.set.updates.problems, func(out discordOut) offFeature {
+		return updates.New(updates.Deps{
+			Settings: d.set.updates.src, Pool: d.pool, GuildID: d.guild, REST: out.rest, NoRetry: out.noRetry, Index: d.idx,
+			Caches: d.client.Caches, Self: botSelf{d.client}, Locales: d.pick, People: d.ppl, Now: time.Now, Log: d.log,
 		})
 	})
 }
@@ -804,7 +816,7 @@ func (s gatewaySender) Send(ctx context.Context, op gateway.Opcode, d gateway.Me
 	return s.c.Gateway.Send(ctx, op, d) //nolint:wrapcheck // the gateway's own error, which the service reads
 }
 
-// noRetryREST is the REST client the emoji module (ADR 0022 §3), the starboard, the bot profile
+// noRetryREST is the REST client the emoji module (ADR 0022 §3), the starboard, the status updates, the bot profile
 // and cmdsync call Discord through: the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
 // so a 429 comes back at once, neither waited out nor retried.
 func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
@@ -880,6 +892,9 @@ func staticModules() []staticModule {
 		}},
 		{name: botmsg.Name, feature: true, offNote: botmsg.OffNote(), st: settings.Static{
 			Permissions: botmsg.Permissions, Capabilities: botmsg.Capabilities(),
+		}},
+		{name: updates.Name, feature: true, offNote: updates.OffNote(), st: settings.Static{
+			Permissions: updates.Permissions, Capabilities: updates.Capabilities(),
 		}},
 		{name: welcome.Name, feature: true, shadow: true, st: settings.Static{Permissions: welcome.Permissions}},
 		{name: "levels", feature: true, shadow: true, st: settings.Static{

@@ -109,6 +109,7 @@ describe("old addresses", () => {
     ["/m/autoresp?q=log", "/m/autoresp/rules?q=log"],
     ["/m/sticky", "/m/sticky/list"],
     ["/m/botmsg", "/m/botmsg/sent"],
+    ["/m/updates", "/m/updates/up"],
     ["/m/emoji", "/m/emoji/list"],
     ["/m/mod", "/m/mod/cases"],
     ["/m/modlog?user=1", "/m/modlog/messages?user=1"],
@@ -129,7 +130,7 @@ describe("old addresses", () => {
 });
 
 /** The features whose content is prepared while they are Off. */
-const prepared = ["tags", "autoresp", "sticky", "levels"];
+const prepared = ["tags", "autoresp", "sticky", "updates", "levels"];
 
 describe("a feature that is Off or down", () => {
   /** Every address of a feature's own: its tabs, their old ones and what they lead to. */
@@ -172,6 +173,7 @@ describe("a feature's tabs", () => {
     ["antispam", "Anti-spam", ["[Honeypot hits]", "Settings"]],
     ["tags", "Tags", ["[Tags]", "Settings", "Import"]],
     ["autoresp", "Auto responses", ["[Rules]", "Settings", "Import"]],
+    ["updates", "Status updates", ["[Up]", "Settings", "Drafts", "Ended"]],
     ["levels", "Levels", ["[Leaderboard]", "Settings", "Rewards", "Cards", "Import"]],
     ["github", "GitHub", ["[Issues]", "Settings", "Filing", "Fixes"]],
     ["emoji", "Emoji", ["[Emoji]", "Settings"]],
@@ -243,6 +245,7 @@ describe("a feature that is Off", () => {
   it.each([
     ["tags", "Tags", ["Tags", "[Settings]", "Import"]],
     ["autoresp", "Auto responses", ["Rules", "[Settings]", "Import"]],
+    ["updates", "Status updates", ["Up", "[Settings]", "Drafts", "Ended"]],
     ["levels", "Levels", ["Leaderboard", "[Settings]", "Rewards", "Cards", "Import"]],
   ])("%s has every tab, its settings first", async (name, title, want) => {
     const { router } = open(`/m/${name}`, site({ [name]: "off" }));

@@ -113,10 +113,14 @@ export interface PickerKind {
   /** For values that are text of their own, which the options only suggest: what the search box's text
    * adds; undefined for what can't be added. */
   readonly typed?: (text: string) => PickerOption | undefined;
+  /** For a list too long to have whole: gets the search box's text, "" on opening, and the options are then
+   * what it finds. nameOf knows every value. A function that doesn't change. */
+  readonly onSearch?: (text: string) => void;
 }
 
 /** Whether a value's name waits for the list. */
-const unnamed = (kind: PickerKind) => kind.status === "pending" && kind.typed === undefined;
+const unnamed = (kind: PickerKind) =>
+  kind.status === "pending" && kind.typed === undefined && kind.onSearch === undefined;
 
 interface PickerBase extends PickerKind {
   /** The focusable control's ID: the trigger (single) or the add button (list). */
@@ -331,8 +335,9 @@ interface OptionListProps extends PickerKind {
  * the text itself adds (PickerKind.typed) comes last.
  */
 function OptionList(p: OptionListProps) {
-  const { listboxId, multiple, selected, onPick } = p;
+  const { listboxId, multiple, selected, onPick, onSearch } = p;
   const [query, setQuery] = useState("");
+  useEffect(() => onSearch?.(query), [onSearch, query]);
   const [active, setActive] = useState(() =>
     Math.max(
       0,
@@ -343,7 +348,7 @@ function OptionList(p: OptionListProps) {
   const text = query.trim();
   const typed = text === "" ? undefined : p.typed?.(text);
   const shown = [
-    ...filterGroups(p.groups, query),
+    ...(onSearch === undefined ? filterGroups(p.groups, query) : p.groups),
     ...(typed === undefined ? [] : [{ id: "typed", options: [typed] }]),
   ];
   const flat = shown.flatMap((g) => g.options);

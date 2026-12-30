@@ -55,13 +55,14 @@ Text, not an embed: `## <title>`, the text, and a last line of the bot's: `-# Up
 
 - **The last line** has the versions of up to 3 extensions. Room for longer versions is reserved. A version is shown once all repositories list
   the same one; until they agree again after a publish, the one shown stays. A new version is no change of the update: it doesn't move the date or
-  cause a conflict.
+  cause a conflict. Nor is a new name of an extension.
 - **The row is what should be, the post what is.** A change is stored first, then the post is brought in line. The row keeps the body as last sent: of a
   new post it is stored before the call, so that the look finds it, of an edit only once Discord confirmed it. One job
   compares the two and does what is left: an edit, a publish, a delete. So a crash between the two steps is finished after the start, and an old text
   never comes back over a new one. Requests and the job take turns, for each post and not for a batch.
 - **Sending** follows [ADR 0041](0041-bot-messages.md) §3 and §4, with three differences:
-  - After a clear refusal the update is a draft again, or ended, with its text.
+  - After a clear refusal the update is a draft again, or ended, with its text. A refused *Send if missing* leaves it *Not confirmed*, with the reason: the first
+    try may still arrive.
   - Each *Post* and *Post again* has a nonce of its own, stored first; sending a *Not confirmed* post again keeps it. With one per update, Discord could answer *Post again* with the deleted message.
   - The look for an unconfirmed post compares with the body as sent, not with one made anew.
 - **Ending** keeps the message's ID until the delete is confirmed. Until then the page shows *Removing* and *Post again* is refused. A *Not confirmed* post is looked

@@ -198,6 +198,7 @@ that may change who is in it.
 | `autoresp.import` | autoresp | Import auto responses | – | – | dangerous |
 | `sticky.manage` | sticky | Manage sticky messages | staff, hand | Manage Messages | – |
 | `botmsg.send` | botmsg | Send bot messages | staff, hand | Manage Messages | – |
+| `updates.manage` | updates | Manage status updates | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `levels.cards` | levels | Edit level cards | staff | – | – |
@@ -224,6 +225,7 @@ that may change who is in it.
 | `settings.reports` | settings | Edit settings: Reports | staff | – | – |
 | `settings.quotes` | settings | Edit settings: Quotes | staff | – | – |
 | `settings.starboard` | settings | Edit settings: Starboard | staff | – | – |
+| `settings.updates` | settings | Edit settings: Status updates | staff | – | – |
 | `settings.protected` | settings | Edit protected settings | – | – | dangerous |
 | `access.manage` | access | Manage access | owner and Administrators | – | locked, dangerous |
 

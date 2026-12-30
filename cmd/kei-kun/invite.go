@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/updates"
 	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
@@ -36,7 +37,7 @@ import (
 func requiredPermissions() discord.Permissions {
 	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extannounce.Permissions | extlookup.Permissions |
 		github.Permissions | mod.Permissions | tags.Permissions | autoresp.Permissions | sticky.Permissions | botmsg.Permissions | welcome.Permissions | levels.Permissions | emoji.Permissions |
-		reports.Permissions | quotes.Permissions | starboard.Permissions
+		reports.Permissions | quotes.Permissions | starboard.Permissions | updates.Permissions
 }
 
 // inviteCommand runs `kei-kun invite`: it prints the link that adds the bot to the bound server

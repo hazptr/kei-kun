@@ -227,6 +227,8 @@ linters:
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/botmsg$
               desc: features don't import each other; move shared code to a shared package
+            - pkg: github.com/hazptr/kei-kun/internal/updates$
+              desc: features don't import each other; move shared code to a shared package
         # The extension index is a shared service (ADR 0017 §1): features read it, it never imports
         # a feature. A strict list, so a new import is a decision.
         extindex-no-features:
@@ -512,7 +514,7 @@ linters:
             - github.com/hazptr/kei-kun/internal/dropnote
             - github.com/hazptr/kei-kun/internal/duration
         # The shared pieces of the modules that answer messages, and the stored embed, are a leaf (ADR
-        # 0023, ADR 0024): tags, autoresp, sticky and botmsg use it.
+        # 0023, ADR 0024): tags, autoresp, sticky, botmsg and updates use it.
         reply-leaf:
           list-mode: strict
           files: ["**/internal/reply/**", "!$test"]
@@ -527,7 +529,7 @@ linters:
             # A name typed after a prefix is NFC-normalised (ADR 0034).
             - golang.org/x/text/unicode/norm
         # The sending of the bot's own messages that modules share: it knows no table, no settings and no
-        # feature. botmsg uses it.
+        # feature. botmsg and updates use it.
         ownpost-leaf:
           list-mode: strict
           files: ["**/internal/ownpost/**", "!$test"]

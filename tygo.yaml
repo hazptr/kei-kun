@@ -183,3 +183,15 @@ packages:
   - path: github.com/hazptr/kei-kun/internal/starboard
     include_files: [api.go]
     output_path: web/src/api/gen/starboard.ts
+  - path: github.com/hazptr/kei-kun/internal/updates
+    include_files: [api.go]
+    output_path: web/src/api/gen/updates.ts
+    # Typed constant groups (State, Status) become a TypeScript union.
+    enum_style: union
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+      pickers.Channel: pickers.Channel
+    frontmatter: |
+      import type * as people from "./people";
+      import type * as pickers from "./pickers";

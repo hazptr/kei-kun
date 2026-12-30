@@ -1,0 +1,38 @@
+== nothing up: ok
+* Up: 0/50
+Drafts: 0
+
+== no channel: degraded
+! degraded No channel set.
+  fix: updates/channel
+* Up: 0/50
+Drafts: 0
+
+== channel deleted: degraded
+! degraded Channel deleted.
+  fix: updates/channel
+* Up: 0/50
+Drafts: 0
+
+== permissions: degraded
+! degraded channel 1215000000000000052: Missing: Send Messages.
+* Up: 0/50
+Drafts: 0
+
+== posts: degraded
+! degraded Refused edit: Discord: Forbidden, retry 2026-12-13T10:01:02Z
+! degraded Lost: Not confirmed
+! degraded Deleted: Post gone
+* Up: 3/50
+Drafts: 1
+
+== server not cached: degraded
+! degraded Refused edit: Discord: Forbidden, retry 2026-12-13T10:01:02Z
+! degraded Lost: Not confirmed
+! degraded Deleted: Post gone
+* Up: 3/50
+Drafts: 1
+
+== database down: degraded
+! degraded Status not available
+

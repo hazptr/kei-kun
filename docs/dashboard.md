@@ -306,6 +306,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 | Auto responses | Rules, Import |
 | Sticky messages | Stickies |
 | Bot messages | Sent |
+| Status updates | Up, Drafts, Ended |
 | Levels | Leaderboard, Rewards, Cards, Import |
 | Emoji | Emoji, Vote |
 | Welcome, Extension lookup, Extension announcements, Reports, Quotes, Starboard | none |
@@ -313,7 +314,7 @@ or has `settings.view`. The header has its name and mode. Under it is what the f
 **Settings** needs `settings.view`. **Shadow log** needs `shadowlog.view` and is there while the feature, or a part of it, is
 in Shadow.
 
-While a feature is Off, Tags, Auto responses, Sticky messages and Levels keep their tabs, so their content can be prepared.
+While a feature is Off, Tags, Auto responses, Sticky messages, Status updates and Levels keep their tabs, so their content can be prepared.
 The others have only Settings, and besides it GitHub's Filing and Anti-spam's Honeypot hits. Settings that belong to a tab that isn't there
 are on the Settings tab meanwhile.
 
@@ -348,7 +349,7 @@ about. The form is generated from the settings themselves, so the app has no rul
 
 ## Unsaved changes
 
-Settings pages, the pages of a tag, an auto response, a sticky and a bot message, new ones included, and the level cards ask before they are
+Settings pages, the pages of a tag, an auto response, a sticky, a bot message and a status update, new ones included, and the level cards ask before they are
 left with unsaved changes: by a link (**Cancel** of a page is one), the browser's Back or signing out. **Save** goes on once everything is
 saved, **Discard** without the changes, **Stay** keeps both. Closing or reloading the tab gets the browser's own question. A change taken
 back by hand is none.
@@ -446,7 +447,7 @@ ones included**, to every holder of `modlog.messages`.
 
 What each page shows, who may use it and its errors are on the feature's page: [anti-spam](antispam.md#hits-on-the-dashboard),
 [shadow log](shadowlog.md), [tags](tags.md#dashboard), [auto responses](autoresp.md#dashboard), [sticky messages](sticky.md#dashboard),
-[bot messages](botmsg.md#dashboard), [levels](levels.md#dashboard), [emoji](emoji.md#dashboard), [issue filing](filing.md), [filed issues](filing.md#staff)
+[bot messages](botmsg.md#dashboard), [status updates](updates.md#dashboard), [levels](levels.md#dashboard), [emoji](emoji.md#dashboard), [issue filing](filing.md), [filed issues](filing.md#staff)
 and [fixes](github.md#fixed-replies).
 
 ### Text fields

@@ -229,7 +229,8 @@ func (p *words) finish() error {
 		return usagef("unexpected %q\nusage: %s", p.args[n], usageOf(p.cmd))
 	case slices.Contains(p.args, ""):
 		return usagef("empty argument\nusage: %s", usageOf(p.cmd))
-	case p.cmd.Read != "" && !slices.ContainsFunc(p.l.set, func(g given) bool { return !g.field.Base }):
+	case p.cmd.Read != "" && slices.ContainsFunc(p.cmd.Fields, func(f Field) bool { return !f.Base }) &&
+		!slices.ContainsFunc(p.l.set, func(g given) bool { return !g.field.Base }):
 		return usagef("nothing to change; --help lists the flags")
 	}
 	p.l.args = p.args

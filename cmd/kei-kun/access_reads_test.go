@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "sticky", "botmsg", "welcome", "levels", "extindex", "emoji", "reports", "quotes", "starboard",
+		"github", "tags", "autoresp", "sticky", "botmsg", "updates", "welcome", "levels", "extindex", "emoji", "reports", "quotes", "starboard",
 	}
 }
 
@@ -36,6 +36,7 @@ func accessReadExceptions() []string {
 		"autoresp/autoresp.go:Permissions: discord.Permission",
 		"sticky/sticky.go:Permissions: discord.Permission",
 		"botmsg/botmsg.go:Permissions: discord.Permission",
+		"updates/updates.go:Permissions: discord.Permission",
 		"welcome/welcome.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
@@ -57,6 +58,8 @@ func accessReadExceptions() []string {
 		"botmsg/send.go:toEdit: discord.Permission",
 		"botmsg/send.go:toFind: discord.Permission",
 		"botmsg/botmsg.go:pingPermission: discord.Permission", // the bot's in a channel, before a ping
+		"updates/updates.go:toFind: discord.Permission",       // the same
+		"updates/post.go:sees: discord.Permission",            // before the look for a post
 		"github/references.go:mayReply: discord.Permission",   // the bot's in a channel, before a reply
 		"cmdsync/cmdsync.go:invite: Permissions",
 		// Whom Discord shows a command to: the permissions of the roles granted it, no member's (§6).
@@ -73,6 +76,7 @@ func accessReadExceptions() []string {
 		"autoresp/access.go:Capabilities: discord.Permission",
 		"sticky/access.go:Capabilities: discord.Permission",
 		"botmsg/access.go:Capabilities: discord.Permission",
+		"updates/access.go:Capabilities: discord.Permission",
 		"levels/access.go:Capabilities: discord.Permission",
 		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role

@@ -60,6 +60,7 @@ Auto responses: who made them | To show whose they are | Until the auto response
 Tags: who made them | To show whose they are | Until the tag is deleted
 Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
 Messages staff send through the bot, and who sent and edited them | To edit and delete them | Until the message is deleted
+Status updates, and who wrote, changed and ended them | To keep their posts up to date | No end
 Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
 What you did on the dashboard, and when | To check what was done | No end
 Settings: who changed them, and when | To check what was done | No end
@@ -131,6 +132,7 @@ Auto responses: who made them | To show whose they are | Until the auto response
 Tags: who made them | To show whose they are | Until the tag is deleted
 Stickies: who made and last changed them | To show whose they are | Until the sticky is deleted
 Messages staff send through the bot, and who sent and edited them | To edit and delete them | Until the message is deleted
+Status updates, and who wrote, changed and ended them | To keep their posts up to date | No end
 Sign-ins to the dashboard: your name, avatar and roles | To keep you signed in | 7 days at most
 What you did on the dashboard, and when | To check what was done | No end
 Settings: who changed them, and when | To check what was done | No end

@@ -1,0 +1,266 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/updates",
+  "section_title": "Status updates",
+  "@section_title": {
+    "description": "Dashboard: the Status updates section's navigation heading. Staff keep posts there about what is broken, which the bot posts in one channel."
+  },
+  "cap_manage": "Manage status updates",
+  "@cap_manage": {
+    "description": "Access page: the capability to write status updates."
+  },
+  "cap_manage_help": "Write, post, edit and end updates in the status channel.",
+  "@cap_manage_help": {
+    "description": "Access page: what the capability to manage status updates allows."
+  },
+  "off_note": "Off leaves the posts up.",
+  "@off_note": {
+    "description": "Note under the status updates module's mode control: switched Off, the posts stay in their channel."
+  },
+  "updated": "Updated",
+  "@updated": {
+    "description": "First word of the last line of a status update's post; the date follows. In the server's language."
+  },
+  "title_missing": "Title missing.",
+  "@title_missing": {
+    "description": "Refusal: a status update without a title."
+  },
+  "title_long": "Title over {max, number} characters.",
+  "@title_long": {
+    "description": "Refusal: a status update's title is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "text_missing": "Text missing.",
+  "@text_missing": {
+    "description": "Refusal: a status update without a text."
+  },
+  "text_long": "{over, plural, one {# character} other {# characters}} too long.",
+  "@text_long": {
+    "description": "Refusal: the post, its title and last line included, is over Discord's limit.",
+    "placeholders": {
+      "over": {
+        "type": "int"
+      }
+    }
+  },
+  "short_missing": "Short answer missing.",
+  "@short_missing": {
+    "description": "Refusal: a status update about an extension needs the short answer members get in support."
+  },
+  "short_long": "Short answer over {max, number} characters.",
+  "@short_long": {
+    "description": "Refusal: a status update's short answer is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "extensions_many": "Over {max, number} extensions.",
+  "@extensions_many": {
+    "description": "Refusal: a status update about too many extensions.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "extension_unknown": "{extension} isn't listed.",
+  "@extension_unknown": {
+    "description": "Refusal: no repository lists the extension, named by its package.",
+    "placeholders": {
+      "extension": {
+        "type": "String"
+      }
+    }
+  },
+  "names_many": "Over {max, number} names.",
+  "@names_many": {
+    "description": "Refusal: a status update about too many typed names.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "name_long": "Name over {max, number} characters.",
+  "@name_long": {
+    "description": "Refusal: a typed name is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "name_short": "{name} is too short.",
+  "@name_short": {
+    "description": "Refusal: a typed name too short to be found in messages.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "name_listed": "{name} is a listed extension.",
+  "@name_listed": {
+    "description": "Refusal: a typed name is a listed extension's, which is to be picked instead.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "drafts_full": "{max, number} drafts already.",
+  "@drafts_full": {
+    "description": "Refusal: there can't be more drafts of status updates.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "up_full": "{max, number} updates up already.",
+  "@up_full": {
+    "description": "Refusal: there can't be more status updates up.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "channel_none": "No channel set.",
+  "@channel_none": {
+    "description": "Refusal and health: the settings name no channel for status updates."
+  },
+  "channel_deleted": "Channel deleted.",
+  "@channel_deleted": {
+    "description": "Refusal and health: the channel for status updates in the settings is deleted."
+  },
+  "missing": "Missing: {permissions}.",
+  "@missing": {
+    "description": "Refusal, and what keeps a post from being changed: Discord permissions the bot lacks in the channel, by their Discord names.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "refused": "Discord: {reason}",
+  "@refused": {
+    "description": "Refusal, and what keeps a post from being changed: Discord's own English message, which may end in a full stop, so none follows.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "no_answer": "No answer from Discord.",
+  "@no_answer": {
+    "description": "What keeps a post from being changed: Discord didn't answer, and is asked again."
+  },
+  "edit_stale": "Update changed since you opened it.",
+  "@edit_stale": {
+    "description": "Refusal: someone else changed the status update after it was loaded; the page offers to reload it."
+  },
+  "already_written": "Already saved.",
+  "@already_written": {
+    "description": "Refusal: the new update was saved already, with other texts, by a request whose answer got lost. A link to it follows."
+  },
+  "removing": "The old post isn't deleted yet.",
+  "@removing": {
+    "description": "Refusal: an ended status update can't be posted again while its post is there."
+  },
+  "off": "Status updates are Off.",
+  "@off": {
+    "description": "Refusal: while the feature is Off only drafts can be changed."
+  },
+  "audit_created": "status update {title}: write",
+  "@audit_created": {
+    "description": "Dashboard audit trail: a status update was written as a draft.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_edited": "status update {title}: edit",
+  "@audit_edited": {
+    "description": "Dashboard audit trail: a status update was edited.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_posted": "status update {title}: post",
+  "@audit_posted": {
+    "description": "Dashboard audit trail: a status update was posted, or an unanswered post sent again.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_ended": "status update {title}: end",
+  "@audit_ended": {
+    "description": "Dashboard audit trail: a status update was ended.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_discarded": "status update {title}: discard",
+  "@audit_discarded": {
+    "description": "Dashboard audit trail: a status update was discarded, a draft.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "health.up": "Up",
+  "@health.up": {
+    "description": "Health: how many status updates are up, of how many can be."
+  },
+  "health.drafts": "Drafts",
+  "@health.drafts": {
+    "description": "Health: how many drafts of status updates there are."
+  },
+  "health.not_confirmed": "Not confirmed",
+  "@health.not_confirmed": {
+    "description": "Health: Discord gave no answer to a status update's post, so it may be there. After the update's title."
+  },
+  "health.gone": "Post gone",
+  "@health.gone": {
+    "description": "Health: a status update's post was deleted in Discord. After the update's title."
+  },
+  "privacy.updates.what": "Status updates, and who wrote, changed and ended them",
+  "@privacy.updates.what": {
+    "description": "Public privacy page, table of what is kept, column What."
+  },
+  "privacy.updates.why": "To keep their posts up to date",
+  "@privacy.updates.why": {
+    "description": "Public privacy page, table of what is kept, column Why: status updates."
+  },
+  "settings.title": "Status updates",
+  "@settings.title": {
+    "description": "Settings page: heading of the status updates group."
+  },
+  "settings.section.posts": "Posts",
+  "@settings.section.posts": {
+    "description": "Settings page: heading of the section with the channel of the status updates."
+  },
+  "settings.channel.label": "Channel",
+  "@settings.channel.label": {
+    "description": "Settings page: where status updates are posted."
+  },
+  "settings.channel.help": "For new posts; those that are up stay.",
+  "@settings.channel.help": {
+    "description": "Settings page: help of the status updates channel."
+  }
+}

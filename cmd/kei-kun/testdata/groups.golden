@@ -531,6 +531,38 @@
               "when": null
             },
             {
+              "key": "updates",
+              "kind": "enum",
+              "label": "Status updates",
+              "help": "Posts staff keep in one channel about what is broken.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "known issues, broken extensions, outage, incident, down, maintenance, announcement",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": true,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            },
+            {
               "key": "welcome",
               "kind": "enum",
               "label": "Welcome",
@@ -4045,6 +4077,51 @@
                 16,
                 2,
                 13
+              ],
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0,
+              "when": null
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
+      "name": "updates",
+      "module": "updates",
+      "title": "Status updates",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Posts",
+          "fields": [
+            {
+              "key": "channel",
+              "kind": "channel",
+              "label": "Channel",
+              "help": "For new posts; those that are up stay.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "search": "",
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
               ],
               "unsetOff": false,
               "protected": false,

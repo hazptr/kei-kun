@@ -55,6 +55,7 @@ func notPersonal() map[string]string {
 		"github_forms":             "issue forms",
 		"github_filing_targets":    "repositories",
 		"github_filing_revocation": "a token being revoked",
+		"status_update_names":      "extensions",
 	}
 }
 

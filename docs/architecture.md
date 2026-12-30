@@ -28,7 +28,7 @@ On start, `cmd/kei-kun/main.go`:
      and the start goes on with the same client and gateway. If it doesn't shut down in time the start fails, so
      two hosts are never live;
    logs `binding: server` with its `guild_id`, then registers the [settings](#settings) groups
-   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`, `reports`, `quotes`, `starboard`) with the registry for the bound server, storing the
+   (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`, `filing`, `tags`, `levels`, `mod`, `emoji`, `reports`, `quotes`, `starboard`, `updates`) with the registry for the bound server, storing the
    defaults of a group that has no row yet;
 5. builds the shared services and the modules, each with its settings and the parts of the Discord client it uses. A
    feature that is Off, or whose settings are invalid in the database, is replaced by a stand-in ([Module
@@ -123,6 +123,7 @@ import aren't listed: the generated queries (`<package>/internal/queries`) and `
 | `starboard` | Shows the messages and quotes with enough ⭐, or reactions with any emoji, in one channel ([starboard.md](starboard.md)). |
 | `status` | Answers `/status`. |
 | `sticky` | Keeps a message at the bottom of a channel ([sticky.md](sticky.md)). |
+| `updates` | Keeps the posts staff write in the status channel ([updates.md](updates.md)). |
 | `welcome` | Posts a tag for each new member ([welcome.md](welcome.md)). |
 | `tags` | Posts stored texts by name ([tags.md](tags.md)). |
 | `tags/carltags`, `tags/tagdate` | `tags`' readers of Carl-bot's tags and of date formats. |
@@ -447,7 +448,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 |---|---|---|
 | Host: `modlog`'s shard queues | 10,000 events, 24 MiB | 26.7 MiB |
 | Host: the chain's shard queues | 10,000 events, 24 MiB | 26.7 MiB |
-| Host: the shard queues of `botmsg`, `cmdsync`, `levels`, `quotes` and `starboard` | 10,000 events, 4 MiB each | 4.5 MiB each |
+| Host: the shard queues of `botmsg`, `cmdsync`, `levels`, `quotes`, `starboard` and `updates` | 10,000 events, 4 MiB each | 4.5 MiB each |
 | Host: the shard queue of `emoji` (reactions) | 10,000 events, 2 MiB | 2.2 MiB |
 | Host: `shadowlog`'s shard queues | 10,000 events, 4 MiB | ~0, its handlers wait for nothing |
 | Host: interactions in progress | one goroutine each, under the command's time limit | 5 MiB |
@@ -495,6 +496,7 @@ its row in the same branch. In normal use nearly all of these are close to empty
 | `starboard`: messages waiting for a look or at rest, and the queue; who gave the reactions of the two being looked at | 4000 messages, 2600 items; 4000 members each | 2 MiB |
 | `starboard`: the posts that are up | 10 more an hour at most, 110 bytes each, and 8 while their originals are read again | 9 MiB a year at that rate, measured; 1 MiB at 20 a day |
 | `starboard`: copies of emoji, those that can't be copied, and the one being made | 2000 copies, 2000 emoji; 1 image of 256 KiB, encoded once more | 2 MiB |
+| `updates`: the updates that are up or still to be removed, while their posts are compared; what was tried and waits | 50 up; three texts of 2000 units each | 1 MiB |
 | `reports`: messages waiting for their form, and the limits | 50 messages, 1000 reports | 2 MiB |
 | `tags`: every tag, swapped whole on a reload | 1000 tags, 11,000 names | 8 MiB; 16 MiB during a reload |
 | `tags`: cooldowns and paused channels | 1000 channels each | 1 MiB |

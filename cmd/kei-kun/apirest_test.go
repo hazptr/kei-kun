@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/emoji"
+	"github.com/hazptr/kei-kun/internal/updates"
 )
 
 // The people of a server the commands act in.
@@ -32,7 +33,7 @@ const (
 func startServer(t *testing.T) (*shadowHost, kk) {
 	t.Helper()
 	get := socketEnv(t)
-	s := startSocketHost(t, get, "mod", emoji.Name, botmsg.Name, "github")
+	s := startSocketHost(t, get, "mod", emoji.Name, botmsg.Name, updates.Name, "github")
 	g := discord.Guild{ID: discordtest.GuildID, OwnerID: 1215000000000000200}
 	roles := []discord.Role{
 		{ID: g.ID, GuildID: g.ID, Name: "@everyone", Permissions: discord.PermissionViewChannel | discord.PermissionSendMessages},
@@ -362,6 +363,34 @@ func TestCLIBotMessage(t *testing.T) {
 	k.refused(1, "already_sent", "", "botmsg", "add", "--channel", "channel:chat", "--content", "Other", "--id", id)
 	s.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusBadGateway, 0))
 	k.refused(1, "it may not be there: confirmed: false", "", "botmsg", "add", "--channel", "channel:chat", "--content", "Lost")
+}
+
+// TestCLIStatusUpdate: an update is written, posted, edited and ended; a post without an answer fails the command.
+func TestCLIStatusUpdate(t *testing.T) {
+	t.Parallel()
+	s, k := startServer(t)
+	id := "5f0c6f0e-a7e5-4f0b-8a55-f0c6f0ea7e54"
+	k.ok("updates", "add", "--id", id, "--title", "Down", "--text", "Search is down", "--publish=false")
+	k.refused(1, "No channel set.", "", "updates", "post", id)
+	if code, _, errOut := cli(t, k.get, "set", "updates", "channel", shadowChat.String()); code != 0 {
+		t.Fatal(errOut)
+	}
+	k.ok("updates", "post", id)
+	if got := s.rest.Created(); !strings.HasPrefix(got[len(got)-1].Message.Content, "## Down\nSearch is down\n-# Updated ") {
+		t.Errorf("posted %+v", got[len(got)-1].Message)
+	}
+	k.ok("updates", "edit", id, "--title", "Search down")
+	k.refused(2, "--yes", "", "updates", "end", id)
+	k.ok("updates", "end", id, "--yes")
+	if n := s.count(t, `SELECT count(*) FROM status_updates WHERE NOT publish`); n != 1 {
+		t.Errorf("%d updates that aren't to be published", n)
+	}
+	k.ok("updates", "add", "--title", "Up", "--text", "Search is back")
+	if n := s.count(t, `SELECT count(*) FROM status_updates WHERE publish`); n != 1 {
+		t.Errorf("%d updates to be published, want the one written without --publish", n)
+	}
+	s.rest.Fail(discordtest.MethodCreateMessage, discordtest.RESTError(http.StatusBadGateway, 0))
+	k.refused(1, "it may not be there: status: not_confirmed", "", "updates", "post", id)
 }
 
 // TestCLIToken: a GitHub token comes from standard input alone, and no output, error, log or audit row has it.

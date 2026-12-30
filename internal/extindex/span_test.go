@@ -176,8 +176,10 @@ func TestListedAt(t *testing.T) {
 		t.Errorf("updated = %+v, want since %v", out, current)
 	}
 	serve(alpha(6, "Alpha Two"))
-	if l := listing("org.example.alpha"); l != out {
-		t.Errorf("renamed = %+v, want %+v", l, out)
+	renamed := out
+	renamed.Name = "Alpha Two"
+	if l := listing("org.example.alpha"); l != renamed {
+		t.Errorf("renamed = %+v, want %+v", l, renamed)
 	}
 	serve(alpha(5, "Alpha"))
 	if l := listing("org.example.alpha"); l.Code != 5 || !l.At.IsZero() || !l.Since.IsZero() {

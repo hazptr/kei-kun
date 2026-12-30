@@ -556,7 +556,7 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 }
 
 const listed = `-- name: Listed :many
-SELECT url, pkg, code, version, top_code, top_at, top_since, first_at
+SELECT url, pkg, name, langs, code, version, top_code, top_at, top_since, first_at
 FROM extindex_packages
 WHERE guild_id = $1 AND pkg = ANY($2::text[]) AND removed_at IS NULL
 ORDER BY pkg, url
@@ -570,6 +570,8 @@ type ListedParams struct {
 type ListedRow struct {
 	Url      string
 	Pkg      string
+	Name     string
+	Langs    []string
 	Code     int64
 	Version  string
 	TopCode  int64
@@ -578,7 +580,7 @@ type ListedRow struct {
 	FirstAt  time.Time
 }
 
-// Where the packages pkgs are listed, with their versions.
+// Where the packages pkgs are listed, with their names and versions.
 func (q *Queries) Listed(ctx context.Context, db DBTX, arg ListedParams) ([]ListedRow, error) {
 	rows, err := db.Query(ctx, listed, arg.GuildID, arg.Pkgs)
 	if err != nil {
@@ -591,6 +593,8 @@ func (q *Queries) Listed(ctx context.Context, db DBTX, arg ListedParams) ([]List
 		if err := rows.Scan(
 			&i.Url,
 			&i.Pkg,
+			&i.Name,
+			&i.Langs,
 			&i.Code,
 			&i.Version,
 			&i.TopCode,

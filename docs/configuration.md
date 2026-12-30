@@ -62,7 +62,7 @@ language and bot profile; access's, `access.Settings`: staff roles; anti-spam's,
 ## Settings in the database
 
 - Each group (`shared`, `access`, `modules`, `antispam`, `modlog`, `extensions`, `extannounce`, `extlookup`, `github`,
-  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`, `reports`, `quotes`, `starboard`) is one JSON document per guild in `guild_settings`, with a revision (a number each
+  `filing`, `tags`, `welcome`, `levels`, `mod`, `emoji`, `reports`, `quotes`, `starboard`, `updates`) is one JSON document per guild in `guild_settings`, with a revision (a number each
   write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   first start, an upgrade, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`, `upgrade`), when, and the
@@ -498,6 +498,7 @@ is ignored; both are logged at start and listed on the Overview, and never stop 
 | `modules` `reports` | `off` | `off`, `on` | Reports: `/report` and *Report to staff* ([reports.md](reports.md)). |
 | `modules` `quotes` | `off` | `off`, `on` | Quotes: *Quote* and `/quotes` ([quotes.md](quotes.md)). Off leaves the quotes up. |
 | `modules` `starboard` | `off` | `off`, `shadow`, `on` | Starboard; Shadow counts the stars and logs what it would post ([starboard.md](starboard.md#modes)). Off leaves the posts up. |
+| `modules` `updates` | `off` | `off`, `on` | Status updates: staff keep posts in one channel ([updates.md](updates.md)). Off leaves the posts up; drafts can be written meanwhile. |
 
 The rows follow the group's order on the page; the help texts are the dashboard's. What a module in Shadow
 would have done is listed on the dashboard for 14 days ([shadowlog.md](shadowlog.md)); that has no settings.
@@ -575,6 +576,14 @@ The `starboard` group ([starboard.md](starboard.md#setting-up)) starts at its de
 | `starboard` `reactions` | `star` | `star`, `any` | *Reactions*. `star`: only ⭐ counts. `any`: every emoji, each member once. For new posts. |
 | `starboard` `stars_needed` | `5` | 1 to 50 | *Stars needed*: how many members reacted. For new posts. |
 | `starboard` `ignored_channels` | none | at most 25 | *Ignored channels*. Nothing is shown from them, nor from their threads. |
+
+## Status updates
+
+The `updates` group ([updates.md](updates.md)) starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `updates` `channel` | none | text or announcement channel | *Channel*: where new updates are posted. Those that are up stay where they are. Nothing can be posted without one. |
 
 ## Levels
 

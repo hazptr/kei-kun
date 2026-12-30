@@ -431,7 +431,6 @@ describe("a message that isn't confirmed", () => {
     const { api, sent } = botmsgApi({ [one]: unsure() }, () => answer.promise);
     const { user } = render(api, page);
     await screen.findByText("Not confirmed");
-    screen.getByText("It may have been posted.");
     expectSealed();
     await user.click(button("Send if missing"));
     await waitFor(() => expect(button("Send if missing").disabled).toBe(true));

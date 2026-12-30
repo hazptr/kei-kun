@@ -676,21 +676,21 @@ func TestOffPages(t *testing.T) {
 	}
 }
 
-// TestOffSections: with every feature Off the dashboard has the sections of the four whose content is
+// TestOffSections: with every feature Off the dashboard has the sections of the features whose content is
 // prepared while Off, and of no other but anti-spam's cases; of the features themselves the host has stand-ins only, with
 // no command and no chain step. One with invalid settings has no section.
 func TestOffSections(t *testing.T) {
 	t.Parallel()
 	// Anti-spam's is its cases, which are there in every mode.
-	prepared := []string{"antispam", "autoresp", "levels", "starboard", "sticky", "tags"}
+	prepared := []string{"antispam", "autoresp", "levels", "starboard", "sticky", "tags", "updates"}
 	for _, tt := range []struct {
 		name    string
 		invalid func(s *botSettings)
 		want    []string
 	}{
 		{"valid", func(*botSettings) {}, prepared},
-		{"tags invalid", func(s *botSettings) { s.tags.problems = []core.FieldError{core.ErrText("tags.prefix", "bad")} }, []string{"antispam", "autoresp", "levels", "starboard", "sticky"}},
-		{"levels invalid", func(s *botSettings) { s.levels.problems = []core.FieldError{core.ErrText("levels.x", "bad")} }, []string{"antispam", "autoresp", "starboard", "sticky", "tags"}},
+		{"tags invalid", func(s *botSettings) { s.tags.problems = []core.FieldError{core.ErrText("tags.prefix", "bad")} }, []string{"antispam", "autoresp", "levels", "starboard", "sticky", "updates"}},
+		{"levels invalid", func(s *botSettings) { s.levels.problems = []core.FieldError{core.ErrText("levels.x", "bad")} }, []string{"antispam", "autoresp", "starboard", "sticky", "tags", "updates"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

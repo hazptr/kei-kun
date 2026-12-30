@@ -53,6 +53,7 @@ const whileOff: readonly string[] = [
   "starboard",
   "sticky",
   "tags",
+  "updates",
 ];
 
 /** Who is signed in, with `features` and every section but those of the features that are Off or
@@ -84,6 +85,7 @@ const titles: Readonly<Record<string, string>> = {
   autoresp: "Auto responses",
   sticky: "Sticky messages",
   botmsg: "Bot messages",
+  updates: "Status updates",
   welcome: "Welcome",
   levels: "Levels",
   github: "GitHub",

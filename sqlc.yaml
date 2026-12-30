@@ -185,3 +185,10 @@ sql:
       go:
         <<: *go
         out: internal/starboard/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/updates/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/updates/internal/queries

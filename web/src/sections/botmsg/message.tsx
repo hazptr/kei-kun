@@ -281,7 +281,7 @@ function MessageEditor({ message, gone }: { readonly message: Message; readonly 
   );
 }
 
-/** Of a message whose sending had no answer: that it may be there, and the button that looks for it and else sends it. */
+/** Of a message whose sending had no answer: the button that looks for it and else sends it. */
 function SendAgain({ message }: { readonly message: Message }) {
   const api = useApi();
   const stored = useStored(messages);
@@ -301,12 +301,9 @@ function SendAgain({ message }: { readonly message: Message }) {
   return (
     <div className="flex flex-col gap-3">
       {send.isError && <Problem error={send.error} />}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm">{t("botmsg.noAnswer")}</p>
-        <Button size="sm" disabled={send.isPending} onClick={press}>
-          {t("botmsg.sendAgain")}
-        </Button>
-      </div>
+      <Button size="sm" className="self-end" disabled={send.isPending} onClick={press}>
+        {t("botmsg.sendAgain")}
+      </Button>
       {confirmPing.dialog}
     </div>
   );

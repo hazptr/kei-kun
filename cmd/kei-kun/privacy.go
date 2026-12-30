@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/updates"
 	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
@@ -73,6 +74,7 @@ func privacyParts(cfg Config, set botSettings, fb *featureBuild) []privacy.Part 
 		part(fb.built["tags"], tags.Privacy),
 		part(fb.built[sticky.Name], sticky.Privacy),
 		part(fb.built[botmsg.Name], botmsg.Privacy),
+		part(fb.built[updates.Name], updates.Privacy),
 		part(fb.built[welcome.Name], welcome.Privacy),
 		part(images || logs, func() core.Privacy { return imagetext.Privacy(images, logs) }),
 		part(fb.built[emoji.Name], declared(set.emoji.src, emoji.DefaultSettings, emoji.Privacy)),

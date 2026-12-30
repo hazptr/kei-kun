@@ -97,7 +97,7 @@ func TestCLICommands(t *testing.T) {
 		{[]string{"tags", "list", "--by", ""}, "", 2, "--by: want one user ID"},
 		{[]string{"mod", "warn", "1"}, "", 2, `no command "mod …"`},
 		{[]string{"serve"}, "", 2, "no command \"serve\""},
-		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, levels, "},
+		{[]string{"--help"}, "", 0, "commands: tags, autoresp, sticky, updates, levels, "},
 	} {
 		if code, out, errOut := k.run(tt.stdin, tt.args...); code != tt.code || !strings.Contains(out+errOut, tt.want) || (code == 0) != (errOut == "") {
 			t.Errorf("%q = %d\n%s%s\nwant %d, %q", tt.args, code, out, errOut, tt.code, tt.want)
@@ -600,8 +600,8 @@ func TestEveryEditByValue(t *testing.T) {
 			editByValue(t, c, table, answer.Interface(), valuesOf(t, req.Interface()))
 		}
 	}
-	// autoresp and sticky edit and enabled, tags, botmsg, emoji and access edit, mod cases reason, levels cards set
-	if edits != 10 {
+	// autoresp and sticky edit and enabled, tags, botmsg, emoji and access edit, updates edit and post, mod cases reason, levels cards set
+	if edits != 12 {
 		t.Errorf("%d edits", edits)
 	}
 }

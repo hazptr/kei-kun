@@ -11,6 +11,7 @@ import * as mod from "@/sections/mod/fixtures";
 import * as shadowlog from "@/sections/shadowlog/fixtures";
 import * as sticky from "@/sections/sticky/fixtures";
 import * as tags from "@/sections/tags/fixtures";
+import * as updates from "@/sections/updates/fixtures";
 import { ana, answering, apiError, bare, me, pass, person, renderApp, status } from "@/test/app";
 import {
   channels,
@@ -119,6 +120,9 @@ function answers(): Record<string, unknown> {
     [botmsg.list]: botmsg.sentMessages(botmsg.row()),
     [botmsg.one]: botmsg.message(),
     [`${botmsg.base}/channels`]: botmsg.channels,
+    [updates.list]: updates.rowsOf(updates.row()),
+    [updates.one]: updates.update(),
+    [`${updates.base}/channels`]: updates.channels(),
     "/api/m/emoji/emoji": emoji.managedList(),
     "/api/m/emoji/emoji/search": emoji.hotResults(),
     "/api/m/emoji/emoji/roles": emoji.roles(),
@@ -291,6 +295,9 @@ describe("a minute of each page", () => {
     ["/m/botmsg/sent", { [botmsg.list]: 6 }],
     [botmsg.page, { [botmsg.one]: 6 }],
     ["/m/botmsg/new", { [`${botmsg.base}/channels`]: 1 }],
+    ["/m/updates/up", { [updates.list]: 6 }],
+    [updates.page, { [updates.one]: 6, [`${updates.base}/channels`]: 1 }],
+    ["/m/updates/new", { [`${updates.base}/channels`]: 1 }],
     ["/m/emoji/list", { "/api/m/emoji/emoji": 1 }],
     ["/m/emoji/vote", { "/api/m/emoji/suggestions": 6 }],
     ["/m/github/issues", { "/api/m/github/filings": 6 }],

@@ -49,6 +49,9 @@ in Go with Postgres, as one container.
   default, with a shadow mode.
 - **Bot messages** ([docs](docs/botmsg.md)): staff write a text or an embed on the dashboard and the bot posts it in a
   channel they can write in. It can ping one role, and be edited, copied and deleted later. Off by default.
+- **Status updates** ([docs](docs/updates.md)): staff keep posts about what is broken in one channel, written on the
+  dashboard, changed in place, published to following servers and taken down when it is over. The last line has the versions of the
+  extensions a post is about. Off by default.
 - **Welcome** ([docs](docs/welcome.md)): one of the server's tags posted for each new member, once they accepted
   the rules where the server asks for that, at most 10 in 10 minutes. Off by default, with a shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
@@ -105,7 +108,7 @@ live: [docs/setup.md](docs/setup.md).
 - [The command line](docs/cli.md): the dashboard's commands from a shell
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
-  [sticky messages](docs/sticky.md), [bot messages](docs/botmsg.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md), [quotes](docs/quotes.md), [starboard](docs/starboard.md),
+  [sticky messages](docs/sticky.md), [bot messages](docs/botmsg.md), [status updates](docs/updates.md), [welcome](docs/welcome.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md), [reports](docs/reports.md), [quotes](docs/quotes.md), [starboard](docs/starboard.md),
   [text in images and logs](docs/imagetext.md), [levels](docs/levels.md), their [cards](docs/cards.md), [GitHub](docs/github.md),
   [issue filing](docs/filing.md), [extensions](docs/extensions.md),
   [extension announcements](docs/extannounce.md) and the [shadow log](docs/shadowlog.md)

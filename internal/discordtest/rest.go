@@ -29,6 +29,8 @@ const (
 	MethodCreateMessage = "CreateMessage"
 	MethodUpdateMessage = "UpdateMessage"
 	MethodDeleteMessage = "DeleteMessage"
+	// MethodCrosspostMessage publishes a message of an announcement channel.
+	MethodCrosspostMessage = "CrosspostMessage"
 	// MethodBulkDeleteMessages deletes 2 to 100 messages of one channel.
 	MethodBulkDeleteMessages = "BulkDeleteMessages"
 	MethodAddBan             = "AddBan"
@@ -558,6 +560,29 @@ func (r *Rest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.Req
 	delete(r.msgs, messageID)
 	r.mu.Unlock()
 	return nil
+}
+
+// ErrAlreadyCrossposted is the 400 Discord answers for a message that is published already.
+var ErrAlreadyCrossposted = restError(http.StatusBadRequest, rest.JSONErrorCodeMessageAlreadyCrossposted)
+
+// CrosspostMessage records the call and flags the message the fake holds as published; ErrUnknownMessage without
+// one, ErrAlreadyCrossposted the second time.
+func (r *Rest) CrosspostMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
+	if err := r.record(Call{Method: MethodCrosspostMessage, ChannelID: channelID, MessageID: messageID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.msgs[messageID]
+	switch {
+	case !ok:
+		return nil, ErrUnknownMessage
+	case m.Flags.Has(discord.MessageFlagCrossposted):
+		return nil, ErrAlreadyCrossposted
+	}
+	m.Flags = m.Flags.Add(discord.MessageFlagCrossposted)
+	r.msgs[messageID] = m
+	return &m, nil
 }
 
 // GetMessage records the read and returns the message the fake holds, or ErrUnknownMessage.

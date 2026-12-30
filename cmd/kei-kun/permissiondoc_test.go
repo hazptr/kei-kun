@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/starboard"
 	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/updates"
 	"github.com/hazptr/kei-kun/internal/welcome"
 )
 
@@ -46,10 +47,10 @@ type permissionUse struct {
 func permissionUses() []permissionUse {
 	return []permissionUse{
 		{discord.PermissionViewChannel, "seeing the channels it logs, watches and posts in; channel actions"},
-		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; the starboard; tags, auto responses, sticky and bot messages, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
+		{discord.PermissionSendMessages, "log posts; reports; answers; quotes; the starboard; tags, auto responses, sticky and bot messages, status updates, welcomes, announcements; the honeypot notice; votes on emoji; `/lock`"},
 		{discord.PermissionEmbedLinks, "the embeds of those messages"},
 		{discord.PermissionAttachFiles, "transcripts of bulk deletes; the honeypot notice's card; answers with files; quotes; long announcements"},
-		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, the message of a quote, the messages with stars and who gave them, and a bot message whose sending had no answer; the honeypot notice; the result of a vote on emoji"},
+		{discord.PermissionReadMessageHistory, "replying to a message; finding a message's report, the messages of `/purge`, the message of a quote, the messages with stars and who gave them, a bot message or status update whose sending had no answer, and whether a status update is still there; the honeypot notice; the result of a vote on emoji"},
 		{discord.PermissionSendMessagesInThreads, "answers, quotes, tags, auto responses and announcements in threads; `/lock`"},
 		{discord.PermissionCreatePublicThreads, "`/lock`: a bot can only change the permissions it has"},
 		{discord.PermissionCreatePrivateThreads, "`/lock`, the same"},
@@ -138,7 +139,7 @@ func TestModulePermissions(t *testing.T) {
 	modules := map[string]core.Permissioned{
 		"mod": (*mod.Module)(nil), "modlog": (*modlog.Module)(nil), "antispam": (*antispam.Module)(nil),
 		"tags": (*tags.Module)(nil), autoresp.Name: (*autoresp.Module)(nil), sticky.Name: (*sticky.Module)(nil),
-		botmsg.Name:  (*botmsg.Module)(nil),
+		botmsg.Name: (*botmsg.Module)(nil), updates.Name: (*updates.Module)(nil),
 		welcome.Name: (*welcome.Module)(nil), "levels": (*levels.Module)(nil), "github": (*github.Module)(nil),
 		extannounce.Name: (*extannounce.Module)(nil), extlookup.Name: (*extlookup.Module)(nil), emoji.Name: (*emoji.Module)(nil),
 		reports.Name: (*reports.Module)(nil), quotes.Name: (*quotes.Module)(nil), starboard.Name: (*starboard.Module)(nil),
