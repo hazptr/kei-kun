@@ -153,14 +153,41 @@ type rendered struct {
 	hash    string // over all of it but form and login
 }
 
-// render writes d's issue as it would be sent now. An error is issueform's: too long.
-func (s *Service) render(sh *sheet, d *draft, a *account, member issueform.Reporter) (*rendered, error) {
-	r := &rendered{target: sh.target, form: sh.name, account: a.id, login: a.login, repeat: d.repeat()}
+// entry is what d is filed under. It is worked out once in a step and passed on: what the extensions are
+// called can change at any time.
+type entry struct {
+	title   string          // not neutralised yet
+	written issueform.Issue // without mark, number and reporter; empty when it can't be written
+}
+
+// entry puts the name of the extension that d's answers name before its title, unless the title names it,
+// was set in the preview, belongs to a form with one of its own, or gets too long.
+func (s *Service) entry(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (entry, error) {
+	report := issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)}
+	written, err := sh.form.Write(report)
+	typed := entry{title: d.title, written: written}
+	if err != nil || d.titleKept || strings.TrimSpace(sh.form.Title) != "" {
+		return typed, nil //nolint:nilerr // render says what is wrong
+	}
+	name, err := s.Index.Extension(ctx, q, &Look{Repo: sh.target.id, Title: d.title, Body: written.Body})
+	if err != nil || name == "" {
+		return typed, err //nolint:wrapcheck // named by the index
+	}
+	report.Title = name + ": " + strings.TrimSpace(d.title)
+	if written, err = sh.form.Write(report); err != nil {
+		return typed, nil //nolint:nilerr // too long with the name, as it is or once neutralised
+	}
+	return entry{title: report.Title, written: written}, nil
+}
+
+// render writes d's issue under title as it would be sent now. An error is issueform's: too long.
+func (s *Service) render(sh *sheet, d *draft, title string, a *account, member issueform.Reporter) (*rendered, error) {
+	r := &rendered{target: sh.target, form: sh.name, account: a.id, login: a.login, repeat: d.repeat(title)}
 	if s.Settings.Current().ShowReporter {
 		r.member = member
 	}
 	issue, err := sh.form.Write(issueform.Report{
-		Title: d.title, Answers: sh.form.Answers(d.kept), Mark: d.mark, Number: d.number, Reporter: r.member,
+		Title: title, Answers: sh.form.Answers(d.kept), Mark: d.mark, Number: d.number, Reporter: r.member,
 	})
 	if err != nil {
 		return nil, err //nolint:wrapcheck // read by the caller

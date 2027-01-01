@@ -3,12 +3,16 @@ package github
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 )
@@ -79,12 +83,11 @@ func (s *Similar) Similar(ctx context.Context, q db.DBTX, l *filing.Look) (found
 // a hint takes: in the answer of the repository's form fields (named), else in its title, where an everyday
 // word may read as a name. None while the repository's issues aren't tied to extensions.
 func (s *Similar) sameExtension(repo string, l *filing.Look) (numbers []int32, named bool) {
-	set, snap := s.settings.Current(), s.issues.Current()
-	conf, ok := set.repository(repo)
-	if !ok || conf.Match != MatchOn {
+	snap := s.issues.Current()
+	pkgs, tied := s.answered(snap, repo, l.Body)
+	if !tied {
 		return nil, false
 	}
-	pkgs := snap.Find(formValue(l.Body, conf.Labels()))
 	named = len(pkgs) > 0 && len(pkgs) <= maxHintExtensions
 	if !named {
 		if pkgs = snap.Find(l.Title); len(pkgs) > maxHintExtensions {
@@ -95,6 +98,49 @@ func (s *Similar) sameExtension(repo string, l *filing.Look) (numbers []int32, n
 		numbers = append(numbers, snap.Open(p, repo)...)
 	}
 	return numbers, named
+}
+
+// answered are the extensions of snap that body names in the answer of repository repo's form fields. tied is
+// false while the repository's issues aren't tied to extensions.
+func (s *Similar) answered(snap *extissues.Snapshot, repo, body string) (pkgs []string, tied bool) {
+	set := s.settings.Current()
+	conf, ok := set.repository(repo)
+	if !ok || conf.Match != MatchOn {
+		return nil, false
+	}
+	return snap.Find(formValue(body, conf.Labels())), true
+}
+
+// Extension implements filing.Index. Packages of one display name count as one extension. A name too short
+// for the matcher is seen in a title that starts with it; one longer than a snapshot keeps isn't given.
+func (s *Similar) Extension(ctx context.Context, q db.DBTX, l *filing.Look) (string, error) {
+	r, _, err := s.indexed(ctx, q, l.Repo)
+	if err != nil || r == nil {
+		return "", err
+	}
+	snap := s.issues.Current()
+	pkgs, _ := s.answered(snap, r.Repo, l.Body)
+	if len(pkgs) == 0 {
+		return "", nil
+	}
+	name, _ := snap.Name(pkgs[0])
+	key, title := extmatch.Normalize(name), extmatch.Normalize(l.Title)
+	same := func(pkg string) bool {
+		n, _ := snap.Name(pkg)
+		return extmatch.Normalize(n) == key
+	}
+	for _, p := range pkgs[1:] {
+		if !same(p) {
+			return "", nil
+		}
+	}
+	if slices.ContainsFunc(snap.Find(l.Title), same) || strings.HasPrefix(title+" ", key+" ") {
+		return "", nil
+	}
+	if utf8.RuneCountInString(name) > extissues.MaxName {
+		return "", nil
+	}
+	return name, nil
 }
 
 // Unsearched implements filing.Index.

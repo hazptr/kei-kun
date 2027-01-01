@@ -74,6 +74,8 @@ const (
 	pathPick  = "/filing/pick"
 	pathPage  = "/filing/page/"
 	pathOpen  = "/filing/open/"
+	pathEdit  = "/filing/edit/"
+	pathTitle = "/filing/title/"
 	pathCard  = "/filing/card/"
 	pathThis  = "/filing/this/"
 	pathNext  = "/filing/next/"
@@ -186,13 +188,16 @@ func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) vi
 	return view{embed: &embed, rows: rows}
 }
 
-// previewView is the issue as it will be sent. searched: likely duplicates were looked for.
-func previewView(pr *i18n.Printer, r *rendered, d *draft, searched bool) view {
+// previewView is the issue as it will be sent, under title. searched: likely duplicates were looked for.
+func previewView(pr *i18n.Printer, r *rendered, d *draft, title string, searched bool) view {
 	_, body, _ := strings.Cut(r.issue.Body, "\n") // the mark is for the bot
 	shown, left := issueform.Excerpt(body, maxShown)
 	lines := []string{pr.Text(msgPreviewPublic(discordfmt.Escape(r.login))), pr.Text(msgPreviewUnnamed())}
 	if m := &r.member; m.Username != "" {
 		lines[1] = pr.Text(msgPreviewNamed(discordfmt.Inline(m.Name), discordfmt.Inline(m.Username)))
+	}
+	if title != d.title {
+		lines = append(lines, pr.Text(msgPreviewTyped(discordfmt.Inline(d.title))))
 	}
 	if discordFile.MatchString(r.issue.Body) {
 		lines = append(lines, pr.Text(msgPreviewDiscordFiles()))
@@ -214,6 +219,7 @@ func previewView(pr *i18n.Printer, r *rendered, d *draft, searched bool) view {
 	v.embed = &embed
 	v.rows = buttonRows(
 		discord.NewSuccessButton(pr.Text(msgButtonSubmit()), idPrefix+pathSend+d.id+"/"+r.hash),
+		discord.NewSecondaryButton(pr.Text(msgButtonTitle()), idPrefix+pathEdit+d.id),
 		discord.NewSecondaryButton(pr.Text(msgButtonEdit()), idPrefix+pathCard+d.id), dropButton(pr, d))
 	return v
 }

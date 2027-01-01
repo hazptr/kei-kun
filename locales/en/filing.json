@@ -600,6 +600,10 @@
   "@button.edit": {
     "description": "Discord, /issue new: button that goes back to the form's pages."
   },
+  "button.title": "Edit title",
+  "@button.title": {
+    "description": "Discord, /issue new: button that changes the title the issue is filed under, and the title of the form it opens."
+  },
   "duplicates.title": "Possible duplicates",
   "@duplicates.title": {
     "description": "Discord, /issue new: heading of the list of issues that may be about the same."
@@ -652,6 +656,15 @@
         "type": "String"
       },
       "username": {
+        "type": "String"
+      }
+    }
+  },
+  "preview.typed": "Your title: {title}",
+  "@preview.typed": {
+    "description": "Discord, /issue new: line of the preview when the issue is filed under another title; {title} is the one the member typed.",
+    "placeholders": {
+      "title": {
         "type": "String"
       }
     }

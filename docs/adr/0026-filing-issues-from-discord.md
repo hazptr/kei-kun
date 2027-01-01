@@ -74,7 +74,9 @@ The forms are read from the repository, as GitHub's own page does, and offered o
 or renamed one starts off.
 
 - **Nothing is cut silently and nothing answered for the member.** A long option is numbered with its full text above it. A
-  box is never ticked. A form that can't be shown whole within Discord's limits isn't offered, and the page says why.
+  box is never ticked. One thing is added to what the member typed: the extension's name before the title, taken from the
+  member's own answer and shown with the typed title before *Submit* (§5). A form that can't be shown whole within Discord's
+  limits isn't offered, and the page says why.
 - A hidden element, whose label is only a comment, isn't asked and keeps its default.
 - What a form may contain is bounded before it is searched, since it comes from outside.
 
@@ -86,12 +88,19 @@ A form, its pages, likely duplicates if there are any, a preview, done.
 anything has changed since, the new preview is shown instead. What is stored then is that text, so a setting changed later
 changes no waiting issue.
 
+**The title is asked first, before the member has described anything**, and often doesn't say which extension it is about. So
+the extension's name is put before it when the form's own field names exactly one and the title doesn't. No word of the
+member's is replaced or removed, and a title the member sets in the preview is left alone. The preview, the issue and
+the checks for the same title and text use the title that is filed. The search for likely duplicates uses the typed one: it
+takes issues that share half of a title's words, and those of the name would count.
+
 A member has one draft, kept for 48 hours. Its buttons are looked up with the presser's own ID, so nobody opens another's.
 
 ### 6. What is written
 
-The body is exactly what GitHub's own form writes, so that the project's automation reads it the same way. Before the first
-heading stand the filing's mark, 128 random bits in a comment, and its number.
+The title is the member's, with the extension's name before it where §5 adds it; a form with a title of its own keeps that
+untouched. The body is exactly what GitHub's own form writes, so that the project's automation reads it the same way. Before
+the first heading stand the filing's mark, 128 random bits in a comment, and its number.
 
 - **The reporter's name is left out by default**: on a public page it is indexed and outlives their stay. The number leads
   staff to the member. A server that shows it shows all that finds the member again: the server's name for them, the

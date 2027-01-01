@@ -167,6 +167,71 @@ func TestSimilarExtension(t *testing.T) {
 	look("extension issues off", title, scans, "7 8-completed")
 }
 
+// TestExtensionName: the name to put before a title is the one extension's that the form's field names,
+// unless the title names it already.
+func TestExtensionName(t *testing.T) {
+	t.Parallel()
+	e := newSearchEnv(t, "tok")
+	e.repo(appRepo, appID, "Example-Org/App", stateOK)
+	long := "Example " + strings.Repeat("Long ", 12) + "Name"
+	issues, set := extissues.New(), &settingstest.Live[Settings]{}
+	conf := func(match MatchMode) Settings {
+		s := validSettings()
+		s.Repositories = []Repository{{Repo: appRepo, Match: match, FormFields: "Source|Extension"}}
+		return s
+	}
+	set.Set(conf(MatchOn))
+	s := NewSimilar(set, issues, testGuild, "tok")
+	const title = "Http 403 error"
+	check := func(what string, s *Similar, title, field, want string) {
+		t.Helper()
+		got, err := s.Extension(t.Context(), e.pool, &filing.Look{Repo: appID, Title: title, Body: "### Extension\n\n" + field + "\n\n### Steps\n\nOther Reader works"})
+		if err != nil || got != want {
+			t.Errorf("%s: %q, %v; want %q", what, got, err, want)
+		}
+	}
+	e.synced(appRepo)
+	check("no catalog", s, title, "Example Scans", "")
+	issues.Publish(extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{
+		{Pkg: "example.scans", Names: []string{"Example Scans"}},
+		{Pkg: "example.reader", Names: []string{"Other Reader", "Reader Mirror"}},
+		{Pkg: "example.twin.one", Names: []string{"Twin Site", "First Site"}},
+		{Pkg: "example.twin.two", Names: []string{"Twin Site"}},
+		{Pkg: "example.short", Names: []string{"ABC", "ABC Comics"}},
+		{Pkg: "example.ignored", Names: []string{"Ignored Site"}},
+		{Pkg: "example.long", Names: []string{long}},
+	}, []string{"Ignored Site"}), true))
+	for _, tt := range []struct{ name, title, field, want string }{
+		{"one", title, "example scans 1.4.2", "Example Scans"},
+		{"by another of its names", title, "Reader Mirror", "Other Reader"},
+		{"two", title, "Example Scans, Other Reader", ""},
+		{"none", title, "my phone", ""},
+		{"no answer", title, "_No response_", ""},
+		{"ignored", title, "Ignored Site", ""},
+		{"twins", title, "Twin Site", "Twin Site"},
+		{"twins, in the title", "Twin Site: 403", "First Site", ""},
+		{"in the title", "Chapters of Example Scans missing", "Example Scans", ""},
+		{"in the title, another spelling", "examplescans is down", "Example Scans", ""},
+		{"in the title, by another name", "Reader Mirror is down", "Other Reader", ""},
+		{"the title names another", "Other Reader is down", "Example Scans", "Example Scans"},
+		{"part of the name in the title", "Example is down", "Example Scans", "Example Scans"},
+		{"short, first in the title", "abc: no pages", "ABC Comics", ""},
+		{"short, all of the title", "ABC", "ABC Comics", ""},
+		{"short, start of a word", "Abcess", "ABC Comics", "ABC"},
+		{"longer than is kept", title, long, ""},
+	} {
+		check(tt.name, s, tt.title, tt.field, tt.want)
+	}
+	check("no token", NewSimilar(set, issues, testGuild, ""), title, "Example Scans", "")
+	set.Set(conf(MatchOff))
+	check("extension issues off", s, title, "Example Scans", "")
+	set.Set(conf(MatchOn))
+	if _, err := e.pool.Exec(t.Context(), `UPDATE github_repos SET since = NULL WHERE repo = $1`, appRepo); err != nil {
+		t.Fatal(err)
+	}
+	check("first sync", s, title, "Example Scans", "")
+}
+
 func TestSimilarUnsearched(t *testing.T) {
 	t.Parallel()
 	e := newSearchEnv(t, "tok")

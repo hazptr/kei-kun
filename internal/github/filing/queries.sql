@@ -124,13 +124,13 @@ RETURNING login;
 SELECT pg_advisory_xact_lock(hashtextextended('github_filings', sqlc.arg(guild_id)::bigint));
 
 -- name: DraftOf :one
-SELECT id, repo_id, file, title, answers, number, mark, passed
+SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND updated_at > sqlc.arg(since);
 
 -- name: LockDraft :one
 -- The member's own draft of that ID, held until the transaction ends.
-SELECT id, repo_id, file, title, answers, number, mark, passed
+SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > sqlc.arg(since)
 FOR UPDATE;
@@ -141,11 +141,11 @@ FROM github_drafts
 WHERE guild_id = $1;
 
 -- name: PutDraft :exec
-INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, passed, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, title_kept, answers, passed, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title, answers = EXCLUDED.answers,
-    passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
+SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title,
+    title_kept = EXCLUDED.title_kept, answers = EXCLUDED.answers, passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
     number = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.number END,
     mark = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.mark END;
 
@@ -158,7 +158,7 @@ RETURNING number::bigint;
 
 -- name: PassDraft :execrows
 UPDATE github_drafts
-SET passed = title, updated_at = $4
+SET passed = $4, updated_at = $5
 WHERE guild_id = $1 AND user_id = $2 AND id = $3;
 
 -- name: DeleteDraft :execrows

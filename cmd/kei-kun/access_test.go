@@ -55,6 +55,7 @@ func TestEveryRouteGated(t *testing.T) {
 		"component /github/filing/card/{draft}", "component /github/filing/this/{draft}/{number}",
 		"component /github/filing/next/{draft}", "component /github/filing/pass/{draft}",
 		"component /github/filing/drop/{draft}", "component /github/filing/send/{draft}/{hash}",
+		"component /github/filing/edit/{draft}", "component /github/filing/title/{draft}",
 		"command /rank", "command /leaderboard",
 		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}", "component /levels/lb-member",
 		"component /levels/week/{week}/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",

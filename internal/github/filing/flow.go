@@ -96,6 +96,7 @@ func (s *Service) buttons() []route {
 	return []route{
 		{pathStart, s.buttonStart},
 		{pathOpen + "{" + varDraft + "}/{" + varPage + "}", s.buttonOpen},
+		{pathEdit + "{" + varDraft + "}", s.buttonTitle},
 		{pathCard + "{" + varDraft + "}", s.buttonCard},
 		{pathThis + "{" + varDraft + "}/{" + varNumber + "}", s.buttonThis},
 		{pathNext + "{" + varDraft + "}", s.buttonNext},
@@ -106,8 +107,9 @@ func (s *Service) buttons() []route {
 }
 
 const (
-	routePick = pathPick + "/{n}"
-	routePage = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
+	routePick  = pathPick + "/{n}"
+	routeTitle = pathTitle + "{" + varDraft + "}"
+	routePage  = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
 )
 
 // Components registers the buttons, the form picker and the modals on the github module's router.
@@ -117,11 +119,12 @@ func (s *Service) Components(r handler.Router) {
 	}
 	r.SelectMenuComponent(routePick, s.selectForm)
 	r.Modal(routePage, s.modalPage)
+	r.Modal(routeTitle, s.modalTitle)
 }
 
 // ComponentCaps are who may use them: everyone, each only for their own draft.
 func (s *Service) ComponentCaps() map[string]core.CapID {
-	out := map[string]core.CapID{routePick: core.Public, routePage: core.Public}
+	out := map[string]core.CapID{routePick: core.Public, routePage: core.Public, routeTitle: core.Public}
 	for _, b := range s.buttons() {
 		out[b.path] = core.Public
 	}
@@ -469,17 +472,7 @@ func (s *Service) modalPage(e *handler.ModalEvent) error {
 func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, id, ref string, data discord.ModalSubmitInteractionData) (view, error) {
 	store := func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
 		sh.take(d, data)
-		if d.size() > maxAnswers {
-			return text(pr, msgTooLong()), nil
-		}
-		ok, err := s.putDraft(ctx, q, p.id, d)
-		if err != nil {
-			return view{}, err
-		}
-		if !ok {
-			return text(pr, msgFull()), nil
-		}
-		return s.next(ctx, q, pr, p, sh, d)
+		return s.keep(ctx, q, pr, p, sh, d)
 	}
 	if id != noDraft {
 		return s.onDraft(ctx, pr, p, id, store)
@@ -508,26 +501,50 @@ func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, i
 	return v, err
 }
 
+// keep stores d as changed and shows what comes next.
+func (s *Service) keep(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+	if d.size() > maxAnswers {
+		return text(pr, msgTooLong()), nil
+	}
+	ok, err := s.putDraft(ctx, q, p.id, d)
+	if err != nil {
+		return view{}, err
+	}
+	if !ok {
+		return text(pr, msgFull()), nil
+	}
+	return s.next(ctx, q, pr, p, sh, d)
+}
+
 // next is what follows d as it is: its card while a page is missing, likely duplicates the member
 // hasn't gone past, the preview.
 func (s *Service) next(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+	en, err := s.entry(ctx, q, sh, d)
+	if err != nil {
+		return view{}, err
+	}
+	return s.nextAs(ctx, q, pr, p, sh, d, &en)
+}
+
+// nextAs is next for d filed as en.
+func (s *Service) nextAs(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, en *entry) (view, error) {
 	for _, st := range sh.steps(d) {
 		if !st.done() {
 			return cardView(pr, sh, d, core.Msg{}), nil
 		}
 	}
-	found, searched, err := s.duplicates(ctx, q, p.id, sh, d)
+	found, searched, err := s.duplicates(ctx, q, p.id, sh, d, en)
 	if err != nil {
 		return view{}, err
 	}
-	if len(found) > 0 && (d.passed == nil || *d.passed != d.title) {
+	if len(found) > 0 && (d.passed == nil || *d.passed != en.title) {
 		return duplicatesView(pr, sh, d, found), nil
 	}
-	return s.preview(ctx, q, pr, p, sh, d, searched)
+	return s.preview(ctx, q, pr, p, sh, d, en.title, searched)
 }
 
-// preview renders d for the member to agree to.
-func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, searched bool) (view, error) {
+// preview renders d under title for the member to agree to.
+func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, title string, searched bool) (view, error) {
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err != nil {
 		return view{}, err
@@ -538,11 +555,11 @@ func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *p
 	if merr := s.markDraft(ctx, q, p.id, d); merr != nil {
 		return view{}, merr
 	}
-	r, err := s.render(sh, d, &a, p.shown)
+	r, err := s.render(sh, d, title, &a, p.shown)
 	if err != nil {
 		return cardView(pr, sh, d, renderMsg(err)), nil
 	}
-	return previewView(pr, r, d, searched), nil
+	return previewView(pr, r, d, title, searched), nil
 }
 
 // renderMsg is why an issue can't be written.
@@ -553,19 +570,19 @@ func renderMsg(err error) core.Msg {
 	return msgTooLong()
 }
 
-// duplicates are issues that may be about d's: other members' of the same title, then the index's;
+// duplicates are issues that may be about d's, filed as en: other members' of the same title, then the index's
+// for the typed title, as an added name's words would count among those an issue has to share;
 // closed ones last, and only as far back as the form shows them. What the bot closed or removed since the
 // index saw it counts as that.
-func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft) (found []Duplicate, searched bool, err error) {
+func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft, en *entry) (found []Duplicate, searched bool, err error) {
 	now := s.stamp()
-	look := Look{Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))), Limit: maxLook}
+	look := Look{
+		Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))),
+		Body: en.written.Body, Limit: maxLook,
+	}
 	if sh.closedWithin > 0 {
 		after := now.Add(-sh.closedWithin)
 		look.ClosedAfter = &after
-	}
-	written, werr := sh.form.Write(issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)})
-	if werr == nil { // else the preview says what is wrong
-		look.Body = written.Body
 	}
 	similar, searched, err := s.Index.Similar(ctx, q, &look)
 	if err != nil {
@@ -575,7 +592,7 @@ func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, 
 	for i, f := range similar {
 		numbers[i] = int32(f.Number) //nolint:gosec // the index stores them as INT
 	}
-	filed, err := knownIssues(ctx, q, s.GuildID, user, sh.target.id, storable(written.Title), now.Add(-sameTitleFor), numbers)
+	filed, err := knownIssues(ctx, q, s.GuildID, user, sh.target.id, storable(en.written.Title), now.Add(-sameTitleFor), numbers)
 	if err != nil {
 		return nil, false, err
 	}
@@ -634,6 +651,43 @@ func (s *Service) buttonOpen(_ discord.ButtonInteractionData, e *handler.Compone
 	return answered(e.UpdateMessage(v.update()), "page button")
 }
 
+// buttonTitle opens the title the draft is filed under.
+func (s *Service) buttonTitle(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := s.bound(e.Ctx)
+	defer cancel()
+	var modal *discord.ModalCreate
+	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
+		en, err := s.entry(ctx, q, sh, d)
+		modal = new(titleModal(pr, d.id, en.title))
+		return view{}, err
+	})
+	if err != nil {
+		return fmt.Errorf("open title: %w", err)
+	}
+	if modal != nil {
+		return answered(e.Modal(*modal), "title button")
+	}
+	return answered(e.UpdateMessage(v.update()), "title button")
+}
+
+// modalTitle files the draft under the title submitted, as it is, and shows what comes next.
+func (s *Service) modalTitle(e *handler.ModalEvent) error {
+	pr := s.Locales.ForInteraction(e.ModalSubmitInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := s.bound(e.Ctx)
+	defer cancel()
+	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
+		d.title, d.titleKept = storable(e.Data.Text(titleID)), true
+		return s.keep(ctx, q, pr, &p, sh, d)
+	})
+	if err != nil {
+		return fmt.Errorf("store title: %w", err)
+	}
+	return answered(e.UpdateMessage(v.update()), "title")
+}
+
 // numberVar is a number in the custom ID; false when it isn't one.
 func numberVar(e *handler.ComponentEvent, name string) (int, bool) {
 	n, err := strconv.Atoi(e.Vars[name])
@@ -671,10 +725,14 @@ func (s *Service) buttonNext(_ discord.ButtonInteractionData, e *handler.Compone
 // buttonPass goes on past the duplicates shown.
 func (s *Service) buttonPass(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	return s.change(e, "file anyway", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
-		if err := s.passDraft(ctx, q, p.id, d); err != nil {
+		en, err := s.entry(ctx, q, sh, d)
+		if err != nil {
 			return view{}, err
 		}
-		return s.next(ctx, q, pr, p, sh, d)
+		if err := s.passDraft(ctx, q, p.id, d, en.title); err != nil {
+			return view{}, err
+		}
+		return s.nextAs(ctx, q, pr, p, sh, d, &en)
 	})
 }
 
@@ -830,6 +888,10 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 			return nil, cardView(pr, sh, d, core.Msg{}), nil
 		}
 	}
+	en, err := s.entry(ctx, q, sh, d)
+	if err != nil {
+		return nil, view{}, err
+	}
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err != nil {
 		return nil, view{}, err
@@ -838,7 +900,7 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 		return nil, text(pr, msgFormGone()), nil
 	}
 	if d.number != 0 {
-		r, rerr := s.render(sh, d, &a, p.shown)
+		r, rerr := s.render(sh, d, en.title, &a, p.shown)
 		if rerr != nil {
 			return nil, cardView(pr, sh, d, renderMsg(rerr)), nil
 		}
@@ -846,10 +908,10 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 			return r, view{}, nil
 		}
 	}
-	_, searched, err := s.duplicates(ctx, q, p.id, sh, d)
+	_, searched, err := s.duplicates(ctx, q, p.id, sh, d, &en)
 	if err != nil {
 		return nil, view{}, err
 	}
-	v, err := s.preview(ctx, q, pr, p, sh, d, searched)
+	v, err := s.preview(ctx, q, pr, p, sh, d, en.title, searched)
 	return nil, v, err
 }

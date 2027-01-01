@@ -499,13 +499,20 @@ func TestOthersDraft(t *testing.T) {
 	e.ready()
 	preview := e.write(alice, "Mine", "secret")
 	card := e.press(alice, preview.buttons["Edit"])
-	for _, id := range []string{preview.buttons["Submit"], preview.buttons["Edit"], card.buttons["Page 1"], preview.buttons["Discard"]} {
+	title := e.press(alice, preview.buttons["Edit title"]).modal
+	if got := e.fill(bob, title, true, "Bob's"); got.text != "Draft expired." {
+		t.Errorf("title set by another member: %+v", got)
+	}
+	for _, id := range []string{preview.buttons["Submit"], preview.buttons["Edit title"], preview.buttons["Edit"], card.buttons["Page 1"], preview.buttons["Discard"]} {
 		if got := e.press(bob, id); strings.Contains(got.text, "Mine") || got.modal != nil {
 			t.Errorf("%s: %+v", id, got)
 		}
 	}
 	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Sending." {
 		t.Errorf("the owner's: %q", got.text)
+	}
+	if got := e.states(); len(got) != 1 || got["Mine"] == "" {
+		t.Errorf("filed %v", got)
 	}
 }
 

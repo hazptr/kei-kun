@@ -41,6 +41,16 @@ func (s *Service) modal(pr *i18n.Printer, sh *sheet, d *draft, n int, id string)
 
 func asIs(s string) string { return s }
 
+func titleInput(pr *i18n.Printer, value string) discord.LabelComponent {
+	return discord.NewLabel(pr.Text(msgFieldTitle()),
+		discord.NewShortTextInput(titleID).WithRequired(true).WithMaxLength(maxIssueTitle).WithValue(value))
+}
+
+// titleModal changes the title draft id is filed under.
+func titleModal(pr *i18n.Printer, id, title string) discord.ModalCreate {
+	return discord.NewModalCreate(idPrefix+pathTitle+id, pr.Text(msgButtonTitle()), titleInput(pr, title))
+}
+
 // component is one part of a page.
 func (sh *sheet) component(pr *i18n.Printer, p *issueform.Part, d *draft) discord.LayoutComponent {
 	if p.Kind == issueform.Show {
@@ -51,8 +61,7 @@ func (sh *sheet) component(pr *i18n.Printer, p *issueform.Part, d *draft) discor
 		if value == "" {
 			value = discordfmt.Cut(sh.form.Title, maxIssueTitle, asIs)
 		}
-		return discord.NewLabel(pr.Text(msgFieldTitle()),
-			discord.NewShortTextInput(titleID).WithRequired(true).WithMaxLength(maxIssueTitle).WithValue(value))
+		return titleInput(pr, value)
 	}
 	e, key := &sh.form.Elements[p.Element], sh.keys[p.Element]
 	kept, answered := d.kept[key]
@@ -130,8 +139,8 @@ func boxes(e *issueform.Element, id string, p *issueform.Part, kept issueform.Ke
 // take puts what was submitted into d. An input of a form that changed since the modal was opened goes
 // to the element that kept its name; the rest is left out.
 func (sh *sheet) take(d *draft, data discord.ModalSubmitInteractionData) {
-	if v, ok := data.OptText(titleID); ok {
-		d.title = storable(v)
+	if v, ok := data.OptText(titleID); ok && storable(v) != d.title {
+		d.title, d.titleKept = storable(v), false
 	}
 	for i, key := range sh.keys {
 		e := &sh.form.Elements[i]

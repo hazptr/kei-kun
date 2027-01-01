@@ -380,7 +380,7 @@ func (q *Queries) DeleteRevocation(ctx context.Context, db DBTX, guildID int64) 
 }
 
 const draftOf = `-- name: DraftOf :one
-SELECT id, repo_id, file, title, answers, number, mark, passed
+SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND updated_at > $3
 `
@@ -392,14 +392,15 @@ type DraftOfParams struct {
 }
 
 type DraftOfRow struct {
-	ID      string
-	RepoID  int64
-	File    string
-	Title   string
-	Answers []byte
-	Number  *int64
-	Mark    []byte
-	Passed  *string
+	ID        string
+	RepoID    int64
+	File      string
+	Title     string
+	TitleKept bool
+	Answers   []byte
+	Number    *int64
+	Mark      []byte
+	Passed    *string
 }
 
 func (q *Queries) DraftOf(ctx context.Context, db DBTX, arg DraftOfParams) (DraftOfRow, error) {
@@ -410,6 +411,7 @@ func (q *Queries) DraftOf(ctx context.Context, db DBTX, arg DraftOfParams) (Draf
 		&i.RepoID,
 		&i.File,
 		&i.Title,
+		&i.TitleKept,
 		&i.Answers,
 		&i.Number,
 		&i.Mark,
@@ -1157,7 +1159,7 @@ func (q *Queries) ListTargets(ctx context.Context, db DBTX, guildID int64) ([]Li
 }
 
 const lockDraft = `-- name: LockDraft :one
-SELECT id, repo_id, file, title, answers, number, mark, passed
+SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > $4
 FOR UPDATE
@@ -1171,14 +1173,15 @@ type LockDraftParams struct {
 }
 
 type LockDraftRow struct {
-	ID      string
-	RepoID  int64
-	File    string
-	Title   string
-	Answers []byte
-	Number  *int64
-	Mark    []byte
-	Passed  *string
+	ID        string
+	RepoID    int64
+	File      string
+	Title     string
+	TitleKept bool
+	Answers   []byte
+	Number    *int64
+	Mark      []byte
+	Passed    *string
 }
 
 // The member's own draft of that ID, held until the transaction ends.
@@ -1195,6 +1198,7 @@ func (q *Queries) LockDraft(ctx context.Context, db DBTX, arg LockDraftParams) (
 		&i.RepoID,
 		&i.File,
 		&i.Title,
+		&i.TitleKept,
 		&i.Answers,
 		&i.Number,
 		&i.Mark,
@@ -1499,7 +1503,7 @@ func (q *Queries) NextUnclear(ctx context.Context, db DBTX, arg NextUnclearParam
 
 const passDraft = `-- name: PassDraft :execrows
 UPDATE github_drafts
-SET passed = title, updated_at = $4
+SET passed = $4, updated_at = $5
 WHERE guild_id = $1 AND user_id = $2 AND id = $3
 `
 
@@ -1507,6 +1511,7 @@ type PassDraftParams struct {
 	GuildID   int64
 	UserID    int64
 	ID        string
+	Passed    *string
 	UpdatedAt time.Time
 }
 
@@ -1515,6 +1520,7 @@ func (q *Queries) PassDraft(ctx context.Context, db DBTX, arg PassDraftParams) (
 		arg.GuildID,
 		arg.UserID,
 		arg.ID,
+		arg.Passed,
 		arg.UpdatedAt,
 	)
 	if err != nil {
@@ -1651,11 +1657,11 @@ func (q *Queries) PutBlock(ctx context.Context, db DBTX, arg PutBlockParams) err
 }
 
 const putDraft = `-- name: PutDraft :exec
-INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, passed, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, title_kept, answers, passed, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (guild_id, user_id) DO UPDATE
-SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title, answers = EXCLUDED.answers,
-    passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
+SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title,
+    title_kept = EXCLUDED.title_kept, answers = EXCLUDED.answers, passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
     number = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.number END,
     mark = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.mark END
 `
@@ -1667,6 +1673,7 @@ type PutDraftParams struct {
 	RepoID    int64
 	File      string
 	Title     string
+	TitleKept bool
 	Answers   []byte
 	Passed    *string
 	UpdatedAt time.Time
@@ -1680,6 +1687,7 @@ func (q *Queries) PutDraft(ctx context.Context, db DBTX, arg PutDraftParams) err
 		arg.RepoID,
 		arg.File,
 		arg.Title,
+		arg.TitleKept,
 		arg.Answers,
 		arg.Passed,
 		arg.UpdatedAt,

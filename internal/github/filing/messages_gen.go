@@ -242,6 +242,14 @@ func msgButtonThis(number string) core.Msg {
 	}
 }
 
+// msgButtonTitle: "Edit title"
+func msgButtonTitle() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.title",
+		Pattern: "Edit title",
+	}
+}
+
 // msgCapConnect: "Connect GitHub account"
 func msgCapConnect() core.Msg {
 	return core.Msg{
@@ -898,6 +906,15 @@ func msgPreviewRepository() core.Msg {
 	return core.Msg{
 		ID:      "filing.preview.repository",
 		Pattern: "Repository",
+	}
+}
+
+// msgPreviewTyped: "Your title: {title}"
+func msgPreviewTyped(title string) core.Msg {
+	return core.Msg{
+		ID:      "filing.preview.typed",
+		Args:    []core.Arg{{Name: "title", Value: title}},
+		Pattern: "Your title: {title}",
 	}
 }
 

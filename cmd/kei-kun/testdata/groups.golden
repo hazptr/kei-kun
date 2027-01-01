@@ -2600,7 +2600,7 @@
                   "key": "form_fields",
                   "kind": "string",
                   "label": "Extension fields",
-                  "help": "Issue form fields that name the extension. Empty: only the title is read.",
+                  "help": "Issue form fields that name the extension, also for the titles of issues filed from Discord. Empty: only the title is read.",
                   "choices": [],
                   "optional": true,
                   "maxLen": 302,

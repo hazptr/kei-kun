@@ -143,6 +143,10 @@ type Index interface {
 	// with l's and open ones about the same extension, closed ones last. searched is false when the repository
 	// can't be searched.
 	Similar(ctx context.Context, q db.DBTX, l *Look) (found []Duplicate, searched bool, err error)
+	// Extension is the name of the one extension the repository's form fields name in l's body, when l's title
+	// doesn't name it; "" otherwise, and where the repository can't be searched or its issues aren't tied to
+	// extensions.
+	Extension(ctx context.Context, q db.DBTX, l *Look) (string, error)
 	// Unsearched is why repository repo can't be searched; the zero Msg when it can.
 	Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error)
 }

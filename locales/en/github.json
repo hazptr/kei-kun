@@ -437,7 +437,7 @@
   "@settings.repositories.form_fields.label": {
     "description": "Settings form: label of the issue-form field labels hints match on."
   },
-  "settings.repositories.form_fields.help": "Issue form fields that name the extension. Empty: only the title is read.",
+  "settings.repositories.form_fields.help": "Issue form fields that name the extension, also for the titles of issues filed from Discord. Empty: only the title is read.",
   "@settings.repositories.form_fields.help": {
     "description": "Settings form: help under a repository's form fields."
   },

@@ -496,11 +496,37 @@ type fakeIndex struct {
 	searched bool
 	why      core.Msg
 	asked    Look // the last
+	// ext is the extension every report is about, "" none; named counts the calls for it.
+	ext   string
+	named int
+	// half: of found only those with half of the title's words or more, as the real one.
+	half bool
 }
 
 func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate, bool, error) {
 	f.asked = *l
-	return slices.Clone(f.found), f.searched, nil
+	found := slices.Clone(f.found)
+	if f.half {
+		words := strings.Fields(strings.ToLower(l.Title))
+		found = slices.DeleteFunc(found, func(d Duplicate) bool {
+			has, n := strings.Fields(strings.ToLower(d.Title)), 0
+			for _, w := range words {
+				if slices.Contains(has, w) {
+					n++
+				}
+			}
+			return 2*n < len(words)
+		})
+	}
+	return found, f.searched, nil
+}
+
+func (f *fakeIndex) Extension(_ context.Context, _ db.DBTX, l *Look) (string, error) {
+	f.named++
+	if f.ext == "" || strings.Contains(l.Title, f.ext) {
+		return "", nil
+	}
+	return f.ext, nil
 }
 
 func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }
