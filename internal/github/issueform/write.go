@@ -344,13 +344,52 @@ func lines(s string) string {
 func oneLine(s string) string { return strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", " ") }
 
 // Excerpt is the start of an issue's body to show, in at most limit UTF-16 code units, and whether anything
-// is left out: the message then attaches the body whole.
+// is left out: the message then attaches the body whole. A code block that is cut is closed.
 func Excerpt(body string, limit int) (shown string, more bool) {
+	shown = prefix(body, limit)
+	if shown == body {
+		return body, false
+	}
+	for {
+		fence := openFence(shown)
+		closing := "\n" + fence
+		if fence == "" {
+			return shown, true
+		}
+		if length(shown+closing) <= limit {
+			return shown + closing, true
+		}
+		shown = prefix(body, limit-length(closing)) // shorter than before, so it ends
+	}
+}
+
+// prefix is the start of s in at most limit UTF-16 code units.
+func prefix(s string, limit int) string {
 	units := 0
-	for i, r := range body {
+	for i, r := range s {
 		if units += length(string(r)); units > limit {
-			return body[:i], true
+			return s[:i]
 		}
 	}
-	return body, false
+	return s
+}
+
+var fenceLine = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+
+// openFence is what closes the code block text ends in; "" outside one.
+func openFence(text string) string {
+	open := ""
+	for line := range strings.SplitSeq(text, "\n") {
+		m := fenceLine.FindStringSubmatch(line)
+		switch {
+		case m == nil:
+		case open == "":
+			if m[1][0] == '~' || !strings.Contains(m[2], "`") {
+				open = m[1]
+			}
+		case strings.HasPrefix(m[1], open) && strings.TrimSpace(m[2]) == "":
+			open = ""
+		}
+	}
+	return open
 }

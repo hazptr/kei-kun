@@ -339,11 +339,11 @@ func msgDiscarded() core.Msg {
 	}
 }
 
-// msgDraftGone: "This report is too old and was deleted. Please start again."
+// msgDraftGone: "This report isn't here any more. Please start again."
 func msgDraftGone() core.Msg {
 	return core.Msg{
 		ID:      "filing.draft_gone",
-		Pattern: "This report is too old and was deleted. Please start again.",
+		Pattern: "This report isn't here any more. Please start again.",
 	}
 }
 
@@ -1351,6 +1351,14 @@ func msgReviewExtension(typed string) core.Msg {
 		ID:      "filing.review.extension",
 		Args:    []core.Arg{{Name: "typed", Value: typed}},
 		Pattern: "**Did you mean one of these extensions?**\nYou wrote: {typed}. Pick yours in the list below. Not there? Just go on.",
+	}
+}
+
+// msgReviewFormChanged: "**Your report was NOT sent, because the questions changed.**"
+func msgReviewFormChanged() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.form_changed",
+		Pattern: "**Your report was NOT sent, because the questions changed.**",
 	}
 }
 

@@ -295,6 +295,22 @@ func TestShownIsSent(t *testing.T) {
 			call[Forms](e, "POST "+PathRefresh, map[string]any{})
 		}, "• I searched"},
 		{"shows the member", func(e *env) { e.set.ShowReporter = true }, "Everyone also sees your name user10, your username user10, your Discord ID and a link to your profile."},
+		{"form with a question more", func(e *env) {
+			e.gh.edit(func() {
+				e.gh.repos[0].files["bug.yml"] = simpleForm + "  - type: input\n    attributes: {label: Version}\n    validations: {required: true}\n"
+			})
+			call[Forms](e, "POST "+PathRefresh, map[string]any{})
+		}, "\n**Something is missing: Version.** Press the green button and fill it in."},
+		{"form with a part more", func(e *env) {
+			e.gh.edit(func() {
+				more := ""
+				for i := range 4 {
+					more += fmt.Sprintf("  - type: input\n    attributes: {label: More %d}\n", i)
+				}
+				e.gh.repos[0].files["bug.yml"] = simpleForm + more
+			})
+			call[Forms](e, "POST "+PathRefresh, map[string]any{})
+		}, "\n**Not finished yet: 1 of 2 parts done.** Press the green button to go on."},
 		{"account", func(e *env) {
 			call[Account](e, "POST "+PathAccount, tokenBody(tokenC, 9002, "example/app"))
 			e.step()
@@ -307,16 +323,43 @@ func TestShownIsSent(t *testing.T) {
 			first := e.write(alice, "Broken", "It broke")
 			tt.change(e)
 			second := e.press(alice, first.buttons["Send"])
-			if !strings.HasPrefix(second.text, textChanged+"\n") || !strings.Contains(second.text, tt.want) {
+			line := textChanged
+			if second.buttons["Send"] == "" {
+				line = "**Your report was NOT sent, because the questions changed.**"
+			}
+			if !strings.HasPrefix(second.text, line+"\n") || !strings.Contains(second.text, tt.want) {
 				t.Fatalf("pressed Send: %q", second.text)
 			}
 			if got := e.states(); len(got) != 0 {
 				t.Fatalf("sent %v without showing it", got)
 			}
+			if second.buttons["Send"] == "" {
+				return
+			}
 			if got := e.press(alice, second.buttons["Send"]); got.text != textSending {
 				t.Errorf("second Send: %q", got.text)
 			}
 		})
+	}
+}
+
+// TestFormGrewTooLong: a report that no longer fits GitHub says first that it wasn't sent.
+func TestFormGrewTooLong(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	first := e.write(alice, "Broken", strings.Repeat("x", 3900))
+	e.gh.edit(func() {
+		more := ""
+		for i := range 16 {
+			more += fmt.Sprintf("  - type: input\n    attributes: {label: \"<!-- %d -->\", value: %s}\n", i, strings.Repeat("a", 3950))
+		}
+		e.gh.repos[0].files["bug.yml"] = simpleForm + more
+	})
+	call[Forms](e, "POST "+PathRefresh, map[string]any{})
+	const want = "**Your report was NOT sent, because the questions changed.**\nYour report is too long. Press Change something and make it shorter."
+	if got := e.press(alice, first.buttons["Send"]); got.text != want || !slices.Equal(got.rows, []string{"Change something"}) {
+		t.Errorf("sent: %+v", got)
 	}
 }
 
@@ -354,7 +397,7 @@ func TestDoubleSubmit(t *testing.T) {
 	for _, s := range texts {
 		if s.text == textSending {
 			sending++
-		} else if s.kind != discord.InteractionResponseTypeDeferredUpdateMessage {
+		} else if s.text != textWaits || s.kind != discord.InteractionResponseTypeCreateMessage {
 			t.Errorf("another press: %+v", s)
 		}
 	}
@@ -365,6 +408,42 @@ func TestDoubleSubmit(t *testing.T) {
 	e.wantMade("Broken")
 	if got := e.press(alice, id); !strings.Contains(got.text, textSent) {
 		t.Errorf("a late press: %q", got.text)
+	}
+}
+
+// TestTwoMessages: once a report is sent from one message, the buttons of another about it say so.
+func TestTwoMessages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.index.found = []Duplicate{{Number: 7, Title: "Old"}}
+	a := e.write(alice, "Broken", "x")
+	same := e.press(alice, a.buttons["Same as #7"])
+	window := e.press(alice, a.buttons["Change something"]).modal
+	b := e.command(alice, "new", "")
+	if got := e.press(alice, b.buttons["Send"]); got.text != textSending {
+		t.Fatalf("sent: %+v", got)
+	}
+	_, id, _ := strings.Cut(a.buttons["Change something"], pathCard)
+	presses := map[string]func() shown{
+		"Send":             func() shown { return e.press(alice, a.buttons["Send"]) },
+		"Change something": func() shown { return e.press(alice, a.buttons["Change something"]) },
+		"Same as #7":       func() shown { return e.press(alice, a.buttons["Same as #7"]) },
+		"different":        func() shown { return e.press(alice, same.buttons["No, mine is different"]) },
+		"the window":       func() shown { return e.fill(alice, window, true, "Broken", "y") },
+		"Discard":          func() shown { return e.press(alice, idPrefix+pathDrop+id) },
+	}
+	for name, press := range presses {
+		if got := press(); got.text != textWaits || len(got.buttons) != 0 {
+			t.Errorf("%s while it waits: %+v", name, got)
+		}
+	}
+	e.work()
+	e.wantMade("Broken")
+	for name, press := range presses {
+		if got := press(); !strings.Contains(got.text, textSent) || got.kind != discord.InteractionResponseTypeUpdateMessage {
+			t.Errorf("%s once it is sent: %+v", name, got)
+		}
 	}
 }
 
@@ -501,14 +580,19 @@ func TestRepeat(t *testing.T) {
 	e.ready()
 	e.press(alice, e.write(alice, "Broken", "It broke").buttons["Send"])
 	again := e.write(bob, " broken", "It  BROKE")
-	if got := e.press(bob, again.buttons["Send"]); got.text != "This was already reported and will be sent soon. You don't have to do anything." || got.kind != discord.InteractionResponseTypeCreateMessage {
+	if got := e.press(bob, again.buttons["Send"]); got.text != textWaits || got.kind != discord.InteractionResponseTypeUpdateMessage {
 		t.Errorf("while it waits: %+v", got)
 	}
+	if e.drafts() != 0 || e.command(bob, "new", "").modal == nil {
+		t.Error("the report refused is in the way of the next one")
+	}
 	e.work()
+	again = e.write(bob, " broken", "It  BROKE")
 	if got := e.press(bob, again.buttons["Send"]); got.text != "This was already reported: [Example/App#100](https://github.com/Example/App/issues/100) You don't have to do anything." {
 		t.Errorf("once filed: %q", got.text)
 	}
 	e.sql(`UPDATE github_filings SET status = 'failed', issue = NULL`)
+	again = e.write(bob, " broken", "It  BROKE")
 	if got := e.press(bob, again.buttons["Send"]); got.text != textSending {
 		t.Errorf("after a failure: %q", got.text)
 	}

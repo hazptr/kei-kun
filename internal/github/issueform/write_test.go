@@ -385,7 +385,19 @@ func TestExcerpt(t *testing.T) {
 		limit int
 		want  string
 		more  bool
-	}{{"abc", 3, "abc", false}, {"abcd", 3, "abc", true}, {"a😀b", 2, "a", true}, {"a😀b", 3, "a😀", true}, {"", 3, "", false}} {
+	}{
+		{"abc", 3, "abc", false},
+		{"abcd", 3, "abc", true},
+		{"a😀b", 2, "a", true},
+		{"a😀b", 3, "a😀", true},
+		{"", 3, "", false},
+		{"a\n```\nbcdefgh\n```", 12, "a\n```\nbc\n```", true},
+		{"````go\n```\nbcdefgh\n````", 18, "````go\n```\nbc\n````", true},
+		{"~~~\nabcdefgh\n~~~", 10, "~~~\nab\n~~~", true},
+		{"```\na\n```\nbcdefgh", 12, "```\na\n```\nbc", true}, // closed before the cut
+		{"```a``` bcdefgh", 9, "```a``` b", true},             // code in a line
+		{"abcd\n````````", 9, "abcd", true},                   // no room to close it
+	} {
 		if got, more := Excerpt(c.body, c.limit); got != c.want || more != c.more {
 			t.Errorf("Excerpt(%q, %d) = %q, %t", c.body, c.limit, got, more)
 		}

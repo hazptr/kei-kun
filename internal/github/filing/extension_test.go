@@ -175,7 +175,8 @@ func TestUnrecognized(t *testing.T) {
 		e.store(url, extension(fmt.Sprintf("org.example.hub%d", i), "Hub Site", "en"))
 	}
 	e.store(extRepo, extension("org.example.twin", "Twin Site", "en"), extension("org.example.plain", "Plain (unofficial)", "en"),
-		extension("org.example.gone", "Gone Site", "en"), extension("org.example.soft", "Exemplaria", "id"),
+		extension("org.example.gone", "Gone Site", "en"), extension("org.example.gone2", "Gone Site Anew", "en"),
+		extension("org.example.soft", "Exemplaria", "id"), extension("org.example.night", "Night Atlas", "en"),
 		extindex.Package{Pkg: "org.example.adult", Name: "Adult Place", Version: "1", Code: 1, Content: extindex.ContentNSFW})
 	e.store(extOther, extension("org.example.twin", "Twin Site", "en")) // one package in two repositories
 	e.remove("org.example.gone")
@@ -183,7 +184,7 @@ func TestUnrecognized(t *testing.T) {
 	set.Content = extindex.ContentHideNSFW
 	e.exts.Set(set)
 	scans, soft, twin := e.choice(extRepo, "org.example.scans"), e.choice(extRepo, "org.example.soft"), e.choice(extRepo, "org.example.twin")
-	hub, plain := e.choice(extRepo, "org.example.hub0"), e.choice(extRepo, "org.example.plain")
+	hub, plain, anew := e.choice(extRepo, "org.example.hub0"), e.choice(extRepo, "org.example.plain"), e.choice(extRepo, "org.example.gone2")
 	e.index.names = []string{"Reader and Scans"}
 
 	for typed, want := range map[string][]string{
@@ -203,11 +204,11 @@ func TestUnrecognized(t *testing.T) {
 		"v1.6.74":                  nil,
 		"!!!":                      nil,
 		"😀":                        nil,
-		"n/a":                      nil,
+		"n/a":                      nil, // although Night Atlas begins so
 		"zzz":                      nil,
 		"id:1":                     nil,
-		"adult":                    nil, // never offered
-		"Gone Site":                nil,
+		"adult":                    nil,    // never offered
+		"Gone Site":                {anew}, // listed no more
 		"scans":                    {scans},
 		"Scans 1.4 (latest)":       {scans},
 		"twin":                     {twin}, // a name once
@@ -267,11 +268,16 @@ func TestLongAnswer(t *testing.T) {
 	e := newEnv(t)
 	e.readyExt(strings.Replace(extForm, "type: input", "type: textarea", 1))
 	scans := e.choice(extRepo, "org.example.scans")
+	e.store(extRepo, extension("org.example.longer", "Example Scans Extended", "en"))
 	room := maxTextInput - len("Example Scans ()")
 	long := func(n int) string { return "scans (" + strings.Repeat("x", n-len("scans ()")) + ")" }
 	fits := e.about(long(room))
 	if !slices.Equal(fits.picks, []string{scans}) {
 		t.Fatalf("with room: asks %q", questionOf(fits))
+	}
+	// The longer name has no room, whatever a press says.
+	if got := e.pick(alice, fits.buttons["select"], e.choice(extRepo, "org.example.longer")); !strings.HasPrefix(got.text, textUnsent) || strings.Contains(got.text, "Extended (") {
+		t.Errorf("picked one without room: %.200q", got.text)
 	}
 	picked := e.pick(alice, fits.buttons["select"], scans)
 	if v := values(t, e.press(alice, picked.buttons["Change something"]).modal); len([]rune(v[1])) != maxTextInput || !strings.HasSuffix(v[1], "x))") {
@@ -469,19 +475,27 @@ func TestLargestMessage(t *testing.T) {
 	for i := range 12 {
 		e.store(extRepo, extension(fmt.Sprintf("org.example.long%d", i), fmt.Sprintf("Long %d %s", i, strings.Repeat("*", 90)), "en"))
 	}
+	// A repository, an account and an extension's name of the most characters.
+	repo := strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100)
+	e.sql(`UPDATE github_filing_targets SET name = $1`, repo)
+	e.sql(`UPDATE github_filing_account SET login = $1`, strings.Repeat("l", 39))
+	e.set.Forms[0].Form, e.index.ext = formKey(repo, "report.yml"), strings.Repeat("N", 60)
 	e.set.ShowReporter, e.set.Forms[0].ClosedWithin, e.nick = true, 30*24*time.Hour, strings.Repeat("*", 32)
 	for i := range 5 {
-		e.index.found = append(e.index.found, Duplicate{Number: 1234567 + i, Title: strings.Repeat("*_`", 85)})
+		e.index.found = append(e.index.found, Duplicate{Number: 2147483000 + i, Title: strings.Repeat("*", 256), Closed: i > 0})
 	}
-	got := e.fill(alice, e.start(alice), false, strings.Repeat("*", 256), "long "+strings.Repeat("*", 300),
+	got := e.fill(alice, e.start(alice), false, strings.Repeat("*", 194), "long "+strings.Repeat("*", 300),
 		"https://cdn.discordapp.com/"+strings.Repeat("*", 3900)) // look checks the limits
 	if len(got.rows) != 3 || len(got.picks) != maxOffered || got.files != 1 || got.buttons["Send"] == "" {
 		t.Fatalf("largest %+v", got)
 	}
+	if n := strings.Count(got.text, "/issues/21474830"); n < 3 || n == 5 {
+		t.Errorf("%d similar issues, want the last ones dropped: %d", n, discordfmt.Units(got.text))
+	}
 	if n := strings.Count(got.text, "_w*"); n != 5*98 {
 		t.Errorf("%d of the checkboxes' words", n)
 	}
-	for _, want := range []string{"Same as #1234567", "Same as #1234571", "Links to files on Discord stop working after a while."} {
+	for _, want := range []string{"Same as #2147483000", "Your title was: ", "Links to files on Discord stop working after a while."} {
 		if !strings.Contains(got.text+fmt.Sprint(got.buttons), want) {
 			t.Errorf("lacks %q", want)
 		}

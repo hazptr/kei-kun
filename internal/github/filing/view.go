@@ -147,12 +147,12 @@ func anewButton(pr *i18n.Printer, l lead) []discord.ActionRowSubComponent {
 	return []discord.ActionRowSubComponent{discord.NewSecondaryButton(pr.Text(msgButtonAnew()), l.restart)}
 }
 
-// unsentView is a draft that can't be sent as it is: what about it, after l's line on a draft that was left, and the
+// unsentView is a draft that can't be sent as it is: what about it, after l's line for that, and the
 // button next that goes on.
 func unsentView(pr *i18n.Printer, what core.Msg, l lead, next discord.ButtonComponent) view {
 	v := text(pr, what)
-	if l.restart != "" {
-		v.text = pr.Text(l.line) + "\n" + v.text
+	if l.unfinished.ID != "" {
+		v.text = pr.Text(l.unfinished) + "\n" + v.text
 	}
 	v.rows = buttonRows(append([]discord.ActionRowSubComponent{next}, anewButton(pr, l)...)...)
 	return v

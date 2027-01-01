@@ -174,7 +174,12 @@ Whether one is asked depends on the form alone.
 
 **What was shown is what is filed.** *Send* carries a hash of the title, text, labels, assignees, type,
 repository, account and name. The text is written again and compared; when anything changed (the form,
-`show_reporter`, the member's name, the account) the message says that the report was not sent, and shows it as it is now. A second press files nothing more.
+`show_reporter`, the member's name, the account) the message says that the report was not sent, and shows it as it is now.
+When the form asks for something else now, it says that the questions changed and what is missing.
+
+**A report may have two messages**, as `/issue new` always answers with a new one. Once it is sent from one, a button
+of the other says what became of it, or that it will be sent soon. A second press on *Send* says the same and files
+nothing more.
 
 **Buttons of older versions** go on with the draft: *File anyway*, *Edit* and the pages as today's, *Discard* deletes it.
 
@@ -236,7 +241,7 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
 | `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
 | Waiting | 200 per server; past that the report is kept, to be sent later |
-| The same title, as filed, and text | refused for 7 days, with the first one's link; one that failed doesn't count |
+| The same title, as filed, and text | refused for 7 days, with the first one's link, and the report is deleted; one that failed doesn't count |
 
 The ages and `member_daily` don't apply to *No filing limits for* (`github.filing_trusted`, Staff), who still have
 to be among those who may file. They are checked before the form opens

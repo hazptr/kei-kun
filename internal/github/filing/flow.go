@@ -387,7 +387,7 @@ func (s *Service) left(ctx context.Context, pr *i18n.Printer, p *person, o *offe
 			return derr
 		}
 		left = true
-		v, derr = s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewLeft(), restart: withExtension(idPrefix+pathAnew+d.id+"/"+ref, w.ext)})
+		v, derr = s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewLeft(), unfinished: msgReviewLeft(), restart: withExtension(idPrefix+pathAnew+d.id+"/"+ref, w.ext)})
 		return derr
 	})
 	return v, left, err
@@ -497,8 +497,10 @@ func (s *Service) onDraft(ctx context.Context, pr *i18n.Printer, p *person, id s
 			return err
 		}
 		if d == nil {
-			v = text(pr, msgDraftGone())
-			return nil
+			var sub submission
+			sub, err = s.ended(ctx, q, pr, p.id, id, msgDraftGone())
+			v = sub.view
+			return err
 		}
 		if m, aerr := s.allowed(ctx, q, p); aerr != nil || m.ID != "" {
 			v = text(pr, m)
@@ -580,8 +582,10 @@ func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, i
 
 // lead is what a draft's message begins with.
 type lead struct {
-	line    core.Msg // in place of the line that it isn't sent yet; the zero Msg: that one
-	restart string   // the custom ID that deletes the draft and starts anew; "" none
+	line core.Msg // in place of the line that it isn't sent yet; the zero Msg: that one
+	// unfinished stands above what is missing or too long, where it can't be sent as it is; the zero Msg: nothing.
+	unfinished core.Msg
+	restart    string // the custom ID that deletes the draft and starts anew; "" none
 }
 
 // keep stores d as changed and shows it.
@@ -801,18 +805,25 @@ func (s *Service) buttonThis(_ discord.ButtonInteractionData, e *handler.Compone
 func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
-	if err := s.deleteDraft(ctx, s.Pool, e.User().ID, e.Vars[varDraft]); err != nil {
+	var sub submission
+	err := s.inTx(ctx, func(q db.DBTX) error {
+		user, id := e.User().ID, e.Vars[varDraft]
+		err := s.deleteDraft(ctx, q, user, id) // first: it waits for a Send that runs
+		if err == nil {
+			sub, err = s.ended(ctx, q, s.Locales.ForInteraction(e.ComponentInteraction), user, id, msgDiscarded())
+		}
 		return err
+	})
+	if err != nil {
+		return fmt.Errorf("discard: %w", err)
 	}
-	v := text(s.Locales.ForInteraction(e.ComponentInteraction), msgDiscarded())
-	return answered(e.UpdateMessage(v.update()), "discard")
+	return answered(e.UpdateMessage(sub.view.update()), "discard")
 }
 
 // submission is what a press of Send came to.
 type submission struct {
 	number   int64  // queued now, by this press
 	why      reason // it has to wait
-	again    bool   // queued by an earlier press: that one's message shows the rest
 	replaces bool   // view takes the place of the message; else it is a message of its own
 	view     view
 }
@@ -837,10 +848,7 @@ func (s *Service) buttonSend(_ discord.ButtonInteractionData, e *handler.Compone
 		return fmt.Errorf("submit issue: %w", err)
 	}
 	if sub.number == 0 {
-		switch {
-		case sub.again:
-			return answered(e.DeferUpdateMessage(), "submit")
-		case sub.replaces:
+		if sub.replaces {
 			return answered(e.UpdateMessage(sub.view.update()), "submit")
 		}
 		return answered(e.CreateMessage(sub.view.create()), "submit")
@@ -865,7 +873,7 @@ func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 		return submission{}, err
 	}
 	if d == nil {
-		return s.ended(ctx, q, pr, p, id)
+		return s.ended(ctx, q, pr, p.id, id, msgDraftGone())
 	}
 	if m, aerr := s.allowed(ctx, q, p); aerr != nil || m.ID != "" {
 		return refuse(m), aerr
@@ -882,14 +890,17 @@ func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 		return submission{}, err
 	}
 	if !same {
-		v, err := s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewChanged()})
+		v, err := s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewChanged(), unfinished: msgReviewFormChanged()})
 		return submission{view: v, replaces: true}, err
 	}
 	if m, err := s.within(ctx, q, p, msgFullKept()); err != nil || m.ID != "" {
 		return refuse(m), err
 	}
 	if m, rerr := s.repeated(ctx, q, r); rerr != nil || m.ID != "" {
-		return refuse(m), rerr
+		if rerr == nil { // it would be in the way of the next one, and be refused again
+			rerr = s.deleteDraft(ctx, q, p.id, d.id)
+		}
+		return submission{view: text(pr, m), replaces: true}, rerr
 	}
 	return s.queue(ctx, q, pr, p, d, r)
 }
@@ -921,18 +932,20 @@ func (s *Service) repeated(ctx context.Context, q db.DBTX, r *rendered) (core.Ms
 	return msgAlreadyWaiting(), nil
 }
 
-// ended answers a press on a draft that is gone: submitted already, or expired.
-func (s *Service) ended(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, id string) (submission, error) {
-	f, ok, err := filingOfDraft(ctx, q, s.GuildID, p.id, id)
+// ended answers a press on user's draft id, which is gone: what became of it once it was sent, as from another message
+// about it, or else gone. While it waits Send answers with a message of its own, as the press that sent it may have
+// been on the same one, and would be covered up.
+func (s *Service) ended(ctx context.Context, q db.DBTX, pr *i18n.Printer, user snowflake.ID, id string, gone core.Msg) (submission, error) {
+	f, ok, err := filingOfDraft(ctx, q, s.GuildID, user, id)
 	switch {
 	case err != nil:
 		return submission{}, err
 	case !ok:
-		return submission{view: text(pr, msgDraftGone()), replaces: true}, nil
+		return submission{view: text(pr, gone), replaces: true}, nil
 	case f.status.ended():
 		return submission{view: resultView(pr, &f), replaces: true}, nil
 	}
-	return submission{again: true}, nil
+	return submission{view: text(pr, msgAlreadyWaiting())}, nil
 }
 
 // agreed is d written again; false when it isn't what hash stands for any more.

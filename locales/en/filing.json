@@ -503,7 +503,7 @@
   "@form_gone": {
     "description": "Discord, filing an issue: answer when the issue form, or every form, isn't offered any more."
   },
-  "draft_gone": "This report is too old and was deleted. Please start again.",
+  "draft_gone": "This report isn't here any more. Please start again.",
   "@draft_gone": {
     "description": "Discord, /issue new: answer to a button of a draft that is gone."
   },
@@ -622,6 +622,10 @@
   "review.changed": "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**",
   "@review.changed": {
     "description": "Discord, filing an issue: first line of the message before sending, when Send was pressed on one that is out of date; keep the Markdown. \"Send\" is button.send."
+  },
+  "review.form_changed": "**Your report was NOT sent, because the questions changed.**",
+  "@review.form_changed": {
+    "description": "Discord, filing an issue: first line when Send was pressed and the form asks for something else now, above what is missing (pages.left, pages.missing, too_long); keep the Markdown."
   },
   "review.left": "**You still have a report that is NOT sent.** Send it, or start a new one.",
   "@review.left": {

@@ -239,11 +239,12 @@ const (
 	textSaved   = "**Your report is saved and will be sent by itself.** You don't have to do anything. You'll get a message when it is sent."
 	textSent    = "**Sent. Thank you!** Here is your report: "
 	textUnsent  = "**Almost done. Your report is NOT sent yet.**"
-	textGone    = "This report is too old and was deleted. Please start again."
+	textGone    = "This report isn't here any more. Please start again."
 	textChanged = "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**"
 	textLeft    = "**You still have a report that is NOT sent.** Send it, or start a new one."
 
 	mineWaiting = "Waiting. It will be sent by itself."
+	textWaits   = "This was already reported and will be sent soon. You don't have to do anything."
 )
 
 // write fills in the simple form and returns the message before sending.
