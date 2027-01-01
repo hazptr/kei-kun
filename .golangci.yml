@@ -250,7 +250,6 @@ linters:
             - github.com/hazptr/kei-kun/internal/httpbody
             - github.com/hazptr/kei-kun/internal/outbound
             - github.com/hazptr/kei-kun/internal/settings
-            - golang.org/x/text # the order of choices
         # Open issues by extension are a shared service (ADR 0017): github publishes them, other
         # features read them; it imports no feature.
         extissues-no-features:

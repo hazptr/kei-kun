@@ -123,14 +123,6 @@ func (e *Element) has(picked []int) bool {
 	return true
 }
 
-// Heading is what the heading of e's section in a body says; "" for an element without one.
-func (e *Element) Heading() string {
-	if e.Type == Markdown {
-		return ""
-	}
-	return oneLine(e.Label)
-}
-
 // Write is r as the issue GitHub gets: the text its own form would write, below the mark and where the
 // report came from, with everything the member typed neutralised (docs/filing.md, Text). An error is
 // ErrMissing, ErrTitleTooLong or ErrBodyTooLong.
@@ -174,7 +166,7 @@ func (f *Form) document(n *neutraliser, r *Report, safe func(string) string) *do
 		}
 		d.text.WriteString("\n\n### ")
 		d.heads = append(d.heads, d.text.Len())
-		d.text.WriteString(e.Heading() + "\n\n")
+		d.text.WriteString(oneLine(e.Label) + "\n\n")
 		if e.Hidden() {
 			d.text.WriteString(e.write(e.preset(), strings.TrimSpace))
 			continue

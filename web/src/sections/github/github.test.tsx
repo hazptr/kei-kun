@@ -454,42 +454,6 @@ describe("forms", () => {
     await waitFor(() => expect(sent).toHaveLength(2));
   });
 
-  it("switches the extension search of a form that has the field", async () => {
-    const bug = { form: "example/app/bug.yml", closed_within: "30d", extension_search: false };
-    const idea = { form: "example/app/idea.yml", closed_within: "0", extension_search: false };
-    const on = { ...bug, extension_search: true };
-    const stored = { groups: [filingGroup([bug, idea])] };
-    const { api, sent } = githubApi(
-      {
-        ...gets,
-        [`${base}/forms`]: forms(
-          form({ extension: true }),
-          form({ file: "idea.yml", name: "Idea" }),
-        ),
-        [settingsGroups]: stored,
-      },
-      ({ body }) => {
-        if ((body as { baseVersion: number }).baseVersion === 5) {
-          return apiError(503, "unavailable", "Later.");
-        }
-        stored.groups = [filingGroup([on, idea], { version: 5 })];
-        return stored.groups[0];
-      },
-    );
-    const { user } = render(api);
-    const search = await screen.findByRole("switch", { name: "Extension search: Bug report" });
-    expect(screen.queryByRole("switch", { name: "Extension search: Idea" })).toBeNull();
-    await user.click(search);
-    await waitFor(() => expect(search.getAttribute("aria-checked")).toBe("true"));
-    await user.click(search);
-    await screen.findByText("Later.");
-    expect(search.getAttribute("aria-checked")).toBe("true");
-    expect(sent.map((s) => s.body)).toEqual([
-      { baseVersion: 4, values: { forms: [on, idea] }, reset: [] },
-      { baseVersion: 5, values: { forms: [bug, idea] }, reset: [] },
-    ]);
-  });
-
   it("shows a refused switch as stored, with the reason", async () => {
     const { api, calls } = githubApi(gets, () => apiError(409, "conflict", "Changed elsewhere."));
     const { user } = render(api);

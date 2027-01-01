@@ -142,7 +142,7 @@ func cliGroup(t *testing.T, pool *pgxpool.Pool, group string) (*settings.Group, 
 	return reg.Group(group)
 }
 
-// TestCLIForms: forms stored before they had closed duplicates have 0 and no search, and setting one's
+// TestCLIForms: forms stored before they had closed duplicates have 0, and setting one's
 // keeps the others.
 func TestCLIForms(t *testing.T) {
 	t.Parallel()
@@ -150,14 +150,14 @@ func TestCLIForms(t *testing.T) {
 	load(t, pool)
 	setStored(t, pool, "filing", `{"forms": [{"form": "example/app/bug.yml"}, {"form": "example/app/idea.yml", "closed_within": "90d"}]}`)
 	code, out, errOut := cli(t, get, "show", "filing")
-	if code != 0 || !strings.Contains(out, `"'example/app/bug.yml' closed_within=0 extension_search=false; 'example/app/idea.yml' closed_within=90d extension_search=false"`) {
+	if code != 0 || !strings.Contains(out, `"'example/app/bug.yml' closed_within=0; 'example/app/idea.yml' closed_within=90d"`) {
 		t.Errorf("show = %d, %q:\n%s", code, errOut, out)
 	}
-	code, out, errOut = cli(t, get, "set", "filing", "forms", "example/app/bug.yml closed_within=7d; example/app/idea.yml closed_within=90d extension_search=true")
+	code, out, errOut = cli(t, get, "set", "filing", "forms", "example/app/bug.yml closed_within=7d; example/app/idea.yml closed_within=90d")
 	if code != 0 {
 		t.Fatalf("set = %d, %q, %q", code, out, errOut)
 	}
-	want := `[{"form": "example/app/bug.yml", "closed_within": "1w", "extension_search": false}, {"form": "example/app/idea.yml", "closed_within": "90d", "extension_search": true}]`
+	want := `[{"form": "example/app/bug.yml", "closed_within": "1w"}, {"form": "example/app/idea.yml", "closed_within": "90d"}]`
 	if got := string(stored(t, pool, "filing").Values["forms"]); strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(want, " ", "") {
 		t.Errorf("stored %s, want %s", got, want)
 	}

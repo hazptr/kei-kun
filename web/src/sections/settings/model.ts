@@ -144,7 +144,6 @@ export function isItemText(key: string, it: Item): boolean {
  * issue labels, which the repository's own are offered for, or the headings of its issue form. */
 const itemNames: ReadonlyMap<string, "labels" | "fields"> = new Map([
   ["repositories.form_fields", "fields"],
-  ["repositories.language_fields", "fields"],
   ["repositories.skip_labels", "labels"],
   ["repositories.site_labels", "labels"],
 ]);

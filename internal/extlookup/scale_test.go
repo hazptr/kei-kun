@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,7 +215,7 @@ func TestScaleExtIssues(t *testing.T) { //nolint:paralleltest // timings: a para
 	var queries []query
 	for _, held := range []bool{true, false} {
 		for _, id := range extindextest.FirstIDs(t, pool, testGuild, []string{pkgs[0], pkgs[1], pkgs[len(pkgs)-1]}, held) {
-			queries = append(queries, query{extindex.ChoiceValue(id), held})
+			queries = append(queries, query{choicePrefix + strconv.FormatInt(id, 10), held})
 		}
 	}
 	if len(queries) != 4 {

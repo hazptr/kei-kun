@@ -91,7 +91,6 @@ export function form(over: Partial<Form> = {}): Form {
     name: "Bug report",
     url: `https://github.com/example/app/blob/HEAD/.github/ISSUE_TEMPLATE/${file}`,
     problem: "",
-    extension: false,
     ...over,
   };
 }
@@ -164,7 +163,6 @@ export function filingGroup(
             items: [
               item({ key: "form", kind: "string", label: "Form", naturalKey: true }),
               item({ key: "closed_within", kind: "duration", label: "Closed duplicates" }),
-              item({ key: "extension_search", kind: "bool", label: "Extension search" }),
             ],
           }),
         ],

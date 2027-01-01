@@ -69,31 +69,23 @@ func (v *view) update() discord.MessageUpdate {
 
 // The custom IDs, below the module's own prefix.
 const (
-	idPrefix     = "/github"
-	pathStart    = "/filing/start" // on public messages: it stays
-	pathPick     = "/filing/pick"
-	pathFind     = "/filing/find/"
-	pathSearch   = "/filing/search/"
-	pathUnlisted = "/filing/unlisted/"
-	pathPicked   = "/filing/extension/"
-	pathKnown    = "/filing/known/"
-	pathPage     = "/filing/page/"
-	pathOpen     = "/filing/open/"
-	pathEdit     = "/filing/edit/"
-	pathTitle    = "/filing/title/"
-	pathCard     = "/filing/card/"
-	pathThis     = "/filing/this/"
-	pathNext     = "/filing/next/"
-	pathPass     = "/filing/pass/"
-	pathDrop     = "/filing/drop/"
-	pathSend     = "/filing/send/"
-	noDraft      = "new"
-	varDraft     = "draft"
-	varRef       = "ref"
-	varPage      = "page"
-	varNumber    = "number"
-	varHash      = "hash"
-	varExtension = "extension"
+	idPrefix  = "/github"
+	pathStart = "/filing/start" // on public messages: it stays
+	pathPick  = "/filing/pick"
+	pathPage  = "/filing/page/"
+	pathOpen  = "/filing/open/"
+	pathCard  = "/filing/card/"
+	pathThis  = "/filing/this/"
+	pathNext  = "/filing/next/"
+	pathPass  = "/filing/pass/"
+	pathDrop  = "/filing/drop/"
+	pathSend  = "/filing/send/"
+	noDraft   = "new"
+	varDraft  = "draft"
+	varRef    = "ref"
+	varPage   = "page"
+	varNumber = "number"
+	varHash   = "hash"
 )
 
 func pageID(id, ref string, n int) string {
@@ -116,11 +108,8 @@ func issueLink(repo string, number int) string {
 // filingName is how the issue's text names the filing.
 func filingName(number int64) string { return "F-" + strconv.FormatInt(number, 10) }
 
-// pickView asks for the form. ext is the choice of the extension the issue is about, "" none.
-func pickView(pr *i18n.Printer, all []offer, ext string) view {
-	if ext != "" {
-		ext = "/" + ext
-	}
+// pickView asks for the form.
+func pickView(pr *i18n.Printer, all []offer) view {
 	var rows []discord.LayoutComponent
 	n := 0
 	for some := range slices.Chunk(all, 25) {
@@ -131,7 +120,7 @@ func pickView(pr *i18n.Printer, all []offer, ext string) view {
 		}
 		n++
 		rows = append(rows, discord.NewActionRow(
-			discord.NewStringSelectMenu(idPrefix+pathPick+"/"+strconv.Itoa(n)+ext, pr.Text(msgPickForm()), options...)))
+			discord.NewStringSelectMenu(idPrefix+pathPick+"/"+strconv.Itoa(n), pr.Text(msgPickForm()), options...)))
 	}
 	return view{rows: rows}
 }
@@ -177,43 +166,33 @@ func dropButton(pr *i18n.Printer, d *draft) discord.ButtonComponent {
 	return discord.NewDangerButton(pr.Text(msgButtonDiscard()), idPrefix+pathDrop+d.id)
 }
 
-// duplicateLines lists issues of repo.
-func duplicateLines(pr *i18n.Printer, repo string, found []Duplicate) string {
+// duplicatesView shows issues that may be about the same.
+func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) view {
 	lines := make([]string, len(found))
+	these := make([]discord.ActionRowSubComponent, len(found))
 	for i, f := range found {
-		link, title := issueLink(repo, f.Number), discordfmt.Inline(discordfmt.Cut(f.Title, maxShownTitle, asIs))
+		link, title := issueLink(sh.target.name, f.Number), discordfmt.Inline(discordfmt.Cut(f.Title, maxShownTitle, asIs))
 		lines[i] = pr.Text(msgDuplicate(link, title))
 		if f.Closed {
 			lines[i] = pr.Text(msgDuplicateClosed(link, title, f.Reason))
 		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// duplicatesView shows issues that may be about the same.
-func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) view {
-	these := make([]discord.ActionRowSubComponent, len(found))
-	for i, f := range found {
 		these[i] = discord.NewSecondaryButton(pr.Text(msgButtonThis("#"+strconv.Itoa(f.Number))),
 			idPrefix+pathThis+d.id+"/"+strconv.Itoa(f.Number))
 	}
 	embed := discord.NewEmbed().WithTitle(pr.Text(msgDuplicatesTitle())).WithColor(discordfmt.ColorYellow).
-		WithDescription(duplicateLines(pr, sh.target.name, found))
+		WithDescription(strings.Join(lines, "\n"))
 	rows := append(buttonRows(these...),
 		buttonRows(discord.NewPrimaryButton(pr.Text(msgButtonAnyway()), idPrefix+pathPass+d.id), dropButton(pr, d))...)
 	return view{embed: &embed, rows: rows}
 }
 
-// previewView is the issue as it will be sent, under title. searched: likely duplicates were looked for.
-func previewView(pr *i18n.Printer, r *rendered, d *draft, title string, searched bool) view {
+// previewView is the issue as it will be sent. searched: likely duplicates were looked for.
+func previewView(pr *i18n.Printer, r *rendered, d *draft, searched bool) view {
 	_, body, _ := strings.Cut(r.issue.Body, "\n") // the mark is for the bot
 	shown, left := issueform.Excerpt(body, maxShown)
 	lines := []string{pr.Text(msgPreviewPublic(discordfmt.Escape(r.login))), pr.Text(msgPreviewUnnamed())}
 	if m := &r.member; m.Username != "" {
 		lines[1] = pr.Text(msgPreviewNamed(discordfmt.Inline(m.Name), discordfmt.Inline(m.Username)))
-	}
-	if title != d.title {
-		lines = append(lines, pr.Text(msgPreviewTyped(discordfmt.Inline(d.title))))
 	}
 	if discordFile.MatchString(r.issue.Body) {
 		lines = append(lines, pr.Text(msgPreviewDiscordFiles()))
@@ -235,7 +214,6 @@ func previewView(pr *i18n.Printer, r *rendered, d *draft, title string, searched
 	v.embed = &embed
 	v.rows = buttonRows(
 		discord.NewSuccessButton(pr.Text(msgButtonSubmit()), idPrefix+pathSend+d.id+"/"+r.hash),
-		discord.NewSecondaryButton(pr.Text(msgButtonTitle()), idPrefix+pathEdit+d.id),
 		discord.NewSecondaryButton(pr.Text(msgButtonEdit()), idPrefix+pathCard+d.id), dropButton(pr, d))
 	return v
 }

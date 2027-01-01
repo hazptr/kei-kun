@@ -130,11 +130,7 @@ minutes and on **Refresh**, with the connected account:
 
 Under a form that is on, *Closed duplicates* is how far back closed issues are shown as
 [possible duplicates](#duplicates), saved on Enter or on leaving the field; a number alone is days. Switching a
-form off forgets it, and the next one.
-
-*Extension search* (`extension_search`, off by default) has members [pick the extension](#the-extension) before they fill the form in.
-Leave it off for a form about extensions that don't exist yet. It is there only for a form with a field it can fill in: the
-one the repository's *Extension fields* ([github.md](github.md)) find, which has to be a text field on the form's first page.
+form off forgets it.
 
 A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
 until it is switched off.
@@ -150,21 +146,19 @@ first and last option. An option over 100 characters is numbered, with its full 
 
 ## Filing an issue
 
-`/issue new` (options `form` and `extension`, autocompleted) or the button staff posted, all of it visible to the member
+`/issue new` (option `form`, autocompleted) or the button staff posted, all of it visible to the member
 alone:
 
 1. **Form**: a picker, only when several are offered and none was named.
-2. **[Extension](#the-extension)**, only on a form with *Extension search*.
-3. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
+2. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
    the card: a row per page (`done`, `2 missing`), *Continue* to the next, a button per page, *Discard*.
    A page that asks nothing isn't a step.
-4. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
+3. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
    the draft, and *File anyway*.
-5. **Preview**: [the title](#title), repository, labels, and the text as GitHub gets it, the first 3000 characters and
+4. **Preview**: title, repository, labels, and the text as GitHub gets it, the first 3000 characters and
    the whole as `issue.md` when it is longer; that it is public and by which account; whether the
-   member's name is in it; that Discord's file links expire, when it has one. *Edit title* changes the title, *Edit* goes back
-   to the pages.
-6. **Submit**: `Filed` with the link, or `Waiting` and why.
+   member's name is in it; that Discord's file links expire, when it has one.
+5. **Submit**: `Filed` with the link, or `Waiting` and why.
 
 With one form of one page and no likely duplicate that is a command, a modal and *Submit*.
 
@@ -172,51 +166,7 @@ With one form of one page and no likely duplicate that is a command, a modal and
 repository, account and name. The text is written again and compared; when anything changed (the form,
 `show_reporter`, the account) the new preview is shown instead. A second press files nothing more.
 
-### The extension
-
-On a form with *Extension search*:
-
-1. **Search**: a modal of one field. Its answer is a select of up to 25 extensions with the names, filters and order of
-   [`/ext`](extensions.md#ext), *Search again* and *Not listed*, which opens the form with nothing filled in.
-2. **Known issues**, only when there are any: the links of at most five open issues about the extension in the form's repository, *Continue*, and
-   *Search again* to pick another.
-   They are those of the [duplicates](#duplicates)' second kind. One the bot closed or removed isn't shown.
-3. **The first page** with the extension's name filled in and, in the field the repository's *Language fields* find, its language in
-   English; nothing for an extension of several languages. Both can be changed. `Newest: 1.6.5` follows the field's own
-   description where both fit in Discord's 100 characters. The member's own version isn't filled in.
-
-The option `extension` skips the search: with a choice from the list, or a text that is the name or package of exactly one
-extension. Another text opens the select with what it finds. Without `form` a choice is kept while the form is picked, and
-another text is dropped. On a form without the search the option does nothing.
-
-**Nothing is stored** until the first page is submitted: the form and the extension are in the custom IDs, and the extension is read
-again at each step. One that was removed meanwhile is `Not found.` Each step checks the [limits](#who-and-how-much) again and shows a
-draft there is instead of going on.
-
-Without the field, without extensions to find, or while the `extensions` settings are invalid, the form opens as one
-without the search.
-
-### Title
-
-The extension's name is put before the typed title: `Http 403 error` is filed as `Example Scans: Http 403 error`. The
-preview then shows `Your title: Http 403 error` too. Nothing the member typed is changed or removed, and the name is added only when
-
-- the answer of the repository's *Extension fields* names exactly one extension (packages of one display name count as one),
-  found as for [duplicates](#duplicates), with a name of at most 60 characters; names the hints leave out, ignored ones
-  and those of more than three packages, don't count as a second one;
-- the title doesn't name it, in any spelling the [hints](github.md#catalog) know, and doesn't start with it; a name they can't
-  find, under four letters or within text without spaces, is repeated when it stands later in the title;
-- the form has no `title:` of its own;
-- the repository is [searched for duplicates](#duplicates) and its *Extension issues* are on;
-- the title stays within GitHub's 256 characters.
-
-A title set with *Edit title* is filed as it is. Changing the title on the first page makes it a typed one again.
-
-After a restart nothing is added until the extensions have been read; *Submit* on an older preview shows the new one first.
-
-### Drafts
-
-One per member, the last one started; kept 48 hours after the last change, at most 60,000
+**Drafts**: one per member, the last one started; kept 48 hours after the last change, at most 60,000
 characters, and 5000 per server (`Full`). When the form changes, answers follow their field by its `id`,
 else its label.
 
@@ -237,7 +187,7 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
 | `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
 | Waiting | 200 per server, `Full` beyond |
-| The same title, as filed, and text | refused for 7 days, with the first one's link; one that failed doesn't count |
+| The same title and text | refused for 7 days, with the first one's link; one that failed doesn't count |
 
 The ages and `member_daily` don't apply to *No filing limits for* (`github.filing_trusted`, Staff), who still have
 to be among those who may file. They are checked before the form opens
@@ -260,9 +210,8 @@ Discord is as the index has it, unless the bot closed it after what the index sa
 of the repository's *Extension fields*, else in the title. Its issues are those of the hints' map, so none with
 an ignored label, and none while the repository's *Extension issues* are off; then only the title counts.
 
-1 compares [the title to file](#title); 2 to 4 go by the typed one, as the words of a name put before it would count among those
-an issue has to share. *File anyway* holds for the title to file: a member who then changes other answers isn't asked again until
-it changes, which naming another extension does when its name is put before the title.
+*File anyway* holds for the title: a member who then changes other answers, the extension too, isn't asked again until the
+title changes.
 
 2 to 4 come from the module's index ([github.md](github.md)). A repository is searched when it is in `github.repositories`,
 its first sync is done and `GITHUB_TOKEN` is set. Otherwise the preview says `Duplicates: not checked`

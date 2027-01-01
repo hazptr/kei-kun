@@ -20,7 +20,6 @@ const (
 	keyForms          = "forms"
 	fieldForm         = "form"
 	fieldClosedWithin = "closed_within"
-	fieldExtSearch    = "extension_search"
 	keyShowReporter   = "show_reporter"
 	keyMemberDaily    = "member_daily"
 	keyServerHourly   = "server_hourly"
@@ -88,8 +87,6 @@ type FormRef struct {
 	Form string // owner/name/file.yml, the repository in lower case; the natural key
 	// ClosedWithin is how far back closed issues are shown as possible duplicates; 0 only open ones.
 	ClosedWithin time.Duration
-	// ExtensionSearch has the member pick the extension the issue is about before the first page.
-	ExtensionSearch bool
 }
 
 // DefaultSettings are the defaults: nothing is filed.
@@ -117,7 +114,6 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Records(keyForms, func(s *Settings) *[]FormRef { return &s.Forms }, []settings.Field[FormRef]{
 				settings.String(fieldForm, func(f *FormRef) *string { return &f.Form }, settings.Opts{MaxLen: maxFormName, NaturalKey: true}),
 				settings.Duration(fieldClosedWithin, func(f *FormRef) *time.Duration { return &f.ClosedWithin }, settings.Opts{}),
-				settings.Bool(fieldExtSearch, func(f *FormRef) *bool { return &f.ExtensionSearch }, settings.Opts{}),
 			}, settings.Opts{Section: keyForms, MaxItems: maxForms}),
 		},
 		Scopes: []settings.ScopeRef{

@@ -244,8 +244,6 @@ type Form struct {
 	File   string `json:"file"`
 	Name   string `json:"name"` // "" when it can't be read
 	URL    string `json:"url"`  // on GitHub
-	// Extension: it is switched on, and its first page asks for the extension in a field the search can fill in.
-	Extension bool `json:"extension"`
 	// Problem is why it can't be offered, rendered; "" for none.
 	Problem string `json:"problem"`
 }

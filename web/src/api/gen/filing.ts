@@ -337,10 +337,6 @@ export interface Form {
   name: string; // "" when it can't be read
   url: string; // on GitHub
   /**
-   * Extension: it is switched on, and its first page asks for the extension in a field the search can fill in.
-   */
-  extension: boolean;
-  /**
    * Problem is why it can't be offered, rendered; "" for none.
    */
   problem: string;

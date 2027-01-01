@@ -134,19 +134,11 @@ func look(tb testing.TB, r discordtest.Response) shown {
 
 func (e *env) command(user snowflake.ID, sub, form string) shown {
 	e.t.Helper()
-	return e.commandWith(user, sub, map[string]string{"form": form})
-}
-
-// commandWith sends /issue sub with its options, those of "" left out.
-func (e *env) commandWith(user snowflake.ID, sub string, options map[string]string) shown {
-	e.t.Helper()
-	var opts []string
-	for name, v := range options {
-		if v != "" {
-			opts = append(opts, fmt.Sprintf(`{"type":3,"name":%q,"value":%q}`, name, v))
-		}
+	opts := ""
+	if form != "" {
+		opts = fmt.Sprintf(`{"type":3,"name":"form","value":%q}`, form)
 	}
-	return e.interact(2, user, fmt.Sprintf(`{"type":1,"id":"4","name":"issue","options":[{"type":1,"name":%q,"options":[%s]}]}`, sub, strings.Join(opts, ",")), false)
+	return e.interact(2, user, fmt.Sprintf(`{"type":1,"id":"4","name":"issue","options":[{"type":1,"name":%q,"options":[%s]}]}`, sub, opts), false)
 }
 
 func (e *env) press(user snowflake.ID, id string) shown {

@@ -351,12 +351,11 @@ describe("a repository's fields", () => {
     alias: "",
     match: "on",
     form_fields: "",
-    language_fields: "",
     skip_labels: "",
     site_labels: "",
     ...over,
   });
-  const all = ["form_fields", "language_fields", "skip_labels", "site_labels"];
+  const all = ["form_fields", "skip_labels", "site_labels"];
   const cells = (n: number) =>
     all.filter((s) => document.getElementById(`setting-repositories-${n}-${s}`) !== null);
   const cell = (n: number, s: string) =>

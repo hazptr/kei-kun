@@ -31,14 +31,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
-	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/logtest"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/secrets"
-	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -498,61 +496,11 @@ type fakeIndex struct {
 	searched bool
 	why      core.Msg
 	asked    Look // the last
-	// ext is the extension every report is about, "" none; named counts the calls for it.
-	ext   string
-	named int
-	// half: of found only those with half of the title's words or more, as the real one.
-	half bool
-	// extFields and langFields are the labels of the extension's and the language's fields, known the open issues
-	// of every extension, and picked the last look for those.
-	extFields, langFields []string
-	known                 []Duplicate
-	picked                Look
 }
 
 func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate, bool, error) {
-	if l.Pkg != "" {
-		f.picked = *l
-		if !f.searched {
-			return nil, false, nil
-		}
-		return slices.Clone(f.known), f.searched, nil
-	}
 	f.asked = *l
-	found := slices.Clone(f.found)
-	if f.half {
-		words := strings.Fields(strings.ToLower(l.Title))
-		found = slices.DeleteFunc(found, func(d Duplicate) bool {
-			has, n := strings.Fields(strings.ToLower(d.Title)), 0
-			for _, w := range words {
-				if slices.Contains(has, w) {
-					n++
-				}
-			}
-			return 2*n < len(words)
-		})
-	}
-	return found, f.searched, nil
-}
-
-func (f *fakeIndex) Extension(_ context.Context, _ db.DBTX, l *Look) (string, error) {
-	f.named++
-	if f.ext == "" || strings.Contains(l.Title, f.ext) {
-		return "", nil
-	}
-	return f.ext, nil
-}
-
-func (f *fakeIndex) Fields(_ context.Context, _ db.DBTX, _ int64, headings []string) (extension, language int, err error) {
-	at := func(labels []string) int {
-		for _, l := range labels {
-			if i := slices.IndexFunc(headings, func(h string) bool { return strings.EqualFold(h, l) }); i >= 0 {
-				return i
-			}
-		}
-		return -1
-	}
-	return at(f.extFields), at(f.langFields), nil
+	return slices.Clone(f.found), f.searched, nil
 }
 
 func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }
@@ -610,13 +558,11 @@ type env struct {
 	set   Settings
 	due   schedule
 	index *fakeIndex
-	// exts are the extension index's settings: no repositories to begin with.
-	exts *settingstest.Live[extindex.Settings]
-	acc  *fakeAccess
-	dms  *fakeDMs
-	rest *discordtest.Rest
-	disc *bot.Client
-	send sender
+	acc   *fakeAccess
+	dms   *fakeDMs
+	rest  *discordtest.Rest
+	disc  *bot.Client
+	send  sender
 	// public: the bot's message an interaction comes from is one for everyone. admin: serve's viewer sees
 	// every channel.
 	public, admin bool
@@ -630,14 +576,13 @@ func newEnv(t *testing.T) *env {
 	clk := clocktest.New(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
 	e := &env{
 		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.Now), clk: clk,
-		logs: &logtest.Buffer{}, posts: &posts{}, seen: &logtest.Buffer{}, index: &fakeIndex{searched: true}, exts: &settingstest.Live[extindex.Settings]{}, acc: &fakeAccess{},
+		logs: &logtest.Buffer{}, posts: &posts{}, seen: &logtest.Buffer{}, index: &fakeIndex{searched: true}, acc: &fakeAccess{},
 		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
 	e.rest.SetMember(member(alice))
 	e.rest.SetMember(member(bob))
 	e.disc = discordtest.Client(e.rest)
 	e.disc.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: testGuild}})
-	e.exts.Set(extindex.DefaultSettings())
 	e.s = e.service("discord secret")
 	return e
 }
@@ -679,8 +624,7 @@ func (e *env) service(discordToken string) *Service {
 		Avatars: noAvatars{}, IndexToken: "github" + "_pat_index", Posts: e.posts,
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(e.t).Printer()}, People: noPeople{}, Now: e.clk.Now,
 		Access: e.acc, Caches: e.disc.Caches, DMs: e.dms, REST: e.rest, Index: e.index,
-		Extensions: extindex.New(e.exts, nil, e.pool, testGuild, nil, e.clk.Now, slog.New(slog.DiscardHandler)),
-		Log:        slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	// On a busy host presses take longer than the handlers' 2 seconds: the race detector, and the lock
 	// they queue for.

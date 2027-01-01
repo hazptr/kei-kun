@@ -5,15 +5,15 @@ The extension index is package `internal/extindex`, a shared service
 [ADR 0017](adr/0017-extension-index-service.md)). It polls Mihon/Tachiyomi extension repository
 indexes, stores each repository's packages, and logs each publish's changes in the transaction that
 stores the index. Features read it through its calls and never touch its tables:
-[`/ext`](#ext) (`internal/extlookup`), [announcements](extannounce.md) (`internal/extannounce`),
-[issue filing](filing.md#the-extension) (`internal/github/filing`) and the GitHub module's support hints ([github.md](github.md#catalog)) and [fixed replies](github.md#fixed-replies). It is registered as the module
+[`/ext`](#ext) (`internal/extlookup`), [announcements](extannounce.md) (`internal/extannounce`) and
+the GitHub module's support hints ([github.md](github.md#catalog)) and [fixed replies](github.md#fixed-replies). It is registered as the module
 `extensions` (a `poll` job and a health row; no commands, no Discord calls, no permissions) and
 never imports a feature (depguard `extindex-no-features`).
 
 `fetch.go` fetches an index, `index.go` parses it and `diff.go` compares it with the stored packages
 (all pure but the fetch); `model.go` is the model features share (packages, changes, repositories,
 the display filter); `extindex.go` is the service, its `poll` job and its health; `calls.go` the
-calls features make; `choice.go` an extension as a choice in Discord; `settings.go` its settings; `catalog.go` the catalog the GitHub module matches;
+calls features make; `settings.go` its settings; `catalog.go` the catalog the GitHub module matches;
 `internal/search` the names `/ext` matches (pure); `queries.sql` and `queries.go` own its tables.
 `extindextest` writes exact rows for consumers' tests.
 

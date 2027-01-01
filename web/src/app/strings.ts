@@ -914,8 +914,6 @@ const messages = {
   "github.offer": "Offer {form}",
   "github.closedDuplicates": "Closed duplicates",
   "github.closedDuplicatesOf": "Closed duplicates: {form}",
-  "github.extensionSearch": "Extension search",
-  "github.extensionSearchOf": "Extension search: {form}",
   "github.missing": "Missing",
   "github.issues": "Issues",
   "github.memberIssues": "GitHub issues",

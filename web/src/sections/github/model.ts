@@ -152,9 +152,6 @@ export interface FormRecord {
 /** The record's field for how far back closed issues are shown as possible duplicates. */
 const closedField = "closed_within";
 
-/** The record's field for whether the extension is searched for before the first page. */
-const searchField = "extension_search";
-
 function isRecord(v: unknown): v is FormRecord {
   return typeof v === "object" && v !== null && "form" in v && typeof v.form === "string";
 }
@@ -169,11 +166,6 @@ export function switchedOn(group: Group | undefined): readonly FormRecord[] {
 export function closedWithin(f: FormRecord): string {
   const value = f[closedField];
   return typeof value === "string" ? value : "0";
-}
-
-/** Whether the form starts with the search for its extension. */
-export function searchesExtension(f: FormRecord): boolean {
-  return f[searchField] === true;
 }
 
 /** What was typed for closedWithin: a number alone is days, nothing is none. */
@@ -199,15 +191,6 @@ export function withClosed(
   within: string,
 ): readonly FormRecord[] {
   return on.map((f) => (f.form === form ? { ...f, [closedField]: within } : f));
-}
-
-/** The records with `form`'s extension search switched, the others as they are. */
-export function withSearch(
-  on: readonly FormRecord[],
-  form: string,
-  search: boolean,
-): readonly FormRecord[] {
-  return on.map((f) => (f.form === form ? { ...f, [searchField]: search } : f));
 }
 
 /** The forms switched on that no repository has. */

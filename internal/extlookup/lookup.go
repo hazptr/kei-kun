@@ -4,16 +4,20 @@
 package extlookup
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -193,12 +197,26 @@ func interactionTag(l discord.Locale) language.Tag {
 	return tag
 }
 
-// choiceList is rows as choices, in the locale's order.
+// choiceList sorts rows by rank, then name in the locale's collation, then repository name and
+// pkg, as choices: `<name> · <lang> · <version> · <repository>` in at most 100 units, value the
+// row's id.
 func choiceList(text func(core.Msg) string, tag language.Tag, rows []extindex.Found) []discord.AutocompleteChoice {
-	extindex.SortChoices(tag, rows)
+	coll := collate.New(tag)
+	var buf collate.Buffer
+	keys := make(map[int64][]byte, len(rows))
+	for i := range rows {
+		keys[rows[i].ID] = bytes.Clone(coll.KeyFromString(&buf, extindex.ShownName(&rows[i].Package)))
+		buf.Reset()
+	}
+	slices.SortStableFunc(rows, func(a, b extindex.Found) int {
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), bytes.Compare(keys[a.ID], keys[b.ID]),
+			cmp.Compare(extindex.ShownRepo(a.Repo), extindex.ShownRepo(b.Repo)), cmp.Compare(a.Package.Pkg, b.Package.Pkg))
+	})
 	out := make([]discord.AutocompleteChoice, len(rows))
 	for i := range rows {
-		out[i] = discord.AutocompleteChoiceString{Name: extindex.ChoiceName(text, &rows[i]), Value: extindex.ChoiceValue(rows[i].ID)}
+		out[i] = discord.AutocompleteChoiceString{
+			Name: choiceName(text, &rows[i]), Value: choicePrefix + strconv.FormatInt(rows[i].ID, 10),
+		}
 	}
 	return out
 }
@@ -212,7 +230,7 @@ func lookup(ctx context.Context, q db.DBTX, idx index, filter extindex.Filter, v
 	if v == "" {
 		return answer{}, nil
 	}
-	if id, ok := extindex.ParseChoice(v); ok {
+	if id, ok := parseID(v); ok {
 		a, err := getPackage(ctx, q, idx, filter, id)
 		if err != nil || a.shows() {
 			return a, err
@@ -247,6 +265,20 @@ func getPackage(ctx context.Context, q db.DBTX, idx index, filter extindex.Filte
 		return answer{removed: &f}, nil
 	}
 	return answer{found: &f}, nil
+}
+
+// choicePrefix starts a choice's value, so a value never reads as free text: a name of digits
+// stays a name.
+const choicePrefix = "id:"
+
+// parseID is a choice's value: "id:" and a row's id, digits only, no leading zero, 1 to 2⁶³−1.
+func parseID(v string) (int64, bool) {
+	v, ok := strings.CutPrefix(v, choicePrefix)
+	if !ok || v == "" || v[0] == '0' || len(v) > 19 || strings.TrimLeft(v, "0123456789") != "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	return id, err == nil
 }
 
 // slashExt answers /ext: with an extension, private or public as answers says

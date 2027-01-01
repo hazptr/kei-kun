@@ -45,7 +45,6 @@ const (
 	subNew  = "new"
 	subMine = "mine"
 	optForm = "form"
-	optExt  = "extension"
 )
 
 // Subcommands are filing's subcommands of /issue.
@@ -59,9 +58,6 @@ func (s *Service) Subcommands() []discord.ApplicationCommandOption {
 		sub(subNew, msgCmdNew(), discord.ApplicationCommandOptionString{
 			Name: optForm, Description: msgOptForm().English(), DescriptionLocalizations: s.Locales.Descriptions(msgOptForm()),
 			Autocomplete: true,
-		}, discord.ApplicationCommandOptionString{
-			Name: optExt, Description: msgOptExtension().English(), DescriptionLocalizations: s.Locales.Descriptions(msgOptExtension()),
-			Autocomplete: true, MaxLength: new(maxExtension),
 		}),
 		sub(subMine, msgCmdMine()),
 	}
@@ -86,7 +82,7 @@ func (s *Service) Offered(command string) map[string]func() bool {
 // Mount registers the subcommands under command.
 func (s *Service) Mount(r handler.Router, command string) {
 	r.SlashCommand("/"+command+"/"+subNew, s.slashNew)
-	r.Autocomplete("/"+command+"/"+subNew, s.autocompleteNew)
+	r.Autocomplete("/"+command+"/"+subNew, s.autocompleteForm)
 	r.SlashCommand("/"+command+"/"+subMine, s.slashMine)
 }
 
@@ -100,47 +96,32 @@ func (s *Service) buttons() []route {
 	return []route{
 		{pathStart, s.buttonStart},
 		{pathOpen + "{" + varDraft + "}/{" + varPage + "}", s.buttonOpen},
-		{pathEdit + "{" + varDraft + "}", s.buttonTitle},
 		{pathCard + "{" + varDraft + "}", s.buttonCard},
 		{pathThis + "{" + varDraft + "}/{" + varNumber + "}", s.buttonThis},
 		{pathNext + "{" + varDraft + "}", s.buttonNext},
 		{pathPass + "{" + varDraft + "}", s.buttonPass},
 		{pathDrop + "{" + varDraft + "}", s.buttonDrop},
 		{pathSend + "{" + varDraft + "}/{" + varHash + "}", s.buttonSend},
-		{pathSearch + "{" + varRef + "}", s.buttonSearch},
-		{pathUnlisted + "{" + varRef + "}", s.buttonUnlisted},
-		{pathKnown + "{" + varRef + "}/{" + varExtension + "}", s.buttonKnown},
 	}
 }
 
 const (
-	routePick    = pathPick + "/{n}"
-	routePickFor = routePick + "/{" + varExtension + "}"
-	routePicked  = pathPicked + "{" + varRef + "}"
-	routeFind    = pathFind + "{" + varRef + "}"
-	routeTitle   = pathTitle + "{" + varDraft + "}"
-	routePage    = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
+	routePick = pathPick + "/{n}"
+	routePage = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
 )
 
-// Components registers the buttons, the pickers and the modals on the github module's router.
+// Components registers the buttons, the form picker and the modals on the github module's router.
 func (s *Service) Components(r handler.Router) {
 	for _, b := range s.buttons() {
 		r.ButtonComponent(b.path, b.button)
 	}
-	r.SelectMenuComponent(routePickFor, s.selectForm) // first: the router takes a pattern for its longer paths too
 	r.SelectMenuComponent(routePick, s.selectForm)
-	r.SelectMenuComponent(routePicked, s.selectExtension)
-	r.Modal(routeFind, s.modalSearch)
 	r.Modal(routePage, s.modalPage)
-	r.Modal(routeTitle, s.modalTitle)
 }
 
 // ComponentCaps are who may use them: everyone, each only for their own draft.
 func (s *Service) ComponentCaps() map[string]core.CapID {
-	out := map[string]core.CapID{}
-	for _, path := range []string{routePick, routePickFor, routePicked, routeFind, routePage, routeTitle} {
-		out[path] = core.Public
-	}
+	out := map[string]core.CapID{routePick: core.Public, routePage: core.Public}
 	for _, b := range s.buttons() {
 		out[b.path] = core.Public
 	}
@@ -252,18 +233,18 @@ type starter interface {
 // slashNew answers /issue new.
 func (s *Service) slashNew(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ApplicationCommandInteraction), &p, data.String(optForm), data.String(optExt), "/issue new")
+	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ApplicationCommandInteraction), &p, data.String(optForm), "/issue new")
 }
 
 // buttonStart answers the button staff posted as /issue new, in a message of the member's own.
 func (s *Service) buttonStart(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ComponentInteraction), &p, "", "", "issue button")
+	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ComponentInteraction), &p, "", "issue button")
 }
 
-// startIssue answers e with p's draft when there is one, else with what an issue of the form named and about
-// the extension ext starts with, or the forms to pick from.
-func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p *person, form, ext, what string) error {
+// startIssue answers e with p's draft when there is one, else the first page of the form named, or the
+// forms to pick from.
+func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p *person, form, what string) error {
 	ctx, cancel := s.bound(ctx)
 	defer cancel()
 	all, v, err := s.begin(ctx, p, pr)
@@ -275,10 +256,7 @@ func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p
 	}
 	o := chosenOffer(all, form)
 	if o == nil {
-		if ext, err = s.choiceOf(ctx, ext); err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-		pick := pickView(pr, all, ext)
+		pick := pickView(pr, all)
 		return answered(e.CreateMessage(pick.create()), what)
 	}
 	sh, err := s.sheet(ctx, s.Pool, o)
@@ -289,14 +267,7 @@ func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p
 		none := text(pr, msgFormGone())
 		return answered(e.CreateMessage(none.create()), what)
 	}
-	first, err := s.open(ctx, pr, p, sh, ext, false)
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	if first.modal != nil {
-		return answered(e.Modal(*first.modal), what)
-	}
-	return answered(e.CreateMessage(first.view.create()), what)
+	return answered(e.Modal(s.modal(pr, sh, newDraft(o), 0, noDraft)), what)
 }
 
 // begin is what a new issue starts from: the forms offered, or a view when it doesn't start: a refusal,
@@ -370,8 +341,8 @@ func chosenOffer(all []offer, typed string) *offer {
 	return found
 }
 
-// autocompleteNew offers what was typed of the option the member is in.
-func (s *Service) autocompleteNew(e *handler.AutocompleteEvent) error {
+// autocompleteForm offers the forms whose name or repository holds what was typed.
+func (s *Service) autocompleteForm(e *handler.AutocompleteEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
 	choices := []discord.AutocompleteChoice{}
 	ctx, cancel := s.bound(e.Ctx)
@@ -381,33 +352,19 @@ func (s *Service) autocompleteNew(e *handler.AutocompleteEvent) error {
 		return fmt.Errorf("/issue new autocomplete: %w", err)
 	}
 	if m.ID == "" {
-		if e.Data.Focused().Name == optExt {
-			choices, err = s.extensionChoices(ctx, s.Locales.ForInteraction(e.AutocompleteInteraction), e.Data.String(optExt))
-		} else {
-			choices, err = s.formChoices(ctx, e.Data.String(optForm))
-		}
+		all, err := s.offers(ctx, s.Pool)
 		if err != nil {
 			return fmt.Errorf("/issue new autocomplete: %w", err)
 		}
-	}
-	return answered(e.AutocompleteResult(choices), "/issue new autocomplete")
-}
-
-// formChoices are the forms whose name or repository holds typed.
-func (s *Service) formChoices(ctx context.Context, typed string) ([]discord.AutocompleteChoice, error) {
-	all, err := s.offers(ctx, s.Pool)
-	if err != nil {
-		return nil, err
-	}
-	typed = strings.ToLower(strings.TrimSpace(typed))
-	choices := []discord.AutocompleteChoice{}
-	for i := range all {
-		name := discordfmt.Plain(all[i].name) + " · " + all[i].target.name
-		if len(choices) < 25 && strings.Contains(strings.ToLower(name), typed) {
-			choices = append(choices, discord.AutocompleteChoiceString{Name: discordfmt.Cut(name, maxHint, asIs), Value: all[i].ref})
+		typed := strings.ToLower(strings.TrimSpace(e.Data.String(optForm)))
+		for i := range all {
+			name := discordfmt.Plain(all[i].name) + " · " + all[i].target.name
+			if len(choices) < 25 && strings.Contains(strings.ToLower(name), typed) {
+				choices = append(choices, discord.AutocompleteChoiceString{Name: discordfmt.Cut(name, maxHint, asIs), Value: all[i].ref})
+			}
 		}
 	}
-	return choices, nil
+	return answered(e.AutocompleteResult(choices), "/issue new autocomplete")
 }
 
 // slashMine answers /issue mine, whatever the mode.
@@ -427,6 +384,36 @@ func answered(err error, what string) error {
 		return fmt.Errorf("answer %s: %w", what, err)
 	}
 	return nil
+}
+
+// selectForm opens the first page of the form picked.
+func (s *Service) selectForm(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
+	pr := s.Locales.ForInteraction(e.ComponentInteraction)
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := s.bound(e.Ctx)
+	defer cancel()
+	all, v, err := s.begin(ctx, &p, pr)
+	if err != nil {
+		return fmt.Errorf("pick form: %w", err)
+	}
+	if v != nil {
+		return answered(e.UpdateMessage(v.update()), "form picker")
+	}
+	ref := ""
+	if menu, ok := data.(discord.StringSelectMenuInteractionData); ok && len(menu.Values) > 0 {
+		ref = menu.Values[0]
+	}
+	var sh *sheet
+	if o := offered(all, ref); o != nil {
+		if sh, err = s.sheet(ctx, s.Pool, o); err != nil {
+			return fmt.Errorf("pick form: %w", err)
+		}
+	}
+	if sh == nil {
+		gone := text(pr, msgFormGone())
+		return answered(e.UpdateMessage(gone.update()), "form picker")
+	}
+	return answered(e.Modal(s.modal(pr, sh, newDraft(sh.offer), 0, noDraft)), "form picker")
 }
 
 // onDraft runs fn in a transaction that holds p's draft id, with its form. A draft that is gone, a
@@ -472,22 +459,27 @@ func (s *Service) modalPage(e *handler.ModalEvent) error {
 	if err != nil {
 		return fmt.Errorf("store page: %w", err)
 	}
-	return answerModal(e, &v, "page")
-}
-
-// answerModal answers a modal with v: one opened from the member's own message changes that, and one from the
-// button staff posted leaves it.
-func answerModal(e *handler.ModalEvent, v *view, what string) error {
+	// Opened from the member's own card, that one changes; from the button staff posted, it stays.
 	if e.Message != nil && e.Message.Flags.Has(discord.MessageFlagEphemeral) {
-		return answered(e.UpdateMessage(v.update()), what)
+		return answered(e.UpdateMessage(v.update()), "page")
 	}
-	return answered(e.CreateMessage(v.create()), what)
+	return answered(e.CreateMessage(v.create()), "page")
 }
 
 func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, id, ref string, data discord.ModalSubmitInteractionData) (view, error) {
 	store := func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
 		sh.take(d, data)
-		return s.keep(ctx, q, pr, p, sh, d)
+		if d.size() > maxAnswers {
+			return text(pr, msgTooLong()), nil
+		}
+		ok, err := s.putDraft(ctx, q, p.id, d)
+		if err != nil {
+			return view{}, err
+		}
+		if !ok {
+			return text(pr, msgFull()), nil
+		}
+		return s.next(ctx, q, pr, p, sh, d)
 	}
 	if id != noDraft {
 		return s.onDraft(ctx, pr, p, id, store)
@@ -516,50 +508,26 @@ func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, i
 	return v, err
 }
 
-// keep stores d as changed and shows what comes next.
-func (s *Service) keep(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
-	if d.size() > maxAnswers {
-		return text(pr, msgTooLong()), nil
-	}
-	ok, err := s.putDraft(ctx, q, p.id, d)
-	if err != nil {
-		return view{}, err
-	}
-	if !ok {
-		return text(pr, msgFull()), nil
-	}
-	return s.next(ctx, q, pr, p, sh, d)
-}
-
 // next is what follows d as it is: its card while a page is missing, likely duplicates the member
 // hasn't gone past, the preview.
 func (s *Service) next(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
-	en, err := s.entry(ctx, q, sh, d)
-	if err != nil {
-		return view{}, err
-	}
-	return s.nextAs(ctx, q, pr, p, sh, d, &en)
-}
-
-// nextAs is next for d filed as en.
-func (s *Service) nextAs(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, en *entry) (view, error) {
 	for _, st := range sh.steps(d) {
 		if !st.done() {
 			return cardView(pr, sh, d, core.Msg{}), nil
 		}
 	}
-	found, searched, err := s.duplicates(ctx, q, p.id, sh, d, en)
+	found, searched, err := s.duplicates(ctx, q, p.id, sh, d)
 	if err != nil {
 		return view{}, err
 	}
-	if len(found) > 0 && (d.passed == nil || *d.passed != en.title) {
+	if len(found) > 0 && (d.passed == nil || *d.passed != d.title) {
 		return duplicatesView(pr, sh, d, found), nil
 	}
-	return s.preview(ctx, q, pr, p, sh, d, en.title, searched)
+	return s.preview(ctx, q, pr, p, sh, d, searched)
 }
 
-// preview renders d under title for the member to agree to.
-func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, title string, searched bool) (view, error) {
+// preview renders d for the member to agree to.
+func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, searched bool) (view, error) {
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err != nil {
 		return view{}, err
@@ -570,11 +538,11 @@ func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *p
 	if merr := s.markDraft(ctx, q, p.id, d); merr != nil {
 		return view{}, merr
 	}
-	r, err := s.render(sh, d, title, &a, p.shown)
+	r, err := s.render(sh, d, &a, p.shown)
 	if err != nil {
 		return cardView(pr, sh, d, renderMsg(err)), nil
 	}
-	return previewView(pr, r, d, title, searched), nil
+	return previewView(pr, r, d, searched), nil
 }
 
 // renderMsg is why an issue can't be written.
@@ -585,25 +553,48 @@ func renderMsg(err error) core.Msg {
 	return msgTooLong()
 }
 
-// duplicates are issues that may be about d's, filed as en: other members' of the same title, then the index's
-// for the typed title, as an added name's words would count among those an issue has to share;
-// closed ones last, and only as far back as the form shows them.
-func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft, en *entry) (found []Duplicate, searched bool, err error) {
-	look := Look{
-		Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))),
-		Body: en.written.Body, Limit: maxLook,
-	}
+// duplicates are issues that may be about d's: other members' of the same title, then the index's;
+// closed ones last, and only as far back as the form shows them. What the bot closed or removed since the
+// index saw it counts as that.
+func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft) (found []Duplicate, searched bool, err error) {
+	now := s.stamp()
+	look := Look{Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))), Limit: maxLook}
 	if sh.closedWithin > 0 {
-		after := s.stamp().Add(-sh.closedWithin)
+		after := now.Add(-sh.closedWithin)
 		look.ClosedAfter = &after
+	}
+	written, werr := sh.form.Write(issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)})
+	if werr == nil { // else the preview says what is wrong
+		look.Body = written.Body
 	}
 	similar, searched, err := s.Index.Similar(ctx, q, &look)
 	if err != nil {
 		return nil, false, err //nolint:wrapcheck // named by the index
 	}
-	found, err = s.asKnown(ctx, q, user, sh.target.id, storable(en.written.Title), similar)
+	numbers := make([]int32, len(similar))
+	for i, f := range similar {
+		numbers[i] = int32(f.Number) //nolint:gosec // the index stores them as INT
+	}
+	filed, err := knownIssues(ctx, q, s.GuildID, user, sh.target.id, storable(written.Title), now.Add(-sameTitleFor), numbers)
 	if err != nil {
 		return nil, false, err
+	}
+	of := map[int]known{}
+	for _, k := range filed {
+		of[k.Number] = k
+		if k.sameTitle {
+			found = append(found, k.Duplicate)
+		}
+	}
+	for _, f := range similar {
+		k, ok := of[f.Number]
+		if k.sameTitle || k.removed {
+			continue
+		}
+		if ok {
+			f.Closed = k.Closed
+		}
+		found = append(found, f)
 	}
 	open, closed := make([]Duplicate, 0, len(found)), []Duplicate(nil)
 	for _, f := range found {
@@ -616,38 +607,6 @@ func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, 
 	}
 	found = slices.Concat(open, closed)
 	return found[:min(len(found), maxDuplicate)], searched, nil
-}
-
-// asKnown are the issues indexed of repository repo as the bot knows them, after those that others than user
-// filed under title lately ("" none): what it closed or removed since the index saw it counts as that.
-func (s *Service) asKnown(ctx context.Context, q db.DBTX, user snowflake.ID, repo int64, title string, indexed []Duplicate) ([]Duplicate, error) {
-	numbers := make([]int32, len(indexed))
-	for i, f := range indexed {
-		numbers[i] = int32(f.Number) //nolint:gosec // the index stores them as INT
-	}
-	filed, err := knownIssues(ctx, q, s.GuildID, user, repo, title, s.stamp().Add(-sameTitleFor), numbers)
-	if err != nil {
-		return nil, err
-	}
-	var found []Duplicate
-	of := map[int]known{}
-	for _, k := range filed {
-		of[k.Number] = k
-		if k.sameTitle {
-			found = append(found, k.Duplicate)
-		}
-	}
-	for _, f := range indexed {
-		k, ok := of[f.Number]
-		if k.sameTitle || k.removed {
-			continue
-		}
-		if ok {
-			f.Closed = k.Closed
-		}
-		found = append(found, f)
-	}
-	return found, nil
 }
 
 // buttonOpen opens a page of the draft.
@@ -673,43 +632,6 @@ func (s *Service) buttonOpen(_ discord.ButtonInteractionData, e *handler.Compone
 		return answered(e.Modal(*modal), "page button")
 	}
 	return answered(e.UpdateMessage(v.update()), "page button")
-}
-
-// buttonTitle opens the title the draft is filed under.
-func (s *Service) buttonTitle(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	pr := s.Locales.ForInteraction(e.ComponentInteraction)
-	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := s.bound(e.Ctx)
-	defer cancel()
-	var modal *discord.ModalCreate
-	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
-		en, err := s.entry(ctx, q, sh, d)
-		modal = new(titleModal(pr, d.id, en.title))
-		return view{}, err
-	})
-	if err != nil {
-		return fmt.Errorf("open title: %w", err)
-	}
-	if modal != nil {
-		return answered(e.Modal(*modal), "title button")
-	}
-	return answered(e.UpdateMessage(v.update()), "title button")
-}
-
-// modalTitle files the draft under the title submitted, as it is, and shows what comes next.
-func (s *Service) modalTitle(e *handler.ModalEvent) error {
-	pr := s.Locales.ForInteraction(e.ModalSubmitInteraction)
-	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := s.bound(e.Ctx)
-	defer cancel()
-	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
-		d.title, d.titleKept = storable(e.Data.Text(titleID)), true
-		return s.keep(ctx, q, pr, &p, sh, d)
-	})
-	if err != nil {
-		return fmt.Errorf("store title: %w", err)
-	}
-	return answered(e.UpdateMessage(v.update()), "title")
 }
 
 // numberVar is a number in the custom ID; false when it isn't one.
@@ -749,14 +671,10 @@ func (s *Service) buttonNext(_ discord.ButtonInteractionData, e *handler.Compone
 // buttonPass goes on past the duplicates shown.
 func (s *Service) buttonPass(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	return s.change(e, "file anyway", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
-		en, err := s.entry(ctx, q, sh, d)
-		if err != nil {
+		if err := s.passDraft(ctx, q, p.id, d); err != nil {
 			return view{}, err
 		}
-		if err := s.passDraft(ctx, q, p.id, d, en.title); err != nil {
-			return view{}, err
-		}
-		return s.nextAs(ctx, q, pr, p, sh, d, &en)
+		return s.next(ctx, q, pr, p, sh, d)
 	})
 }
 
@@ -912,10 +830,6 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 			return nil, cardView(pr, sh, d, core.Msg{}), nil
 		}
 	}
-	en, err := s.entry(ctx, q, sh, d)
-	if err != nil {
-		return nil, view{}, err
-	}
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err != nil {
 		return nil, view{}, err
@@ -924,7 +838,7 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 		return nil, text(pr, msgFormGone()), nil
 	}
 	if d.number != 0 {
-		r, rerr := s.render(sh, d, en.title, &a, p.shown)
+		r, rerr := s.render(sh, d, &a, p.shown)
 		if rerr != nil {
 			return nil, cardView(pr, sh, d, renderMsg(rerr)), nil
 		}
@@ -932,10 +846,10 @@ func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 			return r, view{}, nil
 		}
 	}
-	_, searched, err := s.duplicates(ctx, q, p.id, sh, d, &en)
+	_, searched, err := s.duplicates(ctx, q, p.id, sh, d)
 	if err != nil {
 		return nil, view{}, err
 	}
-	v, err := s.preview(ctx, q, pr, p, sh, d, en.title, searched)
+	v, err := s.preview(ctx, q, pr, p, sh, d, searched)
 	return nil, v, err
 }

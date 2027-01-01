@@ -227,16 +227,6 @@ func TestResyncFormFieldsChange(t *testing.T) {
 	if got := resyncs(h.requestsSince(n)); len(got) != 0 {
 		t.Errorf("resynced again: %v", got)
 	}
-	// The language's fields are read from the forms, not from the issues.
-	set := h.set.Current()
-	set.Repositories = slices.Clone(set.Repositories)
-	set.Repositories[0].LanguageFields = "Language"
-	h.set.Set(set)
-	n = len(h.gh.requests())
-	h.run(syncEvery)
-	if got := resyncs(h.requestsSince(n)); len(got) != 0 {
-		t.Errorf("resynced for the language's fields: %v", got)
-	}
 }
 
 func TestResyncInterrupted(t *testing.T) {

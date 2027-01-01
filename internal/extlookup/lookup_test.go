@@ -53,6 +53,19 @@ func TestSourceLine(t *testing.T) {
 	}
 }
 
+func TestParseID(t *testing.T) {
+	t.Parallel()
+	for v, want := range map[string]bool{
+		"id:1": true, "id:9223372036854775807": true, "id:9223372036854775808": false, "id:0": false, "id:012": false,
+		"": false, "id:": false, "id:12a": false, "id:-1": false, "id:12345678901234567890": false, "1": false,
+		"ID:1": false, "xid:1": false,
+	} {
+		if _, ok := parseID(v); ok != want {
+			t.Errorf("parseID(%q) ok = %v, want %v", v, ok, want)
+		}
+	}
+}
+
 func TestExtCommand(t *testing.T) {
 	t.Parallel()
 	m := New(Deps{Settings: core.Fixed(DefaultSettings()), Issues: extissues.New()})
@@ -166,7 +179,7 @@ func (e *extEnv) repoName(url, name string) {
 // id is the choice value of pkg in url's repository.
 func (e *extEnv) id(url, pkg string) string {
 	e.t.Helper()
-	return extindex.ChoiceValue(extindextest.ID(e.t, e.pool, testGuild, url, pkg))
+	return choicePrefix + strconv.FormatInt(extindextest.ID(e.t, e.pool, testGuild, url, pkg), 10)
 }
 
 // extOpts are an interaction's options and context.
@@ -250,10 +263,10 @@ func (e *extEnv) choices(o extOpts) []discord.AutocompleteChoiceString {
 		if !ok {
 			e.t.Fatalf("choice %#v, want a string choice", c)
 		}
-		if discordfmt.Units(s.Name) > extindex.MaxChoice || len(s.Value) > len(extindex.ChoicePrefix)+19 {
+		if discordfmt.Units(s.Name) > maxChoiceName || len(s.Value) > len(choicePrefix)+19 {
 			e.t.Errorf("choice %q (%d units) value %q over its limits", s.Name, discordfmt.Units(s.Name), s.Value)
 		}
-		if _, ok := extindex.ParseChoice(s.Value); !ok {
+		if _, ok := parseID(s.Value); !ok {
 			e.t.Errorf("choice value %q isn't an id", s.Value)
 		}
 		out[i] = s
@@ -824,7 +837,7 @@ func TestAnswerPseudo(t *testing.T) {
 	list := listEmbed(p.Text, []extindex.Found{f, f}, 12)
 	texts = append(texts, rm.Description, list.Title, list.Description,
 		answerMessage(p.Text, &answer{}).Content,
-		extindex.ChoiceName(p.Text, &f))
+		choiceName(p.Text, &f))
 	i18ntest.NoEnglish(t, texts...)
 	for _, s := range texts {
 		if s == "" {
