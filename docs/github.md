@@ -251,6 +251,9 @@ empty, control characters removed (line breaks and tabs made spaces), cut to 300
 incremental poll re-parses it. Issues [filed from Discord](filing.md#title) get their extension's name
 for the title from the same fields.
 
+**Language fields** (`language_fields`) name the field with the extension's language in the same way, for an issue filed
+from Discord about [an extension the member picked](filing.md#the-extension). No stored issue is read for them, so a change starts no resync.
+
 **Failures** (connection, timeout, `5xx`, other `4xx`): per repository, 2 min × 2^(n−1) after the n-th
 failure in a row, capped at 1 h, ±10 % jitter, stored on the row (`next_at`, `failures`,
 `last_error`), so a restart keeps it. Logged at warn on the first failure and when its kind changes,

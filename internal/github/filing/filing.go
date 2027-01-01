@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -132,6 +133,7 @@ type Look struct {
 	Repo  int64
 	Title string
 	Body  string // as it would be filed; "" when it can't be written
+	Pkg   string // the extension it is about, whatever Title and Body name; "" unknown
 	// ClosedAfter is since when closed ones count; nil for open ones only.
 	ClosedAfter *time.Time
 	Limit       int
@@ -147,8 +149,20 @@ type Index interface {
 	// doesn't name it; "" otherwise, and where the repository can't be searched or its issues aren't tied to
 	// extensions.
 	Extension(ctx context.Context, q db.DBTX, l *Look) (string, error)
+	// Fields are which of a form's headings the repository's settings name for the extension and for its
+	// language; -1 for none, and where its issues aren't tied to extensions.
+	Fields(ctx context.Context, q db.DBTX, repo int64, headings []string) (extension, language int, err error)
 	// Unsearched is why repository repo can't be searched; the zero Msg when it can.
 	Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error)
+}
+
+// extensions is the extension index (extindex.Service).
+type extensions interface {
+	Configured() (n int, valid bool)
+	Filter() extindex.Filter
+	Search(ctx context.Context, q db.DBTX, in extindex.SearchQuery) ([]extindex.Found, error)
+	Exact(ctx context.Context, q db.DBTX, in extindex.ExactQuery) ([]extindex.Found, error)
+	Row(ctx context.Context, q db.DBTX, id int64, f extindex.Filter) (extindex.Found, bool, error)
 }
 
 // peopleResolver names people for the dashboard (people.Resolver).
@@ -178,6 +192,7 @@ type Deps struct {
 	DMs        dmSender
 	REST       discordREST
 	Index      Index
+	Extensions extensions
 	Now        func() time.Time
 	Log        *slog.Logger
 }

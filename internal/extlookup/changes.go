@@ -292,7 +292,7 @@ func (m *Module) moreChanges(_ discord.ButtonInteractionData, e *handler.Compone
 // readChanges is the answer about the row a button carries. The error is the database's, or a button the
 // bot didn't make.
 func (m *Module) readChanges(ctx context.Context, row string) (changesAnswer, error) {
-	id, ok := parseID(choicePrefix + row)
+	id, ok := extindex.ParseChoice(extindex.ChoicePrefix + row)
 	if !ok {
 		return changesAnswer{}, fmt.Errorf("recent changes: row %q", row)
 	}

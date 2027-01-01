@@ -2,7 +2,6 @@ package extlookup
 
 import (
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -19,9 +18,6 @@ import (
 const (
 	maxField        = 1024 // Discord's limit on a field's value
 	maxShownSources = 10   // sources an answer lists
-	maxChoiceName   = 100  // Discord's limit on a choice's name
-	maxChoiceRepo   = 30   // of the repository's name in a choice
-	maxChoiceVer    = 20   // runes of the version in a choice
 	maxListRepo     = 50   // runes of the repository's name in a list line
 	maxAnswerEmbeds = 6000 // Discord's limit across a message's embeds
 	maxAuthor       = 100  // Discord's limit on an embed's author name
@@ -256,29 +252,6 @@ func listEmbed(text func(core.Msg) string, rows []extindex.Found, total int) dis
 	}
 }
 
-// choiceName is an autocomplete choice's name: `<name> · <lang> · <version> · <repository>`,
-// plain text (Discord shows it as typed), the version cut to maxChoiceVer runes, the
-// repository to maxChoiceRepo units and the name to what is left of maxChoiceName (discordfmt.Cut:
-// a room of 1 holds just "…"; the tail always leaves the name far more).
-func choiceName(text func(core.Msg) string, c *extindex.Found) string {
-	sep := text(msgSep())
-	var tail string
-	if l := extindex.ShownLang(c.Package.Langs); l != "" {
-		tail += sep + text(msgValue(l))
-	}
-	version := c.Package.Version
-	if version == "" {
-		version = strconv.FormatInt(c.Package.Code, 10)
-	}
-	tail += sep + text(msgValue(discordfmt.Truncate(discordfmt.Plain(version), maxChoiceVer)))
-	tail += sep + text(msgValue(discordfmt.Cut(discordfmt.Plain(extindex.ShownRepo(c.Repo)), maxChoiceRepo, asIs)))
-	name := text(msgValue(discordfmt.Cut(discordfmt.Plain(extindex.ShownName(&c.Package)), maxChoiceName-discordfmt.Units(tail), asIs)))
-	return discordfmt.Cut(name+tail, maxChoiceName, asIs)
-}
-
-// asIs is discordfmt.Cut's escape for plain text (a choice's name, shown as typed): none.
-func asIs(s string) string { return s }
-
 // author is an answer's author line: the repository's shown name, cut to Discord's limit. Discord
 // doesn't render markdown there, so it isn't escaped.
 func author(name string) *discord.EmbedAuthor {
@@ -287,8 +260,5 @@ func author(name string) *discord.EmbedAuthor {
 
 // versionText is p's version, escaped; an empty version shows the code alone.
 func versionText(p *extindex.Package) string {
-	if p.Version == "" {
-		return strconv.FormatInt(p.Code, 10)
-	}
-	return discordfmt.EscapeInline(p.Version)
+	return discordfmt.EscapeInline(extindex.ShownVersion(p))
 }

@@ -74,15 +74,22 @@ The forms are read from the repository, as GitHub's own page does, and offered o
 or renamed one starts off.
 
 - **Nothing is cut silently and nothing answered for the member.** A long option is numbered with its full text above it. A
-  box is never ticked. One thing is added to what the member typed: the extension's name before the title, taken from the
-  member's own answer and shown with the typed title before *Submit* (§5). A form that can't be shown whole within Discord's
-  limits isn't offered, and the page says why.
+  box is never ticked. An extension the member picked is filled in with its language, both open to change (§5). One thing is
+  added to what the member typed: the extension's name before the title, taken from the member's own answer and shown with the
+  typed title before *Submit* (§5). A form that can't be shown whole within Discord's limits isn't offered, and the page says
+  why.
 - A hidden element, whose label is only a comment, isn't asked and keeps its default.
 - What a form may contain is bounded before it is searched, since it comes from outside.
 
 ### 5. The member's way
 
 A form, its pages, likely duplicates if there are any, a preview, done.
+
+**On a form that staff say is about an existing extension, the member picks that first.** Typed by hand, a name or a language is
+often one that no extension is found by. The pick only fills in the first page: until that is submitted it travels in the
+buttons and nothing is stored, so another can be picked and a draft there is stays as it was. It is a switch per form, because a
+request for a new source may have the same field. Who doesn't find theirs goes on with an empty page. The version
+isn't filled in, since only the member knows theirs; the newest stands beside the field.
 
 **The preview is what is published.** *Submit* carries a hash of everything that will be sent and of the name choice. If
 anything has changed since, the new preview is shown instead. What is stored then is that text, so a setting changed later
@@ -118,6 +125,9 @@ the first heading stand the filing's mark, 128 random bits in a comment, and its
 From the index `github` has anyway. Open issues come first, whatever matches better. Issues about the extension the form
 names come before matches of the title alone, but after them when only the title names it, because an everyday word may read as
 an extension. Closed ones are shown only for a form that asks for them: they would take the few places from open ones.
+
+After a pick (§5) the extension's open issues are shown before the first page too, at most five, so that nobody describes a
+known problem for nothing. The end stays as it is: there the title counts, and can show one the first five left out.
 
 If the repository isn't in the index, the preview says that duplicates weren't checked.
 

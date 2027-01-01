@@ -43,6 +43,7 @@ const (
 	fieldAlias      = "alias"
 	fieldMatch      = "match"
 	fieldFormFields = "form_fields"
+	fieldLangFields = "language_fields"
 	fieldSkipLabels = "skip_labels"
 	fieldSiteLabels = "site_labels"
 )
@@ -68,7 +69,7 @@ const (
 	maxHintFixedDays      = 30
 )
 
-// labelSep separates the labels of form_fields, skip_labels and site_labels; ignoreSep separates hint_ignore's names.
+// labelSep separates the labels of form_fields, language_fields, skip_labels and site_labels; ignoreSep separates hint_ignore's names.
 const (
 	labelSep  = "|"
 	ignoreSep = ","
@@ -142,12 +143,17 @@ type Repository struct {
 	Alias      string // "" none
 	Match      MatchMode
 	FormFields string // issue-form labels separated by "|"; "" titles only
-	SkipLabels string // issue labels separated by "|": an open issue with one is tied to no extension; "" none
-	SiteLabels string // issue labels separated by "|": an issue with one is about the extension's site; "" none
+	// LanguageFields are the issue-form labels of the extension's language, as FormFields; "" none.
+	LanguageFields string
+	SkipLabels     string // issue labels separated by "|": an open issue with one is tied to no extension; "" none
+	SiteLabels     string // issue labels separated by "|": an issue with one is about the extension's site; "" none
 }
 
 // Labels are FormFields' labels, trimmed, empty ones dropped.
 func (r *Repository) Labels() []string { return splitTrim(r.FormFields, labelSep) }
+
+// LanguageLabels are LanguageFields' labels as Labels gives them.
+func (r *Repository) LanguageLabels() []string { return splitTrim(r.LanguageFields, labelSep) }
 
 // SkippedLabels are SkipLabels' labels, folded as labels compare (foldLabel), empty ones dropped.
 func (r *Repository) SkippedLabels() []string { return foldedLabels(r.SkipLabels) }
@@ -208,6 +214,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			{Value: string(MatchOn)}, {Value: string(MatchOff)},
 		}, settings.Opts{}),
 		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields, When: matched}),
+		settings.String(fieldLangFields, func(r *Repository) *string { return &r.LanguageFields }, settings.Opts{Optional: true, MaxLen: maxFormFields, When: matched}),
 		settings.String(fieldSkipLabels, func(r *Repository) *string { return &r.SkipLabels }, settings.Opts{Optional: true, MaxLen: maxLabelsText, When: matched}),
 		settings.String(fieldSiteLabels, func(r *Repository) *string { return &r.SiteLabels }, settings.Opts{Optional: true, MaxLen: maxLabelsText, When: matched}),
 	}
@@ -336,6 +343,9 @@ func (s Settings) validateRepositories() []error {
 		if err := checkLabels(field(fieldFormFields), r.FormFields, maxFormLabels, maxFormLabel); err != nil {
 			errs = append(errs, err)
 		}
+		if err := checkLabels(field(fieldLangFields), r.LanguageFields, maxFormLabels, maxFormLabel); err != nil {
+			errs = append(errs, err)
+		}
 		if err := checkLabels(field(fieldSkipLabels), r.SkipLabels, maxIssueLabels, maxIssueLabel); err != nil {
 			errs = append(errs, err)
 		}
@@ -385,7 +395,7 @@ func shown(r rune) string {
 	return string(r)
 }
 
-// checkLabels applies the rules of form_fields, skip_labels and site_labels: at most maxItems labels, each 1 to
+// checkLabels applies the rules of form_fields, language_fields, skip_labels and site_labels: at most maxItems labels, each 1 to
 // maxRunes runes once trimmed, without control or format (Cf: zero-width, bidi) characters, unique after NFKC and case folding (how §5 compares them).
 func checkLabels(key, raw string, maxItems, maxRunes int) error {
 	if raw == "" {

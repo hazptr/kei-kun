@@ -38,25 +38,33 @@ func (s *Similar) indexed(ctx context.Context, q db.DBTX, id int64) (*repoRow, c
 	if s.token == "" {
 		return nil, msgUnsearchedToken(), nil
 	}
+	r, _, err := s.configured(ctx, q, id)
+	switch {
+	case err != nil:
+		return nil, core.Msg{}, err
+	case r == nil:
+		return nil, msgUnsearchedMissing(), nil
+	case !r.inUse():
+		return nil, msgUnsearchedFailing(), nil
+	case r.backfilling():
+		return nil, msgUnsearchedIndexing(), nil
+	}
+	return r, core.Msg{}, nil
+}
+
+// configured is repository id's row and record; nil for one not in the settings.
+func (s *Similar) configured(ctx context.Context, q db.DBTX, id int64) (*repoRow, Repository, error) {
 	rows, err := listRepos(ctx, q, s.guild)
 	if err != nil {
-		return nil, core.Msg{}, err
+		return nil, Repository{}, err
 	}
 	set := s.settings.Current()
 	for i := range rows {
-		r := &rows[i]
-		if _, ok := set.repository(r.Repo); !ok || r.RepoID != id {
-			continue
+		if conf, ok := set.repository(rows[i].Repo); ok && rows[i].RepoID == id {
+			return &rows[i], conf, nil
 		}
-		switch {
-		case !r.inUse():
-			return nil, msgUnsearchedFailing(), nil
-		case r.backfilling():
-			return nil, msgUnsearchedIndexing(), nil
-		}
-		return r, core.Msg{}, nil
 	}
-	return nil, msgUnsearchedMissing(), nil
+	return nil, Repository{}, nil
 }
 
 // Similar implements filing.Index.
@@ -80,13 +88,16 @@ func (s *Similar) Similar(ctx context.Context, q db.DBTX, l *filing.Look) (found
 }
 
 // sameExtension are the open issues of repository repo about the extensions the issue l names, as many as
-// a hint takes: in the answer of the repository's form fields (named), else in its title, where an everyday
+// a hint takes: the one given, those in the answer of the repository's form fields (named), else in its title, where an everyday
 // word may read as a name. None while the repository's issues aren't tied to extensions.
 func (s *Similar) sameExtension(repo string, l *filing.Look) (numbers []int32, named bool) {
 	snap := s.issues.Current()
 	pkgs, tied := s.answered(snap, repo, l.Body)
 	if !tied {
 		return nil, false
+	}
+	if l.Pkg != "" {
+		return snap.Open(l.Pkg, repo), true
 	}
 	named = len(pkgs) > 0 && len(pkgs) <= maxHintExtensions
 	if !named {
@@ -141,6 +152,15 @@ func (s *Similar) Extension(ctx context.Context, q db.DBTX, l *filing.Look) (str
 		return "", nil
 	}
 	return name, nil
+}
+
+// Fields implements filing.Index.
+func (s *Similar) Fields(ctx context.Context, q db.DBTX, repo int64, headings []string) (extension, language int, err error) {
+	r, conf, err := s.configured(ctx, q, repo)
+	if err != nil || r == nil || conf.Match != MatchOn {
+		return -1, -1, err
+	}
+	return fieldAmong(headings, conf.Labels()), fieldAmong(headings, conf.LanguageLabels()), nil
 }
 
 // Unsearched implements filing.Index.

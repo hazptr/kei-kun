@@ -31,10 +31,12 @@ import {
   pollForms,
   readingForms,
   refreshPath,
+  searchesExtension,
   switchedOn,
   typedWithin,
   withClosed,
   withForm,
+  withSearch,
 } from "./model";
 import { GitHubLink } from "./parts";
 
@@ -45,6 +47,7 @@ interface Item {
   readonly name: string;
   readonly url: string;
   readonly problem: string;
+  readonly extension: boolean;
 }
 
 /** Saves a change of the forms switched on, at once. Changes made while one is saved wait for it, and
@@ -75,6 +78,7 @@ function useSaveForms<T>(change: (on: readonly FormRecord[], v: T) => readonly F
  * offered. A form switched on that is gone stays listed, to be switched off. */
 export function FormsCard({ account }: { readonly account: Account }) {
   const api = useApi();
+  const queryClient = useQueryClient();
   const install = useInstall();
   const canEdit = useSession().me.caps.includes(capForms);
   const groups = useGroups();
@@ -124,6 +128,7 @@ export function FormsCard({ account }: { readonly account: Account }) {
       url: "",
       // Before its repository was read nothing says that it is gone.
       problem: connected && forms.readAt === null ? "" : t("github.missing"),
+      extension: false,
     })),
   ];
   const reading = readingForms(account, forms);
@@ -186,13 +191,28 @@ export function FormsCard({ account }: { readonly account: Account }) {
                       disabled={!canEdit}
                     />
                   )}
+                  {enabled && record !== undefined && f.extension && (
+                    <ExtensionSearch
+                      record={record}
+                      name={f.name === "" ? f.form : f.name}
+                      disabled={!canEdit}
+                    />
+                  )}
                 </div>
                 <Switch
                   aria-label={t("github.offer", { form: f.name === "" ? f.form : f.name })}
                   checked={enabled}
                   // One that can't be offered can only be switched off.
                   disabled={!canEdit || toggle.isPending || (f.problem !== "" && !enabled)}
-                  onCheckedChange={(enable) => toggle.mutate({ form: f.form, enable })}
+                  onCheckedChange={(enable) =>
+                    toggle.mutate(
+                      { form: f.form, enable },
+                      // Whether it can have the extension search is known for one that is on.
+                      {
+                        onSuccess: () => void queryClient.invalidateQueries({ queryKey: formsKey }),
+                      },
+                    )
+                  }
                 />
               </li>
             );
@@ -285,6 +305,38 @@ function ClosedDuplicates({
       </div>
       <ProblemText id={`${id}-problem`} messages={problems} />
       {save.isError && problems === undefined && <Problem error={save.error} />}
+    </div>
+  );
+}
+
+/** Whether members search for the extension before they fill in the form, saved as it is flipped. */
+function ExtensionSearch({
+  record,
+  name,
+  disabled,
+}: {
+  readonly record: FormRecord;
+  readonly name: string;
+  readonly disabled: boolean;
+}) {
+  const id = useId();
+  const save = useSaveForms((on, search: boolean) => withSearch(on, record.form, search));
+  return (
+    <div className="mt-1 flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <label htmlFor={id} className="text-muted-foreground">
+          {t("github.extensionSearch")}
+        </label>
+        <Switch
+          id={id}
+          size="sm"
+          aria-label={t("github.extensionSearchOf", { form: name })}
+          checked={save.isPending ? save.variables : searchesExtension(record)}
+          disabled={disabled || save.isPending}
+          onCheckedChange={(search) => save.mutate(search)}
+        />
+      </div>
+      {save.isError && <Problem error={save.error} />}
     </div>
   );
 }

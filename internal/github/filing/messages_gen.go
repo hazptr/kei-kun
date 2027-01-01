@@ -217,6 +217,14 @@ func msgButtonPreview() core.Msg {
 	}
 }
 
+// msgButtonSearch: "Search again"
+func msgButtonSearch() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.search",
+		Pattern: "Search again",
+	}
+}
+
 // msgButtonStart: "File an issue"
 func msgButtonStart() core.Msg {
 	return core.Msg{
@@ -247,6 +255,14 @@ func msgButtonTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.button.title",
 		Pattern: "Edit title",
+	}
+}
+
+// msgButtonUnlisted: "Not listed"
+func msgButtonUnlisted() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.unlisted",
+		Pattern: "Not listed",
 	}
 }
 
@@ -361,6 +377,14 @@ func msgDuplicatesTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.duplicates.title",
 		Pattern: "Possible duplicates",
+	}
+}
+
+// msgExtensionNone: "Not found."
+func msgExtensionNone() core.Msg {
+	return core.Msg{
+		ID:      "filing.extension_none",
+		Pattern: "Not found.",
 	}
 }
 
@@ -647,6 +671,15 @@ func msgIssueRefused() core.Msg {
 	}
 }
 
+// msgKnownTitle: "Known issues: {name}"
+func msgKnownTitle(name string) core.Msg {
+	return core.Msg{
+		ID:      "filing.known_title",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Known issues: {name}",
+	}
+}
+
 // msgMemberLimit: "Limit: {max, number} in 24 hours. Next {when}."
 func msgMemberLimit(max int, when string) core.Msg {
 	return core.Msg{
@@ -687,6 +720,24 @@ func msgMineTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.mine.title",
 		Pattern: "Your issues",
+	}
+}
+
+// msgNewest: "Newest: {version}"
+func msgNewest(version string) core.Msg {
+	return core.Msg{
+		ID:      "filing.newest",
+		Args:    []core.Arg{{Name: "version", Value: version}},
+		Pattern: "Newest: {version}",
+	}
+}
+
+// msgNewestAfter: "{text} · Newest: {version}"
+func msgNewestAfter(text, version string) core.Msg {
+	return core.Msg{
+		ID:      "filing.newest_after",
+		Args:    []core.Arg{{Name: "text", Value: text}, {Name: "version", Value: version}},
+		Pattern: "{text} · Newest: {version}",
 	}
 }
 
@@ -738,6 +789,14 @@ func msgOff() core.Msg {
 	}
 }
 
+// msgOptExtension: "Extension"
+func msgOptExtension() core.Msg {
+	return core.Msg{
+		ID:      "filing.opt.extension",
+		Pattern: "Extension",
+	}
+}
+
 // msgOptForm: "Form"
 func msgOptForm() core.Msg {
 	return core.Msg{
@@ -786,6 +845,14 @@ func msgPageOpen(n int) core.Msg {
 		ID:      "filing.page.open",
 		Args:    []core.Arg{{Name: "n", Value: n}},
 		Pattern: "Page {n, number}: open",
+	}
+}
+
+// msgPickExtension: "Extension"
+func msgPickExtension() core.Msg {
+	return core.Msg{
+		ID:      "filing.pick_extension",
+		Pattern: "Extension",
 	}
 }
 

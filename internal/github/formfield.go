@@ -1,6 +1,7 @@
 package github
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -42,6 +43,18 @@ func formValue(body string, labels []string) string {
 		}
 	}
 	return ""
+}
+
+// fieldAmong is which of a form's headings formValue reads the answer under, with labels; -1 for none.
+func fieldAmong(headings, labels []string) int {
+	caser := cases.Fold()
+	for _, l := range labels {
+		want := foldLabel(caser, l)
+		if i := slices.IndexFunc(headings, func(h string) bool { return foldLabel(caser, h) == want }); i >= 0 {
+			return i
+		}
+	}
+	return -1
 }
 
 // formAnswer is one label's answer: found once its first heading is seen.

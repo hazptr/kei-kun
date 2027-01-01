@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -37,6 +38,13 @@ func FuzzModals(f *testing.F) {
 		for n := range sh.pages {
 			for _, d := range []*draft{{}, full} {
 				m := (*Service)(nil).modal(pr, sh, d, n, strings.Repeat("d", 32))
+				checkModal(t, &m)
+			}
+		}
+		pkg := extindex.Package{Pkg: "org.example.x", Name: "App: " + strings.Repeat("n", 5000), Version: "1.6.5", Langs: []string{"es-419"}}
+		for n := range sh.pages[0] {
+			if k := sh.pages[0][n].Kind; k == issueform.Line || k == issueform.Text {
+				m := (*Service)(nil).filled(pr, sh, places{extension: n, language: -1}, &pkg)
 				checkModal(t, &m)
 			}
 		}

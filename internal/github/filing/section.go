@@ -288,6 +288,19 @@ func (s *Service) wireChecked(r *http.Request, c *checked) Checked {
 	return out
 }
 
+// searchable reports whether p, a form of t, is switched on and has the field the extension search fills in.
+func (s *Service) searchable(ctx context.Context, t *target, p *parsed) (bool, error) {
+	if s.Settings == nil || !s.switchedOn(t.name, p.file) {
+		return false, nil
+	}
+	sh, err := s.sheet(ctx, s.Pool, &offer{file: p.file, url: p.url, target: *t})
+	if err != nil || sh == nil {
+		return false, err
+	}
+	at, err := s.places(ctx, sh)
+	return at.extension >= 0, err
+}
+
 // formList are the targets' forms, by target and file.
 func (s *Service) formList(r *http.Request) (Forms, error) {
 	ts, err := listTargets(r.Context(), s.Pool, s.GuildID)
@@ -308,6 +321,8 @@ func (s *Service) formList(r *http.Request) (Forms, error) {
 			f := Form{Form: formKey(ts[i].name, p.file), Target: ts[i].name, File: p.file, Name: p.name, URL: p.url}
 			if p.err != nil {
 				f.Problem = pr.Text(formMsg(p.err))
+			} else if f.Extension, err = s.searchable(r.Context(), &ts[i], &p); err != nil {
+				return Forms{}, err
 			}
 			out.Items = append(out.Items, f)
 		}

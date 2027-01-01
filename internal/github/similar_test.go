@@ -148,6 +148,16 @@ func TestSimilarExtension(t *testing.T) {
 	}
 	// 1 shares a word with the title; 2 is the oldest of the others and still before 7, the title's match.
 	look("form field", title, scans, "1 5 4 3 2")
+	// The extension picked before anything was written: all of its open issues, the newest first.
+	picked := func(name, pkg, want string) {
+		t.Helper()
+		if got := similar(t, s, pool, &filing.Look{Repo: appID, Pkg: pkg, Limit: 5}); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	picked("picked", "example.scans", "5 4 3 2 1")
+	picked("picked, without issues", "example.third", "")
+	picked("picked, not in the catalog", "example.unknown", "")
 	// Named only in the title: the title's matches first, 7 of another extension among them.
 	look("title", "Example Scans "+title, "", "7 1 5 4 2")
 	look("two extensions", title, "### Extension\n\nExample Scans, Other Reader", "7 1 5 4 3")
@@ -165,6 +175,64 @@ func TestSimilarExtension(t *testing.T) {
 	look("closed meanwhile", title, scans, "1 4 3 2 7")
 	set.Set(conf(MatchOff))
 	look("extension issues off", title, scans, "7 8-completed")
+	picked("picked, extension issues off", "example.scans", "")
+}
+
+// TestFields: the headings filing fills in are those of the repository's record, whether or not its issues can
+// be searched.
+func TestFields(t *testing.T) {
+	t.Parallel()
+	e := newSearchEnv(t, "tok")
+	e.repo(appRepo, appID, "Example-Org/App", stateNotFound)
+	e.repo("example-org/left", 77, "example-org/left", stateOK) // no longer in the settings
+	conf := validSettings()
+	conf.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, FormFields: "Source|Extension", LanguageFields: "Language"}}
+	off := validSettings()
+	off.Repositories = []Repository{{Repo: appRepo, Match: MatchOff, FormFields: "Extension", LanguageFields: "Language"}}
+	headings := []string{"", "What", "language", " EXTENSION ", "Extension"}
+	for _, tt := range []struct {
+		name      string
+		set       Settings
+		repo      int64
+		ext, lang int
+	}{
+		{"tied", conf, appID, 3, 2},
+		{"extension issues off", off, appID, -1, -1},
+		{"not in the settings", conf, 77, -1, -1},
+		{"unknown", conf, 12345, -1, -1},
+	} {
+		ext, lang, err := NewSimilar(core.Fixed(tt.set), extissues.New(), testGuild, "tok").Fields(t.Context(), e.pool, tt.repo, headings)
+		if err != nil || ext != tt.ext || lang != tt.lang {
+			t.Errorf("%s: %d, %d, %v; want %d, %d", tt.name, ext, lang, err, tt.ext, tt.lang)
+		}
+	}
+}
+
+// TestFieldAmong: the field filled in is the one the answer is read from.
+func TestFieldAmong(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		headings, labels []string
+		want             int
+	}{
+		{[]string{"A", "Source", "Extension"}, []string{"Extension", "Source"}, 2},
+		{[]string{"Extension", "extension"}, []string{"EXTENSION"}, 0},
+		{[]string{"A", "Ｓｏｕｒｃｅ"}, []string{"Source"}, 1},
+		{[]string{"A", "Source name"}, []string{"Source"}, -1},
+		{[]string{"A"}, nil, -1},
+	} {
+		var body strings.Builder
+		for i, h := range tt.headings {
+			fmt.Fprintf(&body, "### %s\n\n%d\n\n", h, i)
+		}
+		got, want := fieldAmong(tt.headings, tt.labels), ""
+		if tt.want >= 0 {
+			want = strconv.Itoa(tt.want)
+		}
+		if read := formValue(body.String(), tt.labels); got != tt.want || read != want {
+			t.Errorf("%q in %q: %d, want %d; the answer read is %q", tt.labels, tt.headings, got, tt.want, read)
+		}
+	}
 }
 
 // TestExtensionName: the name to put before a title is the one extension's that the form's field names,

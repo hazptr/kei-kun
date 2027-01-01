@@ -352,6 +352,14 @@
   "@settings.forms.closed_within.help": {
     "description": "Settings form: help under \"Closed duplicates\"; 365d is a duration as typed and stays as it is."
   },
+  "settings.forms.extension_search.label": "Extension search",
+  "@settings.forms.extension_search.label": {
+    "description": "Settings form: label of whether members search for and pick the extension before they fill in the issue form, per issue form."
+  },
+  "settings.forms.extension_search.help": "The extension is picked first and filled in.",
+  "@settings.forms.extension_search.help": {
+    "description": "Settings form: help under \"Extension search\"."
+  },
   "health.targets": "Filing repositories",
   "@health.targets": {
     "description": "Health figure: how many of the repositories issues are filed in can be used."
@@ -441,6 +449,10 @@
   "@opt.form": {
     "description": "Description of the option form of /issue new, at most 100 characters."
   },
+  "opt.extension": "Extension",
+  "@opt.extension": {
+    "description": "Description of the option extension of /issue new, the extension the issue is about, at most 100 characters."
+  },
   "off": "Off.",
   "@off": {
     "description": "Discord, /issue new: answer while filing issues is off."
@@ -524,6 +536,44 @@
   "@pick_form": {
     "description": "Discord, /issue new: placeholder of the select that picks the issue form."
   },
+  "pick_extension": "Extension",
+  "@pick_extension": {
+    "description": "Discord, /issue new: label of the field that searches for the extension the issue is about, and placeholder of the select with those found."
+  },
+  "extension_none": "Not found.",
+  "@extension_none": {
+    "description": "Discord, /issue new: the search for an extension found none, or the one picked is no longer listed."
+  },
+  "known_title": "Known issues: {name}",
+  "@known_title": {
+    "description": "Discord, /issue new: title of the list of open issues about the extension picked, shown before the form.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "newest": "Newest: {version}",
+  "@newest": {
+    "description": "Discord, /issue new: description of the form's field for the extension, once one is picked: its newest version.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "newest_after": "{text} · Newest: {version}",
+  "@newest_after": {
+    "description": "As newest, after the field's own description from the repository's form.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "field_title": "Title",
   "@field_title": {
     "description": "Discord, /issue new: label of the issue's title in the form."
@@ -570,6 +620,14 @@
   "button.continue": "Continue",
   "@button.continue": {
     "description": "Discord, /issue new: button that opens the next page to fill in."
+  },
+  "button.search": "Search again",
+  "@button.search": {
+    "description": "Discord, /issue new: button that searches for another extension."
+  },
+  "button.unlisted": "Not listed",
+  "@button.unlisted": {
+    "description": "Discord, /issue new: button that opens the empty form when the extension isn't among those found."
   },
   "button.preview": "Preview",
   "@button.preview": {

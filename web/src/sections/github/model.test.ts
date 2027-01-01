@@ -11,10 +11,12 @@ import {
   pollForms,
   readingForms,
   repository,
+  searchesExtension,
   switchedOn,
   typedWithin,
   withClosed,
   withForm,
+  withSearch,
 } from "./model";
 
 describe("github model", () => {
@@ -82,6 +84,8 @@ describe("github model", () => {
     expect(withClosed([a, b], "b", "7d")).toEqual([a, { form: "b", closed_within: "7d" }]);
     expect(withClosed([a, b], "c", "7d")).toEqual([a, b]);
     expect([a, b].map(closedWithin)).toEqual(["30d", "0"]);
+    expect(withSearch([a, b], "b", true)).toEqual([a, { form: "b", extension_search: true }]);
+    expect(withSearch([a, b], "b", true).map(searchesExtension)).toEqual([false, true]);
     expect(["", " 90 ", "0", "2w", "x"].map(typedWithin)).toEqual(["0", "90d", "0", "2w", "x"]);
   });
 });

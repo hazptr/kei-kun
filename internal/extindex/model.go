@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
@@ -95,6 +96,11 @@ func (f Filter) passLangs(langs []string) bool {
 // ShownName is p's name, or its pkg when the name is empty, cut to 100 runes.
 func ShownName(p *Package) string {
 	return discordfmt.Truncate(cmp.Or(p.Name, p.Pkg), maxShownName)
+}
+
+// ShownVersion is p's version, or its code when it has none. Not escaped.
+func ShownVersion(p *Package) string {
+	return cmp.Or(p.Version, strconv.FormatInt(p.Code, 10))
 }
 
 // ShownLang is the language a package shows: its one, "all" for several or "all", "" for none.

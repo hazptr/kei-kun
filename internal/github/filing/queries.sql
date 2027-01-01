@@ -206,10 +206,10 @@ LIMIT 1;
 
 -- name: KnownIssues :many
 -- What the bot knows of issues filed in the repository: of those among numbers, and of those other members
--- filed since then under the same title, open ones first. Closed is as the index has it, unless the bot
--- closed the issue after what the index saw.
+-- filed since then under the same title, open ones first. A deleted member's issue has no title left, which
+-- is no other's. Closed is as the index has it, unless the bot closed the issue after what the index saw.
 SELECT f.issue::integer AS issue, f.title,
-       (f.user_id <> $3 AND f.submitted_at > sqlc.arg(since) AND f.removed_at IS NULL AND lower(f.title) = lower(sqlc.arg(title)::text))::boolean AS same_title,
+       (f.user_id <> $3 AND f.submitted_at > sqlc.arg(since) AND f.removed_at IS NULL AND f.title <> '' AND lower(f.title) = lower(sqlc.arg(title)::text))::boolean AS same_title,
        (f.removed_at IS NOT NULL)::boolean AS removed,
        (CASE WHEN i.updated_at > coalesce(f.closed_at, '-infinity') THEN i.state = 'closed' ELSE f.closed_at IS NOT NULL END)::boolean AS closed,
        coalesce(i.state_reason, '') AS reason
@@ -218,7 +218,7 @@ LEFT JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo_id = f.repo_id
 LEFT JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo AND i.number = f.issue
 WHERE f.guild_id = $1 AND f.repo_id = $2 AND f.status = 'filed'
   AND (f.issue = ANY(sqlc.arg(numbers)::integer[])
-    OR f.user_id <> $3 AND f.submitted_at > sqlc.arg(since) AND f.removed_at IS NULL AND lower(f.title) = lower(sqlc.arg(title)::text))
+    OR f.user_id <> $3 AND f.submitted_at > sqlc.arg(since) AND f.removed_at IS NULL AND f.title <> '' AND lower(f.title) = lower(sqlc.arg(title)::text))
 ORDER BY f.issue = ANY(sqlc.arg(numbers)::integer[]) DESC, closed, f.submitted_at DESC
 LIMIT sqlc.arg(max_rows);
 

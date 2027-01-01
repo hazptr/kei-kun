@@ -2614,6 +2614,23 @@
                   }
                 },
                 {
+                  "key": "language_fields",
+                  "kind": "string",
+                  "label": "Language fields",
+                  "help": "Issue form fields that name its language, filled in with the extension picked.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 302,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": {
+                    "key": "match",
+                    "values": [
+                      "on"
+                    ]
+                  }
+                },
+                {
                   "key": "skip_labels",
                   "kind": "string",
                   "label": "Ignored labels",
@@ -2983,6 +3000,18 @@
                   "kind": "duration",
                   "label": "Closed duplicates",
                   "help": "How far back, up to 365d; 0: open issues only.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false,
+                  "when": null
+                },
+                {
+                  "key": "extension_search",
+                  "kind": "bool",
+                  "label": "Extension search",
+                  "help": "The extension is picked first and filled in.",
                   "choices": [],
                   "optional": false,
                   "maxLen": 0,

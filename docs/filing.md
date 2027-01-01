@@ -130,7 +130,11 @@ minutes and on **Refresh**, with the connected account:
 
 Under a form that is on, *Closed duplicates* is how far back closed issues are shown as
 [possible duplicates](#duplicates), saved on Enter or on leaving the field; a number alone is days. Switching a
-form off forgets it.
+form off forgets it, and the next one.
+
+*Extension search* (`extension_search`, off by default) has members [pick the extension](#the-extension) before they fill the form in.
+Leave it off for a form about extensions that don't exist yet. It is there only for a form with a field it can fill in: the
+one the repository's *Extension fields* ([github.md](github.md)) find, which has to be a text field on the form's first page.
 
 A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
 until it is switched off.
@@ -146,26 +150,51 @@ first and last option. An option over 100 characters is numbered, with its full 
 
 ## Filing an issue
 
-`/issue new` (option `form`, autocompleted) or the button staff posted, all of it visible to the member
+`/issue new` (options `form` and `extension`, autocompleted) or the button staff posted, all of it visible to the member
 alone:
 
 1. **Form**: a picker, only when several are offered and none was named.
-2. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
+2. **[Extension](#the-extension)**, only on a form with *Extension search*.
+3. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
    the card: a row per page (`done`, `2 missing`), *Continue* to the next, a button per page, *Discard*.
    A page that asks nothing isn't a step.
-3. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
+4. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
    the draft, and *File anyway*.
-4. **Preview**: [the title](#title), repository, labels, and the text as GitHub gets it, the first 3000 characters and
+5. **Preview**: [the title](#title), repository, labels, and the text as GitHub gets it, the first 3000 characters and
    the whole as `issue.md` when it is longer; that it is public and by which account; whether the
    member's name is in it; that Discord's file links expire, when it has one. *Edit title* changes the title, *Edit* goes back
    to the pages.
-5. **Submit**: `Filed` with the link, or `Waiting` and why.
+6. **Submit**: `Filed` with the link, or `Waiting` and why.
 
 With one form of one page and no likely duplicate that is a command, a modal and *Submit*.
 
 **What was shown is what is filed.** *Submit* carries a hash of the title, text, labels, assignees, type,
 repository, account and name. The text is written again and compared; when anything changed (the form,
 `show_reporter`, the account) the new preview is shown instead. A second press files nothing more.
+
+### The extension
+
+On a form with *Extension search*:
+
+1. **Search**: a modal of one field. Its answer is a select of up to 25 extensions with the names, filters and order of
+   [`/ext`](extensions.md#ext), *Search again* and *Not listed*, which opens the form with nothing filled in.
+2. **Known issues**, only when there are any: the links of at most five open issues about the extension in the form's repository, *Continue*, and
+   *Search again* to pick another.
+   They are those of the [duplicates](#duplicates)' second kind. One the bot closed or removed isn't shown.
+3. **The first page** with the extension's name filled in and, in the field the repository's *Language fields* find, its language in
+   English; nothing for an extension of several languages. Both can be changed. `Newest: 1.6.5` follows the field's own
+   description where both fit in Discord's 100 characters. The member's own version isn't filled in.
+
+The option `extension` skips the search: with a choice from the list, or a text that is the name or package of exactly one
+extension. Another text opens the select with what it finds. Without `form` a choice is kept while the form is picked, and
+another text is dropped. On a form without the search the option does nothing.
+
+**Nothing is stored** until the first page is submitted: the form and the extension are in the custom IDs, and the extension is read
+again at each step. One that was removed meanwhile is `Not found.` Each step checks the [limits](#who-and-how-much) again and shows a
+draft there is instead of going on.
+
+Without the field, without extensions to find, or while the `extensions` settings are invalid, the form opens as one
+without the search.
 
 ### Title
 

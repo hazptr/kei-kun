@@ -4,6 +4,23 @@ package extindex
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgChoiceSep: " · "
+func msgChoiceSep() core.Msg {
+	return core.Msg{
+		ID:      "extensions.choice_sep",
+		Pattern: " · ",
+	}
+}
+
+// msgChoiceValue: "{value}"
+func msgChoiceValue(value string) core.Msg {
+	return core.Msg{
+		ID:      "extensions.choice_value",
+		Args:    []core.Arg{{Name: "value", Value: value}},
+		Pattern: "{value}",
+	}
+}
+
 // msgHealthBad: "Bad entries"
 func msgHealthBad() core.Msg {
 	return core.Msg{

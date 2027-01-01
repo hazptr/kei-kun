@@ -25,6 +25,8 @@ type offer struct {
 	target target
 	// closedWithin is how far back closed issues count as likely duplicates; 0 none.
 	closedWithin time.Duration
+	// extensionSearch: its extension is searched for before the first page.
+	extensionSearch bool
 }
 
 // refOf names a form of a repository in a custom ID.
@@ -55,7 +57,10 @@ func (s *Service) offers(ctx context.Context, q db.DBTX) ([]offer, error) {
 			})
 			if n >= 0 {
 				p := &forms[n]
-				out = append(out, offer{ref: refOf(p.repo, p.file), name: p.name, file: p.file, url: p.url, target: ts[i], closedWithin: ref.ClosedWithin})
+				out = append(out, offer{
+					ref: refOf(p.repo, p.file), name: p.name, file: p.file, url: p.url, target: ts[i],
+					closedWithin: ref.ClosedWithin, extensionSearch: ref.ExtensionSearch,
+				})
 			}
 		}
 	}
