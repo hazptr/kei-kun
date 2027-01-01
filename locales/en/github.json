@@ -441,14 +441,6 @@
   "@settings.repositories.form_fields.help": {
     "description": "Settings form: help under a repository's form fields."
   },
-  "settings.repositories.language_fields.label": "Language fields",
-  "@settings.repositories.language_fields.label": {
-    "description": "Settings form: label of the issue-form field labels that ask for the extension's language."
-  },
-  "settings.repositories.language_fields.help": "Issue form fields that name its language, filled in with the extension picked.",
-  "@settings.repositories.language_fields.help": {
-    "description": "Settings form: help under a repository's language fields: when a member picks an extension in Discord, its language is filled in there."
-  },
   "settings.repositories.skip_labels.label": "Ignored labels",
   "@settings.repositories.skip_labels.label": {
     "description": "Settings form: label of the GitHub issue labels whose issues aren't tied to an extension."

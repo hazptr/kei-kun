@@ -162,6 +162,24 @@ WHERE p.guild_id = sqlc.arg(guild_id) AND p.url = ANY(sqlc.arg(urls)::text[]) AN
 ORDER BY p.removed_at IS NOT NULL, (CASE WHEN p.removed_at IS NULL THEN p.name_key END), p.removed_at DESC, p.url, p.pkg
 LIMIT sqlc.arg(max_rows);
 
+-- name: ClosePackages :many
+-- Listed packages of the given repositories passing the display filters (as SearchPackages) with a name, its
+-- spaces left out, close to one of texts (trigram similarity of least or more): the closest first. For a typed
+-- name that SearchPackages doesn't find, as it is spelled wrong.
+SELECT p.id, p.url, p.pkg, p.name, p.version, p.code, p.langs, f.repo_name
+FROM extindex_packages AS p
+JOIN extindex_feeds AS f ON f.guild_id = p.guild_id AND f.url = p.url
+CROSS JOIN LATERAL (
+    SELECT max(public.similarity(replace(k.key, ' ', ''), t.text)) AS best
+    FROM unnest(p.keys[1:cardinality(p.keys) - 1]) AS k(key), unnest(sqlc.arg(texts)::text[]) AS t(text)
+) AS s
+WHERE p.guild_id = sqlc.arg(guild_id) AND p.url = ANY(sqlc.arg(urls)::text[]) AND p.removed_at IS NULL
+  AND s.best >= sqlc.arg(least)::real
+  AND (sqlc.arg(any_content)::boolean OR p.content = ANY(sqlc.arg(contents)::text[]))
+  AND (cardinality(sqlc.arg(langs)::text[]) = 0 OR cardinality(p.langs) = 0 OR p.langs && sqlc.arg(langs)::text[])
+ORDER BY s.best DESC, p.name_key, p.url, p.pkg
+LIMIT sqlc.arg(max_rows);
+
 -- name: GetPackage :one
 -- /ext's answer: one package of the given repositories by id, listed or not.
 SELECT p.id, p.url, p.pkg, p.name, p.code, p.version, p.langs, p.content, p.apk, p.icon, p.lib, p.sources,

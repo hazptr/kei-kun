@@ -152,7 +152,7 @@ export interface FormRecord {
 /** The record's field for how far back closed issues are shown as possible duplicates. */
 const closedField = "closed_within";
 
-/** The record's field for whether the extension is searched for before the first page. */
+/** The record's field for whether an extension that isn't recognized is asked about. */
 const searchField = "extension_search";
 
 function isRecord(v: unknown): v is FormRecord {
@@ -171,7 +171,7 @@ export function closedWithin(f: FormRecord): string {
   return typeof value === "string" ? value : "0";
 }
 
-/** Whether the form starts with the search for its extension. */
+/** Whether members are asked about an extension that isn't recognized. */
 export function searchesExtension(f: FormRecord): boolean {
   return f[searchField] === true;
 }

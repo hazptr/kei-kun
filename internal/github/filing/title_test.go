@@ -1,52 +1,38 @@
 package filing
 
 import (
+	"slices"
 	"strings"
 	"testing"
-
-	"github.com/disgoorg/disgo/discord"
 )
 
-// titleOf is the title the modal of Edit title starts with.
-func titleOf(t *testing.T, m *discord.ModalCreate) string {
+// wantReview checks the title the message before sending shows, and the typed one below it; "" for none.
+func wantReview(t *testing.T, got shown, title, typed string) {
 	t.Helper()
-	if m == nil {
-		t.Fatal("no modal")
-	}
-	in, ok := inputs(m)[0].(discord.TextInputComponent)
-	if !ok {
-		t.Fatalf("modal %+v", m)
-	}
-	return in.Value
-}
-
-// wantPreview checks the title a preview shows, and the typed one below it; "" for none.
-func wantPreview(t *testing.T, got shown, title, typed string) {
-	t.Helper()
-	line := "Your title: " + typed
-	if !strings.Contains(got.text, "\n"+title+"\n") || got.buttons["Submit"] == "" ||
-		strings.Contains(got.text, "Your title: ") != (typed != "") || !strings.Contains(got.text+"\n", line) && typed != "" {
-		t.Errorf("preview %q, want the title %q, typed %q", got.text, title, typed)
+	line := "Your title was: " + typed
+	if !strings.Contains(got.text, "\n"+title+"\n") || got.buttons["Send"] == "" ||
+		strings.Contains(got.text, "Your title was: ") != (typed != "") || !strings.Contains(got.text+"\n", line) && typed != "" {
+		t.Errorf("review %q, want the title %q, typed %q", got.text, title, typed)
 	}
 }
 
-// TestTitleNamesExtension: the extension's name is put before the typed title, in the preview and the issue,
+// TestTitleNamesExtension: the extension's name is put before the typed title, in what is shown and the issue,
 // and is asked for once a step.
 func TestTitleNamesExtension(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
 	e.index.ext = "Example Scans"
-	preview := e.write(alice, " Http 403 *error*", "x")
-	wantPreview(t, preview, `Example Scans: Http 403 \*error\*`, `Http 403 \*error\*`)
-	e.press(alice, preview.buttons["Discard"])
+	review := e.write(alice, " Http 403 *error*", "x")
+	wantReview(t, review, `Example Scans: Http 403 \*error\*`, `Http 403 \*error\*`)
 
+	e.sql(`DELETE FROM github_drafts`)
 	e.index.named = 0
-	preview = e.write(alice, "Http 403 as in #1", "x")
-	if !strings.Contains(preview.text, "\nYour title: Http 403 as in #1") || !strings.Contains(e.index.asked.Body, "\n\nx") {
-		t.Errorf("preview %q, searched for %+v", preview.text, e.index.asked)
+	review = e.write(alice, "Http 403 as in #1", "x")
+	if !strings.Contains(review.text, "\nYour title was: Http 403 as in #1") || !strings.Contains(e.index.asked.Body, "\n\nx") {
+		t.Errorf("review %q, searched for %+v", review.text, e.index.asked)
 	}
-	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Sending." {
+	if got := e.press(alice, review.buttons["Send"]); got.text != textSending {
 		t.Errorf("submit: %q", got.text)
 	}
 	if e.index.named != 2 {
@@ -59,7 +45,7 @@ func TestTitleNamesExtension(t *testing.T) {
 	}
 
 	// Another member's issue of the same title is found by the one it was filed under, as written.
-	if got := e.write(bob, "Http 403 as in #1", "y"); got.buttons["This one: #100"] == "" {
+	if got := e.write(bob, "Http 403 as in #1", "y"); got.buttons["Same as #100"] == "" {
 		t.Errorf("the same title: %+v", got)
 	}
 }
@@ -73,10 +59,10 @@ func TestSearchAsTyped(t *testing.T) {
 	e.index.ext, e.index.half = "Example Comic Reader", true
 	e.index.found = []Duplicate{{Number: 3, Title: "Example Comic Reader: filters"}, {Number: 4, Title: "Cloudflare error"}}
 	got := e.write(alice, "Cloudflare error", "x")
-	if got.buttons["This one: #4"] == "" || got.buttons["This one: #3"] != "" {
+	if got.buttons["Same as #4"] == "" || got.buttons["Same as #3"] != "" {
 		t.Errorf("duplicates %+v", got)
 	}
-	wantPreview(t, e.press(alice, got.buttons["File anyway"]), "Example Comic Reader: Cloudflare error", "Cloudflare error")
+	wantReview(t, got, "Example Comic Reader: Cloudflare error", "Cloudflare error")
 }
 
 // TestTitleAsTyped: the titles nothing is added to.
@@ -95,11 +81,11 @@ func TestTitleAsTyped(t *testing.T) {
 			e.gh.repos[0].files["bug.yml"] = simpleForm + tt.form
 			e.ready()
 			e.index.ext = "Example Scans"
-			preview := e.write(alice, tt.title, "x")
-			if strings.Contains(preview.text, "Your title: ") || tt.shown != "" && !strings.Contains(preview.text, tt.shown) {
-				t.Errorf("preview %q", preview.text)
+			review := e.write(alice, tt.title, "x")
+			if strings.Contains(review.text, "Your title was: ") || tt.shown != "" && !strings.Contains(review.text, tt.shown) {
+				t.Errorf("review %q", review.text)
 			}
-			e.press(alice, preview.buttons["Submit"])
+			e.press(alice, review.buttons["Send"])
 			e.work()
 			made := e.gh.titles()
 			if len(made) != 1 || strings.ReplaceAll(made[0], "\u200b", "") != tt.title {
@@ -109,88 +95,40 @@ func TestTitleAsTyped(t *testing.T) {
 	}
 }
 
-// TestEditTitle: a title set in the preview is filed as it is, until the one of page 1 is changed.
-func TestEditTitle(t *testing.T) {
+// TestChangedTitle: the name is worked out anew for whatever the window says now.
+func TestChangedTitle(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
 	e.index.ext = "Example Scans"
-	preview := e.write(alice, "Http 403 error", "x")
-	m := e.press(alice, preview.buttons["Edit title"]).modal
-	if got := titleOf(t, m); got != "Example Scans: Http 403 error" {
+	review := e.write(alice, "No pages", "x")
+	page := e.press(alice, review.buttons["Change something"]).modal
+	if got := values(t, page); !slices.Equal(got, []string{"No pages", "x"}) {
 		t.Errorf("starts with %q", got)
 	}
-	card := e.fill(alice, m, true, " ")
-	if !strings.Contains(card.text, "Page 1: 1 missing") || card.buttons["Submit"] != "" {
-		t.Errorf("blank: %+v", card)
+	if got := e.fill(alice, page, true, " ", "x"); got.text != "**Something is missing: Title.** Press the green button and fill it in." {
+		t.Errorf("blank: %+v", got)
 	}
-	preview = e.fill(alice, m, true, "No pages")
-	wantPreview(t, preview, "No pages", "")
-	if got := titleOf(t, e.press(alice, preview.buttons["Edit title"]).modal); got != "No pages" {
-		t.Errorf("then starts with %q", got)
-	}
-
-	page := e.press(alice, e.press(alice, preview.buttons["Edit"]).buttons["Page 1"]).modal
-	wantPreview(t, e.fill(alice, page, true, "No pages", "more"), "No pages", "")
-	wantPreview(t, e.fill(alice, page, true, "No covers", "more"), "Example Scans: No covers", "No covers")
-	preview = e.fill(alice, m, true, "Nothing loads")
-	wantPreview(t, preview, "Nothing loads", "")
-	e.press(alice, preview.buttons["Submit"])
-	e.work()
-	e.wantMade("Nothing loads")
-
-	// The draft is gone; the next one starts anew.
-	for what, got := range map[string]shown{"button": e.press(alice, preview.buttons["Edit title"]), "modal": e.fill(alice, m, true, "Late")} {
-		if got.modal != nil || got.text != "Draft expired." {
-			t.Errorf("%s of a draft that is gone: %+v", what, got)
-		}
-	}
-	wantPreview(t, e.write(alice, "No search", "x"), "Example Scans: No search", "No search")
-	// As does one that takes the place of a draft with a title set.
-	e.sql(`UPDATE github_drafts SET title_kept = true, updated_at = $1`, e.clk.Now().Add(-draftFor))
-	wantPreview(t, e.write(alice, "No filters", "x"), "Example Scans: No filters", "No filters")
-}
-
-// TestRepeatAsFiled: the same issue is refused whether its title was typed or set in the preview.
-func TestRepeatAsFiled(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.ready()
-	e.index.ext = "Example Scans"
-	preview := e.write(alice, "Http 403 error", "x")
-	m := e.press(alice, preview.buttons["Edit title"]).modal
-	e.press(alice, e.fill(alice, m, true, titleOf(t, m)).buttons["Submit"])
-	e.work()
-	if got := e.press(alice, e.write(alice, "Http 403 error", "x").buttons["Submit"]); !strings.Contains(got.text, "/issues/100") {
-		t.Errorf("typed again: %q", got.text)
-	}
-}
-
-// TestPassedAsFiled: File anyway holds while the title to file stays, whatever else changes.
-func TestPassedAsFiled(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.ready()
-	e.index.ext, e.index.found = "Example Scans", []Duplicate{{Number: 7, Title: "Old"}}
-	found := e.write(alice, "No pages", "x")
-	e.index.named = 0
-	preview := e.press(alice, found.buttons["File anyway"])
-	if e.index.named != 1 {
-		t.Errorf("name asked for %d times in one step", e.index.named)
-	}
-	wantPreview(t, preview, "Example Scans: No pages", "No pages")
-	page := e.press(alice, e.press(alice, preview.buttons["Edit"]).buttons["Page 1"]).modal
-	if got := e.fill(alice, page, true, "No pages", "more"); got.buttons["Submit"] == "" {
-		t.Errorf("another answer: %+v", got)
-	}
+	wantReview(t, e.fill(alice, page, true, "No covers", "more"), "Example Scans: No covers", "No covers")
 	e.index.ext = "Other Reader"
-	if got := e.fill(alice, page, true, "No pages", "Other Reader"); got.buttons["File anyway"] == "" {
-		t.Errorf("another extension: %+v", got)
-	}
+	wantReview(t, e.fill(alice, page, true, "No covers", "Other Reader"), "Other Reader: No covers", "No covers")
 }
 
-// TestCatalogSwapped: a name that is gone at Submit, as after a restart, or is there only then, has the new
-// preview shown first.
+// TestLongTitle: one that only fits GitHub until its references are neutralised.
+func TestLongTitle(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	got := e.write(alice, strings.Repeat("#1 ", 85), "x")
+	if got.text != "Your title is too long. Press Change something and make it shorter." || !slices.Equal(got.rows, []string{"Change something"}) {
+		t.Fatalf("too long: %+v", got)
+	}
+	page := e.press(alice, got.buttons["Change something"]).modal
+	wantReview(t, e.fill(alice, page, true, "Short", "x"), "Short", "")
+}
+
+// TestCatalogSwapped: with a name that is gone at Send, as after a restart, or is there only then, the report is
+// shown again, and says that it wasn't sent.
 func TestCatalogSwapped(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, before, after, title, typed string }{
@@ -202,14 +140,17 @@ func TestCatalogSwapped(t *testing.T) {
 			e := newEnv(t)
 			e.ready()
 			e.index.ext = tt.before
-			preview := e.write(alice, "No pages", "x")
+			review := e.write(alice, "No pages", "x")
 			e.index.ext = tt.after
-			again := e.press(alice, preview.buttons["Submit"])
-			wantPreview(t, again, tt.title, tt.typed)
+			again := e.press(alice, review.buttons["Send"])
+			wantReview(t, again, tt.title, tt.typed)
+			if !strings.HasPrefix(again.text, textChanged+"\n") {
+				t.Errorf("says %q", again.text)
+			}
 			if got := e.states(); len(got) != 0 {
 				t.Fatalf("filed %v without showing it", got)
 			}
-			e.press(alice, again.buttons["Submit"])
+			e.press(alice, again.buttons["Send"])
 			e.work()
 			e.wantMade(tt.title)
 		})

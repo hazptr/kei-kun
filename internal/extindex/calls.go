@@ -58,11 +58,23 @@ type ExactQuery struct {
 	Limit  int
 }
 
+// CloseQuery is the read for a name that may be spelled wrong: packages with a name close to one of Texts, Filter
+// applied, at most Limit rows.
+type CloseQuery struct {
+	Texts  []string
+	Filter Filter
+	Limit  int
+}
+
+// closeEnough is the least trigram similarity of two names that may be one spelled wrong. Lower, it finds more
+// typos, and on what people really type as many wrong names as right ones.
+const closeEnough = 0.5
+
 // Found is a package one of /ext's reads found.
 type Found struct {
 	ID   int64
 	Repo Repo // the index's name, and the configured link settings (none while invalid)
-	// Package holds what the read selects: Search and Exact Pkg, Name, Version, Code and Langs;
+	// Package holds what the read selects: Search, Exact and Close Pkg, Name, Version, Code and Langs;
 	// Row every field.
 	Package   Package
 	Rank      int        // Search: SearchPackages' rank
@@ -293,6 +305,41 @@ func (s *Service) Exact(ctx context.Context, q db.DBTX, in ExactQuery) ([]Found,
 		r := &rows[i]
 		out[i] = Found{
 			ID: deref(r.ID), Repo: sc.repo(r.Url, r.RepoName), Matches: int(r.Matches), RemovedAt: r.RemovedAt,
+			Package: Package{Pkg: r.Pkg, Name: r.Name, Version: r.Version, Code: r.Code, Langs: nilIfEmpty(r.Langs)},
+		}
+	}
+	return out, nil
+}
+
+// Close finds typos: the listed packages of the configured repositories passing in.Filter with a name that
+// reads nearly as one of in.Texts, spaces aside, the closest first, at most in.Limit.
+func (s *Service) Close(ctx context.Context, q db.DBTX, in CloseQuery) ([]Found, error) {
+	sc, err := s.scope(ctx, q)
+	if err != nil || len(sc.urls) == 0 {
+		return nil, err
+	}
+	var texts []string
+	for _, t := range in.Texts {
+		if k := extmatch.Key(typed(t)); k != "" && len(k) <= search.MaxKey && !slices.Contains(texts, k) {
+			texts = append(texts, k)
+		}
+	}
+	if len(texts) == 0 {
+		return nil, nil
+	}
+	anyContent, contents, langs := in.Filter.filterArgs()
+	rows, err := queries.New().ClosePackages(ctx, q, queries.ClosePackagesParams{
+		GuildID: db.ID64(s.guild), Urls: sc.urls, Texts: texts, Least: closeEnough, AnyContent: anyContent, Contents: contents,
+		Langs: langs, MaxRows: int32(min(in.Limit, 1000)), //nolint:gosec // bounded
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find packages of a close name: %w", err)
+	}
+	out := make([]Found, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		out[i] = Found{
+			ID: deref(r.ID), Repo: sc.repo(r.Url, r.RepoName),
 			Package: Package{Pkg: r.Pkg, Name: r.Name, Version: r.Version, Code: r.Code, Langs: nilIfEmpty(r.Langs)},
 		}
 	}

@@ -123,6 +123,85 @@ func (q *Queries) ChangesHeadAt(ctx context.Context, db DBTX, arg ChangesHeadAtP
 	return column_1, err
 }
 
+const closePackages = `-- name: ClosePackages :many
+SELECT p.id, p.url, p.pkg, p.name, p.version, p.code, p.langs, f.repo_name
+FROM extindex_packages AS p
+JOIN extindex_feeds AS f ON f.guild_id = p.guild_id AND f.url = p.url
+CROSS JOIN LATERAL (
+    SELECT max(public.similarity(replace(k.key, ' ', ''), t.text)) AS best
+    FROM unnest(p.keys[1:cardinality(p.keys) - 1]) AS k(key), unnest($1::text[]) AS t(text)
+) AS s
+WHERE p.guild_id = $2 AND p.url = ANY($3::text[]) AND p.removed_at IS NULL
+  AND s.best >= $4::real
+  AND ($5::boolean OR p.content = ANY($6::text[]))
+  AND (cardinality($7::text[]) = 0 OR cardinality(p.langs) = 0 OR p.langs && $7::text[])
+ORDER BY s.best DESC, p.name_key, p.url, p.pkg
+LIMIT $8
+`
+
+type ClosePackagesParams struct {
+	Texts      []string
+	GuildID    int64
+	Urls       []string
+	Least      float32
+	AnyContent bool
+	Contents   []string
+	Langs      []string
+	MaxRows    int32
+}
+
+type ClosePackagesRow struct {
+	ID       *int64
+	Url      string
+	Pkg      string
+	Name     string
+	Version  string
+	Code     int64
+	Langs    []string
+	RepoName string
+}
+
+// Listed packages of the given repositories passing the display filters (as SearchPackages) with a name, its
+// spaces left out, close to one of texts (trigram similarity of least or more): the closest first. For a typed
+// name that SearchPackages doesn't find, as it is spelled wrong.
+func (q *Queries) ClosePackages(ctx context.Context, db DBTX, arg ClosePackagesParams) ([]ClosePackagesRow, error) {
+	rows, err := db.Query(ctx, closePackages,
+		arg.Texts,
+		arg.GuildID,
+		arg.Urls,
+		arg.Least,
+		arg.AnyContent,
+		arg.Contents,
+		arg.Langs,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClosePackagesRow
+	for rows.Next() {
+		var i ClosePackagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.Pkg,
+			&i.Name,
+			&i.Version,
+			&i.Code,
+			&i.Langs,
+			&i.RepoName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countListed = `-- name: CountListed :many
 SELECT url, count(*) AS packages
 FROM extindex_packages

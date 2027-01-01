@@ -16,13 +16,7 @@ import (
 // and runs it again; check looks at the rows after each run.
 func testDataMigration(t *testing.T, v int64, rows string, check func(t *testing.T, pool *pgxpool.Pool)) {
 	t.Helper()
-	pool := openURL(t, testdb.URL(t))
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() { _ = sqlDB.Close() }) // the pool closes the connections
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool, p := migrations(t)
 	if _, err := p.UpTo(t.Context(), v-1); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +31,54 @@ func testDataMigration(t *testing.T, v int64, rows string, check func(t *testing
 		if _, err := p.DownTo(t.Context(), v-1); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// migrations is an empty database and what runs the migrations on it.
+func migrations(t *testing.T) (*pgxpool.Pool, *goose.Provider) {
+	t.Helper()
+	pool := openURL(t, testdb.URL(t))
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() }) // the pool closes the connections
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool, p
+}
+
+// TestMigrateDraftsUnread (00100, 00099): what is being written outlives the columns nothing reads any more, and
+// going back past both.
+func TestMigrateDraftsUnread(t *testing.T) {
+	t.Parallel()
+	pool, p := migrations(t)
+	if _, err := p.UpTo(t.Context(), 99); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, number, mark, passed, title_kept, updated_at)
+		VALUES (1, 10, 'd', 20, 'f.yml', 'Title', '{}', 7, decode(repeat('ab', 16), 'hex'), 'Title', true, now())`); err != nil {
+		t.Fatal(err)
+	}
+	columns := func(want string) {
+		t.Helper()
+		wantText(t, pool, `SELECT concat_ws(',', (SELECT string_agg(title || number, ',') FROM github_drafts),
+			(SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns
+			 WHERE table_schema = current_schema() AND table_name = 'github_drafts' AND column_name IN ('passed', 'title_kept')))`, want)
+	}
+	for range 2 {
+		if _, err := p.UpTo(t.Context(), 100); err != nil {
+			t.Fatal(err)
+		}
+		columns("Title7")
+		if _, err := p.DownTo(t.Context(), 99); err != nil {
+			t.Fatal(err)
+		}
+		columns("Title7,passed,title_kept")
+		if _, err := p.DownTo(t.Context(), 98); err != nil {
+			t.Fatal(err)
+		}
+		columns("Title7,passed")
 	}
 }
 

@@ -494,30 +494,19 @@ func (p *posts) texts() []string {
 
 // fakeIndex is the github module's index.
 type fakeIndex struct {
-	found    []Duplicate
-	searched bool
-	why      core.Msg
-	asked    Look // the last
+	found []Duplicate
+	why   core.Msg
+	asked Look // the last
 	// ext is the extension every report is about, "" none; named counts the calls for it.
 	ext   string
 	named int
 	// half: of found only those with half of the title's words or more, as the real one.
 	half bool
-	// extFields and langFields are the labels of the extension's and the language's fields, known the open issues
-	// of every extension, and picked the last look for those.
-	extFields, langFields []string
-	known                 []Duplicate
-	picked                Look
+	// extFields are the labels of the extension's field, names the extensions read out of a text.
+	extFields, names []string
 }
 
-func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate, bool, error) {
-	if l.Pkg != "" {
-		f.picked = *l
-		if !f.searched {
-			return nil, false, nil
-		}
-		return slices.Clone(f.known), f.searched, nil
-	}
+func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate, error) {
 	f.asked = *l
 	found := slices.Clone(f.found)
 	if f.half {
@@ -532,7 +521,7 @@ func (f *fakeIndex) Similar(_ context.Context, _ db.DBTX, l *Look) ([]Duplicate,
 			return 2*n < len(words)
 		})
 	}
-	return found, f.searched, nil
+	return found, nil
 }
 
 func (f *fakeIndex) Extension(_ context.Context, _ db.DBTX, l *Look) (string, error) {
@@ -543,16 +532,17 @@ func (f *fakeIndex) Extension(_ context.Context, _ db.DBTX, l *Look) (string, er
 	return f.ext, nil
 }
 
-func (f *fakeIndex) Fields(_ context.Context, _ db.DBTX, _ int64, headings []string) (extension, language int, err error) {
-	at := func(labels []string) int {
-		for _, l := range labels {
-			if i := slices.IndexFunc(headings, func(h string) bool { return strings.EqualFold(h, l) }); i >= 0 {
-				return i
-			}
+func (f *fakeIndex) Field(_ context.Context, _ db.DBTX, _ int64, headings []string) (int, error) {
+	for _, l := range f.extFields {
+		if i := slices.IndexFunc(headings, func(h string) bool { return strings.EqualFold(h, l) }); i >= 0 {
+			return i, nil
 		}
-		return -1
 	}
-	return at(f.extFields), at(f.langFields), nil
+	return -1, nil
+}
+
+func (f *fakeIndex) Names(text string) bool {
+	return slices.ContainsFunc(f.names, func(n string) bool { return strings.Contains(text, n) })
 }
 
 func (f *fakeIndex) Unsearched(context.Context, db.DBTX, int64) (core.Msg, error) { return f.why, nil }
@@ -620,6 +610,8 @@ type env struct {
 	// public: the bot's message an interaction comes from is one for everyone. admin: serve's viewer sees
 	// every channel.
 	public, admin bool
+	// nick is what the server calls whoever interacts, "" their username.
+	nick string
 	// seen is every answer and audit summary of serve, for the canary.
 	seen *logtest.Buffer
 }
@@ -630,7 +622,7 @@ func newEnv(t *testing.T) *env {
 	clk := clocktest.New(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
 	e := &env{
 		t: t, pool: testdb.Pool(t), gh: newFake(t, clk.Now), clk: clk,
-		logs: &logtest.Buffer{}, posts: &posts{}, seen: &logtest.Buffer{}, index: &fakeIndex{searched: true}, exts: &settingstest.Live[extindex.Settings]{}, acc: &fakeAccess{},
+		logs: &logtest.Buffer{}, posts: &posts{}, seen: &logtest.Buffer{}, index: &fakeIndex{}, exts: &settingstest.Live[extindex.Settings]{}, acc: &fakeAccess{},
 		dms: &fakeDMs{state: cases.DMSent}, rest: &discordtest.Rest{}, send: sender{posted: map[time.Duration]time.Time{}},
 	}
 	e.rest.SetMember(member(alice))

@@ -252,6 +252,49 @@ func TestInvalidServesStored(t *testing.T) {
 	}
 }
 
+// Close finds listed names spelled nearly as what is typed, the closest first, and none the display filter hides.
+func TestClose(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.serve(testURL, v2Body("Repo", tpkg{id: "soft", name: "Exemplaria", code: 1}, tpkg{id: "softer", name: "Exempla Rias", code: 1},
+		tpkg{id: "gone", name: "Vanishing", code: 1}, tpkg{id: "night", name: "Nightfall", code: 1, nsfw: true}))
+	h.poll(0)
+	h.serve(testURL, v2Body("Repo", tpkg{id: "soft", name: "Exemplaria", code: 1}, tpkg{id: "softer", name: "Exempla Rias", code: 1},
+		tpkg{id: "night", name: "Nightfall", code: 1, nsfw: true}))
+	h.poll(time.Hour)
+	safe := Filter{Content: ContentSafeOnly}
+	for _, tt := range []struct {
+		name   string
+		texts  []string
+		filter Filter
+		limit  int
+		want   []string
+	}{
+		{"a letter less", []string{"exemplria"}, safe, 9, []string{"soft"}},
+		{"with a space", []string{"exempla ria"}, safe, 9, []string{"soft", "softer"}},
+		{"the closest of them", []string{"exempla ria"}, safe, 1, []string{"soft"}},
+		{"one of two", []string{"zzz", "exemplria"}, safe, 9, []string{"soft"}},
+		{"another word", []string{"something"}, safe, 9, nil},
+		{"removed", []string{"vanishng"}, safe, 9, nil},
+		{"hidden", []string{"nightfal"}, safe, 9, nil},
+		{"not hidden", []string{"nightfal"}, Filter{Content: ContentAll}, 9, []string{"night"}},
+		{"no word", []string{"", "!!!"}, safe, 9, nil},
+		{"nothing", nil, safe, 9, nil},
+	} {
+		found, err := h.m.Close(h.ctx, h.m.pool, CloseQuery{Texts: tt.texts, Filter: tt.filter, Limit: tt.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(found))
+		for i := range found {
+			got = append(got, strings.TrimPrefix(found[i].Package.Pkg, "org.example."))
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // A change set carries how many packages its repository lists once applied: through additions,
 // removals, a re-add, a rename and an entry kept because its code doesn't parse, whatever the
 // filters. A row logged before it was counted reads as 0.

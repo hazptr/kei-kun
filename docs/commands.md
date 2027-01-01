@@ -75,7 +75,7 @@ setting's change, without a restart. A member whose list is old gets the answer 
 | `/update` | `updates` `channel` is unset | `/update new`: `No channel set.` The others work |
 | `/ext` | `extensions` `repositories` is empty | `Not found.` |
 | `/issue search` | `github` `search` is off, `repositories` is empty, or there is no GitHub token | `Off.` |
-| `/issue new` | `filing` `mode` is off, or `forms` is empty | `Off.` or `No forms.` |
+| `/issue new` | `filing` `mode` is off, or `forms` is empty | `Nobody can send reports right now. Try again later.` or `This kind of report isn't available any more. Please ask the staff.` |
 | `/issue mine` | `filing` `forms` is empty | the member's last ten |
 
 Without any of its subcommands `/issue` is gone too. Discord forgets what was set for a removed command under Server

@@ -315,7 +315,7 @@ func (s *Service) retries(ctx context.Context, q db.DBTX, number int64) (account
 		return account{}, err
 	}
 	if waits.count >= maxWaiting {
-		return account{}, refusedAction(msgFull())
+		return account{}, refusedAction(msgQueueFull())
 	}
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err == nil && !ok {

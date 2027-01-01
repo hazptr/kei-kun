@@ -38,6 +38,10 @@ wording. Docs stay plain and neutral: they describe the bot, not the reader's to
   `settings: stored group invalid, modules down`.
 - Status lines are `Label: value`: `Issue hints: Shadow`, `Messages kept: ~12`.
 
+**Exception: what members read while filing an issue** (`/issue new`, `/issue mine` and the messages about what became of it). It is for somebody
+who reads nothing and doesn't know GitHub: whole friendly sentences in everyday words that say what to press next, and first of all whether the
+report is sent. No *draft*, *duplicate*, *repository* or *preview*. The dashboard, staff's posts and logs about it stay terse.
+
 User-facing text other than logs, CLI output and docs is a catalog message, never a literal in code
 (ADR 0007; `docs/development.md#messages`, `make i18n-check`).
 

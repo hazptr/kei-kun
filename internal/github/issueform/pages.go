@@ -71,7 +71,7 @@ func (f *Form) Pages(url string) ([]Page, error) {
 	p := packer{pages: []Page{{{Kind: Title, Element: -1}}}}
 	for i := range f.Elements {
 		e := &f.Elements[i]
-		if e.Hidden() || e.Type == Upload {
+		if e.Type != Markdown && !e.Asked() {
 			continue
 		}
 		if err := p.element(e, i, url); err != nil {

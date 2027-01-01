@@ -1,6 +1,7 @@
 package filing
 
 import (
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
 	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -18,48 +20,49 @@ import (
 // What a member sees. Every message is one view, and each step replaces the last whole.
 
 const (
-	// maxShown is how much of the body the preview shows; the whole is attached when it is longer.
-	maxShown      = 3000
+	// maxShown is how much of the answers the message before sending shows; the whole is attached when they are longer.
+	// With a title and the embed after it at their longest (maxDescription) it stays within Discord's 6000 characters
+	// for a message's embeds.
+	maxShown      = 1000
 	maxEmbedTitle = 256
-	maxField      = 1024
 	// rowButtons is Discord's buttons in a row.
 	rowButtons = 5
 	bodyFile   = "issue.md"
 	// maxDescription is an embed's description at most, in UTF-16 units: Discord's limit.
 	maxDescription = 4096
-	// maxShownTitle cuts a title in a list.
+	// maxShownTitle cuts a title in a list, maxShownTyped what the member typed for the extension.
 	maxShownTitle = 100
+	maxShownTyped = 100
+	// maxButton is a button's text, maxCustomID a component's ID at most: Discord's limits.
+	maxButton   = 80
+	maxCustomID = 100
 )
 
 type view struct {
-	text  string
-	embed *discord.Embed
-	rows  []discord.LayoutComponent
-	files []*discord.File
+	text   string
+	embeds []discord.Embed
+	rows   []discord.LayoutComponent
+	files  []*discord.File
 }
 
 func text(pr *i18n.Printer, msg core.Msg) view { return view{text: pr.Text(msg)} }
 
-func (v *view) embeds() []discord.Embed {
-	if v.embed == nil {
-		return []discord.Embed{}
-	}
-	return []discord.Embed{*v.embed}
-}
-
 // create is v as a new message only the member sees.
 func (v *view) create() discord.MessageCreate {
 	return discord.MessageCreate{
-		Content: v.text, Embeds: v.embeds(), Components: v.rows, Files: v.files, Flags: discord.MessageFlagEphemeral,
+		Content: v.text, Embeds: v.embeds, Components: v.rows, Files: v.files, Flags: discord.MessageFlagEphemeral,
 		AllowedMentions: &discord.AllowedMentions{},
 	}
 }
 
 // update is v in place of the message before, nothing of which stays.
 func (v *view) update() discord.MessageUpdate {
-	rows, embeds := v.rows, v.embeds()
+	rows, embeds := v.rows, v.embeds
 	if rows == nil {
 		rows = []discord.LayoutComponent{}
+	}
+	if embeds == nil {
+		embeds = []discord.Embed{}
 	}
 	return discord.MessageUpdate{
 		Content: &v.text, Embeds: &embeds, Components: &rows, Attachments: &[]discord.AttachmentUpdate{}, Files: v.files,
@@ -67,27 +70,24 @@ func (v *view) update() discord.MessageUpdate {
 	}
 }
 
-// The custom IDs, below the module's own prefix.
+// The custom IDs, below the module's own prefix. Those of a draft are on messages only their member sees, for 48 hours
+// at most.
 const (
 	idPrefix     = "/github"
 	pathStart    = "/filing/start" // on public messages: it stays
 	pathPick     = "/filing/pick"
-	pathFind     = "/filing/find/"
-	pathSearch   = "/filing/search/"
-	pathUnlisted = "/filing/unlisted/"
-	pathPicked   = "/filing/extension/"
-	pathKnown    = "/filing/known/"
+	pathPicked   = "/filing/choose/"
 	pathPage     = "/filing/page/"
 	pathOpen     = "/filing/open/"
-	pathEdit     = "/filing/edit/"
-	pathTitle    = "/filing/title/"
 	pathCard     = "/filing/card/"
 	pathThis     = "/filing/this/"
 	pathNext     = "/filing/next/"
-	pathPass     = "/filing/pass/"
-	pathDrop     = "/filing/drop/"
+	pathPass     = "/filing/pass/" // no longer shown
+	pathDrop     = "/filing/drop/" // no longer shown
 	pathSend     = "/filing/send/"
+	pathAnew     = "/filing/anew/"
 	noDraft      = "new"
+	noForm       = "any"
 	varDraft     = "draft"
 	varRef       = "ref"
 	varPage      = "page"
@@ -95,6 +95,14 @@ const (
 	varHash      = "hash"
 	varExtension = "extension"
 )
+
+// withExtension is the custom ID id with the command's extension ext behind it, where both fit.
+func withExtension(id, ext string) string {
+	if long := id + "/" + url.PathEscape(ext); ext != "" && len(long) <= maxCustomID {
+		return long
+	}
+	return id
+}
 
 func pageID(id, ref string, n int) string {
 	return idPrefix + pathPage + id + "/" + ref + "/" + strconv.Itoa(n)
@@ -116,128 +124,180 @@ func issueLink(repo string, number int) string {
 // filingName is how the issue's text names the filing.
 func filingName(number int64) string { return "F-" + strconv.FormatInt(number, 10) }
 
-// pickView asks for the form. ext is the choice of the extension the issue is about, "" none.
+// pickView asks for the form. ext is the extension named with the command, "" none.
 func pickView(pr *i18n.Printer, all []offer, ext string) view {
-	if ext != "" {
-		ext = "/" + ext
-	}
-	var rows []discord.LayoutComponent
-	n := 0
+	v := text(pr, msgPickForm())
 	for some := range slices.Chunk(all, 25) {
 		options := make([]discord.StringSelectMenuOption, len(some))
 		for i := range some {
 			options[i] = discord.NewStringSelectMenuOption(discordfmt.Cut(discordfmt.Plain(some[i].name), maxHint, asIs), some[i].ref).
 				WithDescription(discordfmt.Cut(some[i].target.name, maxHint, asIs))
 		}
-		n++
-		rows = append(rows, discord.NewActionRow(
-			discord.NewStringSelectMenu(idPrefix+pathPick+"/"+strconv.Itoa(n)+ext, pr.Text(msgPickForm()), options...)))
+		id := withExtension(idPrefix+pathPick+"/"+strconv.Itoa(len(v.rows)+1), ext)
+		v.rows = append(v.rows, discord.NewActionRow(discord.NewStringSelectMenu(id, pr.Text(msgPickOne()), options...)))
 	}
-	return view{rows: rows}
+	return v
 }
 
-// cardView is a draft with pages to fill in; note, when set, says what is wrong with it.
-func cardView(pr *i18n.Printer, sh *sheet, d *draft, note core.Msg) view {
-	e := discord.NewEmbed().WithTitle(discordfmt.Truncate(discordfmt.Inline(sh.name), maxEmbedTitle)).WithColor(discordfmt.ColorBlue)
-	var lines []string
-	if note.ID != "" {
-		lines = append(lines, "**"+pr.Text(note)+"**")
+// anewButton deletes the draft and starts what l says; none without.
+func anewButton(pr *i18n.Printer, l lead) []discord.ActionRowSubComponent {
+	if l.restart == "" {
+		return nil
 	}
-	if d.title != "" {
-		lines = append(lines, discordfmt.Inline(d.title))
+	return []discord.ActionRowSubComponent{discord.NewSecondaryButton(pr.Text(msgButtonAnew()), l.restart)}
+}
+
+// unsentView is a draft that can't be sent as it is: what about it, after l's line on a draft that was left, and the
+// button next that goes on.
+func unsentView(pr *i18n.Printer, what core.Msg, l lead, next discord.ButtonComponent) view {
+	v := text(pr, what)
+	if l.restart != "" {
+		v.text = pr.Text(l.line) + "\n" + v.text
 	}
-	steps := sh.steps(d)
-	next := -1
-	buttons := make([]discord.ActionRowSubComponent, 0, len(steps)+2)
+	v.rows = buttonRows(append([]discord.ActionRowSubComponent{next}, anewButton(pr, l)...)...)
+	return v
+}
+
+// longView is a draft that is too long, as what says.
+func longView(pr *i18n.Printer, d *draft, what core.Msg, l lead) view {
+	return unsentView(pr, what, l, discord.NewSuccessButton(pr.Text(msgButtonChange()), idPrefix+pathCard+d.id))
+}
+
+// pagesView is a draft with pages left to fill in.
+func pagesView(pr *i18n.Printer, sh *sheet, d *draft, steps []step, l lead) view {
+	next, done := -1, []discord.ActionRowSubComponent(nil)
 	for i, st := range steps {
-		n, state := i+1, msgPageDone(i+1)
-		switch {
-		case !st.answered:
-			state = msgPageOpen(n)
-		case st.missing > 0:
-			state = msgPageMissing(n, st.missing)
-		}
-		lines = append(lines, pr.Text(state))
-		if next < 0 && !st.done() {
-			next = i // Continue opens it; Discord refuses two buttons with one ID
-			continue
-		}
-		buttons = append(buttons, discord.NewSecondaryButton(pr.Text(msgButtonPage(n)), idPrefix+pathOpen+d.id+"/"+strconv.Itoa(i)))
-	}
-	first := discord.NewPrimaryButton(pr.Text(msgButtonContinue()), idPrefix+pathOpen+d.id+"/"+strconv.Itoa(next))
-	if next < 0 {
-		first = discord.NewPrimaryButton(pr.Text(msgButtonPreview()), idPrefix+pathNext+d.id)
-	}
-	embed := e.WithDescription(strings.Join(lines, "\n"))
-	rows := append(buttonRows(first, dropButton(pr, d)), buttonRows(buttons...)...)
-	return view{embed: &embed, rows: rows}
-}
-
-func dropButton(pr *i18n.Printer, d *draft) discord.ButtonComponent {
-	return discord.NewDangerButton(pr.Text(msgButtonDiscard()), idPrefix+pathDrop+d.id)
-}
-
-// duplicateLines lists issues of repo.
-func duplicateLines(pr *i18n.Printer, repo string, found []Duplicate) string {
-	lines := make([]string, len(found))
-	for i, f := range found {
-		link, title := issueLink(repo, f.Number), discordfmt.Inline(discordfmt.Cut(f.Title, maxShownTitle, asIs))
-		lines[i] = pr.Text(msgDuplicate(link, title))
-		if f.Closed {
-			lines[i] = pr.Text(msgDuplicateClosed(link, title, f.Reason))
+		if st.done() {
+			done = append(done, discord.NewSecondaryButton(pr.Text(msgButtonPage(i+1)), openID(d, i)))
+		} else if next < 0 {
+			next = i
 		}
 	}
-	return strings.Join(lines, "\n")
+	what, button := msgPagesLeft(len(done), len(steps)), msgButtonNext()
+	if st := steps[next]; st.answered {
+		what, button = msgPagesMissing(discordfmt.Inline(sh.asked(pr, &sh.pages[next][st.missing]))), msgButtonFill()
+	}
+	v := unsentView(pr, what, l, discord.NewSuccessButton(pr.Text(button), openID(d, next)))
+	v.rows = append(v.rows, buttonRows(done...)...)
+	return v
 }
 
-// duplicatesView shows issues that may be about the same.
-func duplicatesView(pr *i18n.Printer, sh *sheet, d *draft, found []Duplicate) view {
-	these := make([]discord.ActionRowSubComponent, len(found))
-	for i, f := range found {
-		these[i] = discord.NewSecondaryButton(pr.Text(msgButtonThis("#"+strconv.Itoa(f.Number))),
-			idPrefix+pathThis+d.id+"/"+strconv.Itoa(f.Number))
+// partsView asks which page of a draft to change, each by its first question.
+func partsView(pr *i18n.Printer, sh *sheet, d *draft) view {
+	v := text(pr, msgPickPart())
+	parts := make([]discord.ActionRowSubComponent, len(sh.pages))
+	for i, page := range sh.pages {
+		n := slices.IndexFunc(page, func(p issueform.Part) bool { return p.Kind != issueform.Show })
+		label := pr.Text(msgButtonPart(i+1, discordfmt.Plain(sh.asked(pr, &page[n]))))
+		parts[i] = discord.NewSecondaryButton(discordfmt.Cut(label, maxButton, asIs), openID(d, i))
 	}
-	embed := discord.NewEmbed().WithTitle(pr.Text(msgDuplicatesTitle())).WithColor(discordfmt.ColorYellow).
-		WithDescription(duplicateLines(pr, sh.target.name, found))
-	rows := append(buttonRows(these...),
-		buttonRows(discord.NewPrimaryButton(pr.Text(msgButtonAnyway()), idPrefix+pathPass+d.id), dropButton(pr, d))...)
-	return view{embed: &embed, rows: rows}
+	v.rows = append(buttonRows(parts...), buttonRows(discord.NewSecondaryButton(pr.Text(msgButtonBack()), idPrefix+pathNext+d.id))...)
+	return v
 }
 
-// previewView is the issue as it will be sent, under title. searched: likely duplicates were looked for.
-func previewView(pr *i18n.Printer, r *rendered, d *draft, title string, searched bool) view {
-	_, body, _ := strings.Cut(r.issue.Body, "\n") // the mark is for the bot
-	shown, left := issueform.Excerpt(body, maxShown)
-	lines := []string{pr.Text(msgPreviewPublic(discordfmt.Escape(r.login))), pr.Text(msgPreviewUnnamed())}
-	if m := &r.member; m.Username != "" {
-		lines[1] = pr.Text(msgPreviewNamed(discordfmt.Inline(m.Name), discordfmt.Inline(m.Username)))
+func openID(d *draft, page int) string { return idPrefix + pathOpen + d.id + "/" + strconv.Itoa(page) }
+
+// sameView ends at issue number, which the member says is theirs.
+func sameView(pr *i18n.Printer, sh *sheet, d *draft, number int) view {
+	v := text(pr, msgSame(issueLink(sh.target.name, number)))
+	v.rows = buttonRows(discord.NewSecondaryButton(pr.Text(msgButtonDifferent()), idPrefix+pathNext+d.id))
+	return v
+}
+
+// review is what the message before sending shows.
+type review struct {
+	*rendered
+	draft    *draft
+	title    string // it is filed under, as it was before it was neutralised
+	confirms string // the boxes Send confirms, a line each
+	found    []Duplicate
+	ask      question
+}
+
+// reviewView is the one message before sending: what will be sent, what to look at, what to press. In a message all
+// buttons stand below all text, so the last line says which to press.
+func reviewView(pr *i18n.Printer, r *review, l lead) view {
+	line := l.line
+	if line.ID == "" {
+		line = msgReviewUnsent()
 	}
-	if title != d.title {
-		lines = append(lines, pr.Text(msgPreviewTyped(discordfmt.Inline(d.title))))
-	}
-	if discordFile.MatchString(r.issue.Body) {
-		lines = append(lines, pr.Text(msgPreviewDiscordFiles()))
-	}
-	if !searched {
-		lines = append(lines, pr.Text(msgPreviewUnsearched(searchURL(r.target.name, d.title))))
-	}
-	v := view{text: strings.Join(lines, "\n")}
-	if left > 0 {
-		shown += "\n" + pr.Text(msgPreviewMore(left, bodyFile))
+	v := text(pr, line)
+	shown, more := issueform.Excerpt(r.answered, maxShown)
+	if more {
+		shown += "\n" + pr.Text(msgReviewMore(bodyFile))
 		v.files = []*discord.File{discord.NewFile(bodyFile, "", strings.NewReader(r.issue.Body))}
 	}
-	embed := discord.NewEmbed().WithTitle(discordfmt.Truncate(discordfmt.Escape(r.issue.Title), maxEmbedTitle)).
-		WithColor(discordfmt.ColorBlue).WithDescription(shown).
-		AddField(pr.Text(msgPreviewRepository()), discordfmt.Escape(r.target.name), true)
-	if len(r.issue.Labels) > 0 && setsLabels(r.target.role) {
-		embed = embed.AddField(pr.Text(msgPreviewLabels()), discordfmt.Truncate(discordfmt.Escape(strings.Join(r.issue.Labels, ", ")), maxField), true)
+	about := r.about(pr)
+	for discordfmt.Units(about) > maxDescription && len(r.found) > 0 {
+		r.found = r.found[:len(r.found)-1]
+		about = r.about(pr)
 	}
-	v.embed = &embed
-	v.rows = buttonRows(
-		discord.NewSuccessButton(pr.Text(msgButtonSubmit()), idPrefix+pathSend+d.id+"/"+r.hash),
-		discord.NewSecondaryButton(pr.Text(msgButtonTitle()), idPrefix+pathEdit+d.id),
-		discord.NewSecondaryButton(pr.Text(msgButtonEdit()), idPrefix+pathCard+d.id), dropButton(pr, d))
+	v.embeds = []discord.Embed{
+		discord.NewEmbed().WithTitle(discordfmt.Truncate(discordfmt.Escape(r.issue.Title), maxEmbedTitle)).
+			WithColor(discordfmt.ColorBlue).WithDescription(shown),
+		discord.NewEmbed().WithColor(discordfmt.ColorYellow).WithDescription(about),
+	}
+	if len(r.ask.options) > 0 {
+		options := make([]discord.StringSelectMenuOption, len(r.ask.options))
+		for i, o := range r.ask.options {
+			options[i] = discord.NewStringSelectMenuOption(discordfmt.Cut(discordfmt.Plain(o.name), maxHint, asIs), extindex.ChoiceValue(o.id))
+		}
+		v.rows = append(v.rows, discord.NewActionRow(
+			discord.NewStringSelectMenu(idPrefix+pathPicked+r.draft.id, pr.Text(msgPickExtension()), options...)))
+	}
+	var same []discord.ActionRowSubComponent
+	for _, f := range r.found {
+		if !f.Closed {
+			n := strconv.Itoa(f.Number)
+			same = append(same, discord.NewSecondaryButton(pr.Text(msgButtonSame("#"+n)), idPrefix+pathThis+r.draft.id+"/"+n))
+		}
+	}
+	v.rows = append(v.rows, buttonRows(same...)...)
+	v.rows = append(v.rows, buttonRows(append([]discord.ActionRowSubComponent{
+		discord.NewSuccessButton(pr.Text(msgButtonSend()), idPrefix+pathSend+r.draft.id+"/"+r.hash),
+		discord.NewSecondaryButton(pr.Text(msgButtonChange()), idPrefix+pathCard+r.draft.id),
+	}, anewButton(pr, l)...)...)...)
 	return v
+}
+
+// about is the text below the report: the questions, what Send confirms, who sees it, what to press.
+func (r *review) about(pr *i18n.Printer) string {
+	var parts []string
+	if len(r.ask.options) > 0 {
+		parts = append(parts, pr.Text(msgReviewExtension(discordfmt.Cut(r.ask.typed, maxShownTyped, discordfmt.Inline))))
+	}
+	if len(r.found) > 0 {
+		lines := make([]string, len(r.found))
+		for i, f := range r.found {
+			link := "[#" + strconv.Itoa(f.Number) + "](" + ghhttp.IssueURL(r.target.name, f.Number) + ")"
+			title := discordfmt.Cut(f.Title, maxShownTitle, discordfmt.Inline)
+			lines[i] = pr.Text(msgDuplicate(link, title))
+			if f.Closed {
+				lines[i] = pr.Text(msgDuplicateClosed(link, title))
+			}
+		}
+		ask := msgReviewSame(strings.Join(lines, "\n"))
+		if r.found[0].Closed { // open ones come first: there is no button
+			ask = msgReviewSameClosed(strings.Join(lines, "\n"))
+		}
+		parts = append(parts, pr.Text(ask))
+	}
+	if r.confirms != "" {
+		parts = append(parts, pr.Text(msgReviewConfirm(r.confirms)))
+	}
+	named := msgReviewUnnamed()
+	if m := &r.member; m.Username != "" {
+		named = msgReviewNamed(discordfmt.Inline(m.Name), discordfmt.Inline(m.Username))
+	}
+	lines := []string{pr.Text(msgReviewPublic(discordfmt.Escape(r.login))) + " " + pr.Text(named)}
+	if discordFile.MatchString(r.issue.Body) {
+		lines = append(lines, pr.Text(msgReviewDiscordFiles()))
+	}
+	if r.title != r.draft.title {
+		lines = append(lines, pr.Text(msgReviewTyped(discordfmt.Inline(r.draft.title))))
+	}
+	lines = append(lines, pr.Text(msgReviewReady()))
+	return strings.Join(append(parts, strings.Join(lines, "\n")), "\n\n")
 }
 
 // setsLabels reports whether GitHub sets the labels an account of role asks for.
@@ -250,37 +310,53 @@ func setsLabels(role Role) bool {
 	return false
 }
 
-// outcome says where f is.
-func outcome(f *filing) core.Msg {
+// outcomeFor is what became of f, for its member.
+func outcomeFor(f *filing) core.Msg {
 	switch f.status {
 	case statusFiled:
-		return msgResultFiled(issueLink(f.repo, f.issue))
-	case statusFailed:
-		return msgResultFailed(f.reason.msg())
-	case statusRejected:
-		return msgResultFailed(f.reason.told())
-	case statusExpired:
-		return msgResultExpired()
+		return msgToldFiled(issueLink(f.repo, f.issue))
+	case statusFailed, statusRejected, statusExpired:
+		return msgToldFailed(f.why())
 	case statusUnclear:
-		return msgResultWaiting(reasonChecking.msg())
+		return msgToldWaiting()
 	case statusQueued:
 		if f.reason != "" {
-			return msgResultWaiting(f.reason.msg())
+			return msgToldWaiting()
 		}
 	case statusSending:
 	}
-	return msgResultSending()
+	return msgToldSending()
 }
 
-// told is a rejection as the member reads it: not that they were blocked.
-func (r reason) told() core.Msg {
-	if r == reasonLeft {
-		return r.msg()
+// shortFor is outcomeFor in a list.
+func shortFor(f *filing) core.Msg {
+	switch {
+	case f.status == statusFiled:
+		return msgMineFiled(issueLink(f.repo, f.issue))
+	case f.status.ended():
+		return msgMineFailed(f.why())
 	}
-	return msgReasonYouNotAllowed()
+	return msgMineWaiting()
 }
 
-// msg is r as staff read it, and the member all but a rejection's.
+// why is why f wasn't sent, as its member reads it: what they can understand, and not that they were blocked.
+func (f *filing) why() core.Msg {
+	if f.status == statusExpired {
+		return msgWhyExpired()
+	}
+	switch f.reason {
+	case reasonLeft:
+		return msgWhyLeft()
+	case reasonBlocked, reasonNotAllowed:
+		return msgWhyNotAllowed()
+	case reasonFormOff:
+		return msgWhyFormOff()
+	default:
+		return msgWhyGithub()
+	}
+}
+
+// msg is r as staff read it.
 func (r reason) msg() core.Msg {
 	switch r {
 	case reasonOff:
@@ -331,16 +407,12 @@ func resultEmbed(pr *i18n.Printer, f *filing) discord.Embed {
 		color = discordfmt.ColorGreen
 	}
 	return discord.NewEmbed().WithTitle(discordfmt.Truncate(discordfmt.Inline(f.title), maxEmbedTitle)).WithColor(color).
-		WithDescription(pr.Text(outcome(f)))
+		WithDescription(pr.Text(outcomeFor(f)))
 }
 
 func resultView(pr *i18n.Printer, f *filing) view {
-	e := resultEmbed(pr, f)
-	return view{embed: &e}
+	return view{embeds: []discord.Embed{resultEmbed(pr, f)}}
 }
-
-// waitingView is a submitted issue that can't be sent yet.
-func waitingView(pr *i18n.Printer, why reason) view { return text(pr, msgResultWaiting(why.msg())) }
 
 // mineView lists a member's filings, the newest that fit.
 func mineView(pr *i18n.Printer, fs []filing) view {
@@ -350,14 +422,14 @@ func mineView(pr *i18n.Printer, fs []filing) view {
 	var lines strings.Builder
 	for i := range fs {
 		f := &fs[i]
-		line := pr.Text(msgMineRow(discordfmt.Inline(discordfmt.Cut(f.title, maxShownTitle, asIs)), outcome(f), discordfmt.Relative(f.submitted))) + "\n"
+		line := pr.Text(msgMineRow(discordfmt.Inline(discordfmt.Cut(f.title, maxShownTitle, asIs)), shortFor(f), discordfmt.Relative(f.submitted))) + "\n"
 		if discordfmt.Units(lines.String())+discordfmt.Units(line) > maxDescription {
 			break
 		}
 		lines.WriteString(line)
 	}
 	e := discord.NewEmbed().WithTitle(pr.Text(msgMineTitle())).WithColor(discordfmt.ColorBlue).WithDescription(strings.TrimSuffix(lines.String(), "\n"))
-	return view{embed: &e}
+	return view{embeds: []discord.Embed{e}}
 }
 
 // when is t for a member.

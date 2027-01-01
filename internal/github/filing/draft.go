@@ -28,16 +28,13 @@ const (
 
 // draft is the issue a member is writing.
 type draft struct {
-	id    string
-	repo  int64
-	file  string
-	title string // as typed, or as set in the preview
-	// titleKept: the member set title in the preview, so nothing is added to it.
-	titleKept bool
-	kept      map[string]issueform.Kept
-	number    int64 // 0 before the first preview
-	mark      issueform.Mark
-	passed    *string // the title whose duplicates the member went past
+	id     string
+	repo   int64
+	file   string
+	title  string // as typed
+	kept   map[string]issueform.Kept
+	number int64 // 0 before it was first shown as it would be sent
+	mark   issueform.Mark
 }
 
 func newDraft(o *offer) *draft {
@@ -72,7 +69,7 @@ func (d *draft) repeat(title string) [32]byte {
 }
 
 func draftRow(r *queries.DraftOfRow) (*draft, error) {
-	d := &draft{id: r.ID, repo: r.RepoID, file: r.File, title: r.Title, titleKept: r.TitleKept, passed: r.Passed}
+	d := &draft{id: r.ID, repo: r.RepoID, file: r.File, title: r.Title}
 	if err := json.Unmarshal(r.Answers, &d.kept); err != nil {
 		return nil, fmt.Errorf("read draft's answers: %w", err)
 	}
@@ -127,8 +124,8 @@ func (s *Service) putDraft(ctx context.Context, q db.DBTX, user snowflake.ID, d 
 		return false, fmt.Errorf("encode draft: %w", err)
 	}
 	err = queries.New().PutDraft(ctx, q, queries.PutDraftParams{
-		GuildID: db.ID64(s.GuildID), UserID: db.ID64(user), ID: d.id, RepoID: d.repo, File: d.file, Title: d.title, TitleKept: d.titleKept,
-		Answers: answers, Passed: d.passed, UpdatedAt: s.stamp(),
+		GuildID: db.ID64(s.GuildID), UserID: db.ID64(user), ID: d.id, RepoID: d.repo, File: d.file, Title: d.title,
+		Answers: answers, UpdatedAt: s.stamp(),
 	})
 	if err != nil {
 		return false, fmt.Errorf("store draft: %w", err)
@@ -149,18 +146,6 @@ func (s *Service) markDraft(ctx context.Context, q db.DBTX, user snowflake.ID, d
 		return fmt.Errorf("number draft: %w", err)
 	}
 	d.number = n
-	return nil
-}
-
-// passDraft notes that the member went past the duplicates of title, the one d is filed under.
-func (s *Service) passDraft(ctx context.Context, q db.DBTX, user snowflake.ID, d *draft, title string) error {
-	_, err := queries.New().PassDraft(ctx, q, queries.PassDraftParams{
-		GuildID: db.ID64(s.GuildID), UserID: db.ID64(user), ID: d.id, Passed: &title, UpdatedAt: s.stamp(),
-	})
-	if err != nil {
-		return fmt.Errorf("pass draft's duplicates: %w", err)
-	}
-	d.passed = &title
 	return nil
 }
 

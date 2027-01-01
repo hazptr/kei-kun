@@ -68,36 +68,33 @@ func (s *Similar) configured(ctx context.Context, q db.DBTX, id int64) (*repoRow
 }
 
 // Similar implements filing.Index.
-func (s *Similar) Similar(ctx context.Context, q db.DBTX, l *filing.Look) (found []filing.Duplicate, searched bool, err error) {
+func (s *Similar) Similar(ctx context.Context, q db.DBTX, l *filing.Look) ([]filing.Duplicate, error) {
 	r, _, err := s.indexed(ctx, q, l.Repo)
 	if err != nil || r == nil {
-		return nil, false, err
+		return nil, err
 	}
 	same, named := s.sameExtension(r.Repo, l)
 	rows, err := queries.New().SimilarItems(ctx, q, queries.SimilarItemsParams{
 		GuildID: db.ID64(s.guild), Repo: r.Repo, Title: l.Title, ClosedAfter: l.ClosedAfter, Same: same, SameFirst: named, MaxRows: clamp32(l.Limit),
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("search %s for duplicates: %w", r.Repo, err)
+		return nil, fmt.Errorf("search %s for duplicates: %w", r.Repo, err)
 	}
-	found = make([]filing.Duplicate, len(rows))
+	found := make([]filing.Duplicate, len(rows))
 	for i, it := range rows {
-		found[i] = filing.Duplicate{Number: int(it.Number), Title: it.Title, Closed: it.State == stateClosed, Reason: it.StateReason}
+		found[i] = filing.Duplicate{Number: int(it.Number), Title: it.Title, Closed: it.State == stateClosed}
 	}
-	return found, true, nil
+	return found, nil
 }
 
 // sameExtension are the open issues of repository repo about the extensions the issue l names, as many as
-// a hint takes: the one given, those in the answer of the repository's form fields (named), else in its title, where an everyday
-// word may read as a name. None while the repository's issues aren't tied to extensions.
+// a hint takes: those in the answer of the repository's form fields (named), else in its title, where an everyday word may read
+// as a name. None while the repository's issues aren't tied to extensions.
 func (s *Similar) sameExtension(repo string, l *filing.Look) (numbers []int32, named bool) {
 	snap := s.issues.Current()
 	pkgs, tied := s.answered(snap, repo, l.Body)
 	if !tied {
 		return nil, false
-	}
-	if l.Pkg != "" {
-		return snap.Open(l.Pkg, repo), true
 	}
 	named = len(pkgs) > 0 && len(pkgs) <= maxHintExtensions
 	if !named {
@@ -154,14 +151,17 @@ func (s *Similar) Extension(ctx context.Context, q db.DBTX, l *filing.Look) (str
 	return name, nil
 }
 
-// Fields implements filing.Index.
-func (s *Similar) Fields(ctx context.Context, q db.DBTX, repo int64, headings []string) (extension, language int, err error) {
+// Field implements filing.Index.
+func (s *Similar) Field(ctx context.Context, q db.DBTX, repo int64, headings []string) (int, error) {
 	r, conf, err := s.configured(ctx, q, repo)
 	if err != nil || r == nil || conf.Match != MatchOn {
-		return -1, -1, err
+		return -1, err
 	}
-	return fieldAmong(headings, conf.Labels()), fieldAmong(headings, conf.LanguageLabels()), nil
+	return fieldAmong(headings, conf.Labels()), nil
 }
+
+// Names implements filing.Index.
+func (s *Similar) Names(text string) bool { return len(s.issues.Current().Find(text)) > 0 }
 
 // Unsearched implements filing.Index.
 func (s *Similar) Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error) {

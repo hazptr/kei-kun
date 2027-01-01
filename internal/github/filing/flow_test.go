@@ -47,7 +47,8 @@ body:
     attributes: {label: More}
 `
 
-// TestPages walks a form of two pages: states, defaults, what was entered shown again, the preview.
+// TestPages walks a form of two pages: what is left, defaults, what was entered shown again, and the message
+// before sending.
 func TestPages(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -55,12 +56,15 @@ func TestPages(t *testing.T) {
 	e.ready("crash.yml", "bug.yml")
 
 	pick := e.command(alice, "new", "")
-	if len(pick.picks) != 2 {
+	if len(pick.picks) != 2 || pick.text != "What do you want to do? Pick one from the list." || !slices.Equal(pick.rows, []string{"Pick one"}) {
 		t.Fatalf("picker %+v", pick)
 	}
 	m := e.pick(alice, pick.buttons["select"], pick.picks[0]).modal
 	if m.Title != "Crash (1/2)" {
 		t.Errorf("title %q", m.Title)
+	}
+	if l, ok := m.Components[0].(discord.LabelComponent); !ok || l.Label != "Title" || l.Description != "One short line: what is wrong, or what do you want?" {
+		t.Errorf("first field %+v", m.Components[0])
 	}
 	in := inputs(m)
 	if got := in[0].(discord.TextInputComponent).Value; got != "[Crash] " { //nolint:errcheck,forcetypeassert // the title is
@@ -71,58 +75,180 @@ func TestPages(t *testing.T) {
 		t.Fatalf("select %+v", in[2])
 	}
 	card := e.fill(alice, m, true, "[Crash] Boom", "1.0", []string{system.Options[2].Value}, "1. Open")
-	if want := "Page 1: done\nPage 2: open"; !strings.Contains(card.text, want) {
-		t.Errorf("card %q, want %q", card.text, want)
+	if want := "**Not finished yet: 1 of 2 parts done.** Press the green button to go on."; card.text != want ||
+		!slices.Equal(card.rows, []string{"Next questions", "Change part 1"}) || card.styles["Next questions"] != discord.ButtonStyleSuccess ||
+		card.styles["Change part 1"] != discord.ButtonStyleSecondary {
+		t.Errorf("card %+v, want %q", card, want)
 	}
-	m = e.press(alice, card.buttons["Continue"]).modal
+	m = e.press(alice, card.buttons["Next questions"]).modal
 	terms, ok := inputs(m)[0].(discord.CheckboxGroupComponent)
 	if !ok || *terms.MinValues != 1 {
 		t.Fatalf("boxes %+v", inputs(m)[0])
 	}
 	card = e.fill(alice, m, true, []string{terms.Options[1].Value}, "")
-	if !strings.Contains(card.text, "Page 2: 1 missing") {
-		t.Errorf("card %q", card.text)
+	if want := "**Something is missing: Terms.** Press the green button and fill it in."; card.text != want ||
+		!slices.Equal(card.rows, []string{"Fill it in", "Change part 1"}) || card.styles["Fill it in"] != discord.ButtonStyleSuccess {
+		t.Errorf("card %+v, want %q", card, want)
 	}
-	again := inputs(e.press(alice, card.buttons["Page 1"]).modal)
+	again := inputs(e.press(alice, card.buttons["Change part 1"]).modal)
 	system, ok = again[2].(discord.StringSelectMenuComponent)
 	if text, isText := again[3].(discord.TextInputComponent); !ok || !system.Options[2].Default || system.Options[1].Default || !isText || text.Value != "1. Open" {
 		t.Errorf("page 1 again %+v", again)
 	}
-	preview := e.fill(alice, m, true, []string{terms.Options[0].Value}, "")
-	for _, want := range []string{
-		"Public on GitHub, posted by @project-bot.", "Your name: not shown.", `\[Crash\] Boom`, "### System\n\nNewer", "- [x] I searched",
-		"Repository: Example/App", "Labels: bug, crash",
-	} {
-		if !strings.Contains(preview.text, want) {
-			t.Errorf("preview lacks %q:\n%s", want, preview.text)
+	review := e.fill(alice, e.press(alice, card.buttons["Fill it in"]).modal, true, []string{terms.Options[0].Value}, "")
+	for _, want := range []string{textUnsent + "\n", `\[Crash\] Boom`, "### System\n\nNewer", "- [x] I searched"} {
+		if !strings.Contains(review.text, want) {
+			t.Errorf("review lacks %q:\n%s", want, review.text)
 		}
 	}
-	if strings.Contains(preview.text, "<!--") || strings.Contains(preview.text, "not checked") {
-		t.Errorf("preview %s", preview.text)
+	if strings.Contains(review.text, "<!--") || strings.Contains(review.text, "you confirm") || strings.Contains(review.text, "bug, crash") {
+		t.Errorf("review %s", review.text)
 	}
 	if e.index.asked.Title != "Boom" {
 		t.Errorf("searched for %q", e.index.asked.Title)
 	}
-	// The draft is there when the member comes back.
-	if back := e.command(alice, "new", ""); !strings.Contains(back.text, "Page 2: done") || back.buttons["Preview"] == "" {
-		t.Errorf("back at %+v", back)
+
+	parts := e.press(alice, review.buttons["Change something"])
+	if parts.text != "Which part do you want to change?" || !slices.Equal(parts.rows, []string{"1: Title | 2: Terms", "Back"}) {
+		t.Errorf("parts %+v", parts)
 	}
-	e.press(alice, preview.buttons["Submit"])
+	if got := e.press(alice, parts.buttons["Back"]); got.text != review.text {
+		t.Errorf("back at %q", got.text)
+	}
+	if got := e.press(alice, parts.buttons["2: Terms"]).modal; got == nil || got.Title != "Crash (2/2)" {
+		t.Errorf("part 2 opens %+v", got)
+	}
+	e.press(alice, review.buttons["Send"])
 	e.work()
 	if len(e.gh.made) != 1 || !slices.Equal(e.gh.made[0].in.Labels, []string{"bug", "crash"}) {
 		t.Errorf("made %+v", e.gh.made)
 	}
 }
 
-// TestSteps is the fewest a member needs: the command, the form, Submit.
+// TestSteps is all a member needs: the command, the form, Send.
 func TestSteps(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
 	m := e.command(alice, "new", "")
-	preview := e.fill(alice, m.modal, false, "Broken", "")
-	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Sending." || len(got.buttons) != 0 {
-		t.Errorf("submitted: %+v", got)
+	review := e.fill(alice, m.modal, false, "Broken", "")
+	const want = textUnsent + "\nBroken\n### What\n\n_No response_\n\n" +
+		"Everyone on the internet can read your report. It is posted on GitHub by project-bot. Your name isn't shown.\n" +
+		"**Everything right? Press the green Send button.**"
+	if review.text != want || !slices.Equal(review.rows, []string{"Send | Change something"}) ||
+		review.styles["Send"] != discord.ButtonStyleSuccess || review.styles["Change something"] != discord.ButtonStyleSecondary {
+		t.Errorf("review %+v, want %q", review, want)
+	}
+	if got := e.press(alice, review.buttons["Change something"]); got.modal == nil || len(inputs(got.modal)) != 2 {
+		t.Errorf("one window opens at once: %+v", got)
+	}
+	if got := e.press(alice, review.buttons["Send"]); got.text != textSending || len(got.buttons) != 0 {
+		t.Errorf("sent: %+v", got)
+	}
+}
+
+// TestLeftDraft: whoever starts again sees the report that isn't sent, and may delete it for the one wanted now.
+func TestLeftDraft(t *testing.T) {
+	t.Parallel()
+	const anew = "Delete it and start a new one"
+	e := newEnv(t)
+	e.gh.repos[0].files["crash.yml"] = longForm
+	e.ready("crash.yml", "bug.yml")
+	half := e.fill(alice, e.command(alice, "new", "Crash").modal, false, "[Crash] Boom", "1.0", []string{}, "")
+	if !strings.HasPrefix(half.text, "**Something is missing: System.**") || half.buttons[anew] != "" {
+		t.Errorf("half %+v", half)
+	}
+	back := e.command(alice, "new", "Bug")
+	if want := textLeft + "\n" + half.text; back.text != want || !slices.Equal(back.rows, []string{"Fill it in | " + anew}) ||
+		back.styles[anew] != discord.ButtonStyleSecondary {
+		t.Errorf("back at %+v, want %q", back, want)
+	}
+	bug := e.press(alice, back.buttons[anew]).modal
+	if bug == nil || bug.Title != "Bug" || e.drafts() != 0 {
+		t.Fatalf("starts %+v with %d drafts", bug, e.drafts())
+	}
+	e.fill(alice, bug, true, "Broken", "x")
+	e.public = true
+	back = e.press(alice, idPrefix+pathStart)
+	e.public = false
+	if !strings.HasPrefix(back.text, textLeft+"\nBroken\n") || !slices.Equal(back.rows, []string{"Send | Change something | " + anew}) ||
+		back.kind != discord.InteractionResponseTypeCreateMessage {
+		t.Errorf("from the button %+v", back)
+	}
+
+	// A start that is refused deletes nothing, and the button of an old message not a newer report.
+	e.set.MemberAge = 10 * 365 * duration.Day
+	if got := e.press(alice, back.buttons[anew]); !strings.HasPrefix(got.text, "You joined this server too recently. Try again <t:") || e.drafts() != 1 {
+		t.Errorf("refused %+v with %d drafts", got, e.drafts())
+	}
+	e.set.MemberAge = 0
+	if got := e.press(alice, back.buttons[anew]); len(got.picks) != 2 || e.drafts() != 0 {
+		t.Errorf("picker %+v with %d drafts", got, e.drafts())
+	}
+	e.fill(alice, bug, true, "Newer", "x")
+	if got := e.press(alice, back.buttons[anew]); !strings.HasPrefix(got.text, textLeft+"\nNewer\n") || e.drafts() != 1 {
+		t.Errorf("an old message's: %+v with %d drafts", got, e.drafts())
+	}
+
+	// One whose form isn't offered any more is in nobody's way.
+	e.set.Forms = e.set.Forms[:1]
+	if got := e.command(alice, "new", ""); got.modal == nil {
+		t.Errorf("form gone: %+v", got)
+	}
+}
+
+// TestOldButtons: the buttons of messages from before lead on, on a draft from before with its boxes unticked.
+func TestOldButtons(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	body := simpleForm + "  - type: checkboxes\n    attributes: {label: Terms, options: [{label: I searched, required: true}]}\n"
+	e.gh.repos[0].files["bug.yml"] = body
+	e.ready("bug.yml")
+	e.write(alice, "Broken", "x")
+	form, err := issueform.Parse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.sql(`UPDATE github_drafts SET answers = jsonb_set(answers, ARRAY[$1], '{"picked": []}')`, form.Keys()[1])
+	d, err := e.s.draftOf(t.Context(), e.pool, alice)
+	if err != nil || d == nil {
+		t.Fatalf("draft %+v, %v", d, err)
+	}
+	review := e.press(alice, idPrefix+"/filing/next/"+d.id)
+	if !strings.HasPrefix(review.text, textUnsent) || !strings.Contains(review.text, "**By pressing Send you confirm:**\n• I searched\n") {
+		t.Fatalf("next: %+v", review)
+	}
+	if got := e.press(alice, idPrefix+"/filing/pass/"+d.id); got.text != review.text || len(got.buttons) != len(review.buttons) {
+		t.Errorf("pass: %+v", got)
+	}
+	for _, id := range []string{"/filing/card/" + d.id, "/filing/open/" + d.id + "/0"} {
+		if got := e.press(alice, idPrefix+id); got.modal == nil {
+			t.Errorf("%s: %+v", id, got)
+		}
+	}
+	if got := e.press(alice, idPrefix+"/filing/open/"+d.id+"/1"); got.text != "Which part do you want to change?" {
+		t.Errorf("a page that is gone: %+v", got)
+	}
+	if got := e.press(alice, idPrefix+"/filing/this/"+d.id+"/7"); !strings.HasPrefix(got.text, "Good, somebody already reported that: ") {
+		t.Errorf("this: %+v", got)
+	}
+	if got := e.pick(alice, idPrefix+"/filing/pick/1", refOf(appRepo, "bug.yml")); !strings.HasPrefix(got.text, textLeft) {
+		t.Errorf("pick: %+v", got)
+	}
+	page := e.press(alice, idPrefix+"/filing/open/"+d.id+"/0").modal
+	if got := e.fill(alice, page, true, "Broken", "y"); !strings.HasPrefix(got.text, textUnsent) {
+		t.Errorf("page: %+v", got)
+	}
+	if got := e.press(alice, review.buttons["Send"]); !strings.HasPrefix(got.text, textChanged) {
+		t.Errorf("send of an old message: %+v", got)
+	}
+	if got := e.press(alice, idPrefix+"/filing/drop/"+d.id); got.text != "Your report was deleted. Nothing was sent." || e.drafts() != 0 {
+		t.Errorf("drop: %+v", got)
+	}
+	for _, id := range []string{"/filing/next/", "/filing/pass/", "/filing/card/"} {
+		if got := e.press(alice, idPrefix+id+d.id); got.text != textGone {
+			t.Errorf("%s of a draft that is gone: %+v", id, got)
+		}
 	}
 }
 
@@ -146,8 +272,8 @@ func TestNamedForm(t *testing.T) {
 	}
 }
 
-// TestPreviewIsPublished: whatever changed since the preview is shown before it is filed.
-func TestPreviewIsPublished(t *testing.T) {
+// TestShownIsSent: whatever changed since the message before sending is shown, and said, before it is sent.
+func TestShownIsSent(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
@@ -157,16 +283,22 @@ func TestPreviewIsPublished(t *testing.T) {
 		{"form's label", func(e *env) {
 			e.gh.edit(func() { e.gh.repos[0].files["bug.yml"] = strings.Replace(simpleForm, "What", "What happened", 1) })
 			call[Forms](e, "POST "+PathRefresh, map[string]any{})
-		}, ""},
+		}, "### What happened\n\n_No response_"},
 		{"form's labels", func(e *env) {
 			e.gh.edit(func() { e.gh.repos[0].files["bug.yml"] = simpleForm + "labels: new\n" })
 			call[Forms](e, "POST "+PathRefresh, map[string]any{})
-		}, "Labels: new"},
-		{"reporter's name", func(e *env) { e.set.ShowReporter = true }, "Shown to everyone: your name user10, username user10, Discord ID and a link to your profile."},
+		}, ""},
+		{"form's checkboxes", func(e *env) {
+			e.gh.edit(func() {
+				e.gh.repos[0].files["bug.yml"] = simpleForm + "  - type: checkboxes\n    attributes: {label: Terms, options: [{label: I searched, required: true}]}\n"
+			})
+			call[Forms](e, "POST "+PathRefresh, map[string]any{})
+		}, "• I searched"},
+		{"shows the member", func(e *env) { e.set.ShowReporter = true }, "Everyone also sees your name user10, your username user10, your Discord ID and a link to your profile."},
 		{"account", func(e *env) {
 			call[Account](e, "POST "+PathAccount, tokenBody(tokenC, 9002, "example/app"))
 			e.step()
-		}, "posted by @someone-else."},
+		}, "posted on GitHub by someone-else."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -174,29 +306,36 @@ func TestPreviewIsPublished(t *testing.T) {
 			e.ready()
 			first := e.write(alice, "Broken", "It broke")
 			tt.change(e)
-			second := e.press(alice, first.buttons["Submit"])
-			if !strings.Contains(second.text, tt.want) || second.text == first.text {
-				t.Fatalf("pressed Submit: %q", second.text)
+			second := e.press(alice, first.buttons["Send"])
+			if !strings.HasPrefix(second.text, textChanged+"\n") || !strings.Contains(second.text, tt.want) {
+				t.Fatalf("pressed Send: %q", second.text)
 			}
 			if got := e.states(); len(got) != 0 {
-				t.Fatalf("filed %v without showing it", got)
+				t.Fatalf("sent %v without showing it", got)
 			}
-			if tt.name == "form's label" { // the element is another one now
-				second = e.fill(alice, e.press(alice, second.buttons["Continue"]+second.buttons["Edit"]).modal2(e, alice), true, "Broken", "It broke")
-			}
-			if got := e.press(alice, second.buttons["Submit"]); got.text != "Sending." {
-				t.Errorf("second Submit: %q", got.text)
+			if got := e.press(alice, second.buttons["Send"]); got.text != textSending {
+				t.Errorf("second Send: %q", got.text)
 			}
 		})
 	}
 }
 
-// modal2 is the modal s opened, or the one its card's first page button opens.
-func (s shown) modal2(e *env, user snowflake.ID) *discord.ModalCreate {
-	if s.modal != nil {
-		return s.modal
+// TestNicknameChanged: a name that is shown is the one the member agreed to.
+func TestNicknameChanged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.ready()
+	e.set.ShowReporter = true
+	e.nick = "One"
+	first := e.write(alice, "Broken", "x")
+	e.nick = "Two"
+	again := e.press(alice, first.buttons["Send"])
+	if !strings.HasPrefix(again.text, textChanged+"\n") || !strings.Contains(again.text, "your name Two, your username user10") {
+		t.Fatalf("sent as another name: %q", again.text)
 	}
-	return e.press(user, s.buttons["Page 1"]).modal
+	if got := e.press(alice, again.buttons["Send"]); got.text != textSending {
+		t.Errorf("second Send: %q", got.text)
+	}
 }
 
 // TestDoubleSubmit: presses at the same time file once, and none covers up the result.
@@ -204,7 +343,7 @@ func TestDoubleSubmit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	id := e.write(alice, "Broken", "It broke").buttons["Submit"]
+	id := e.write(alice, "Broken", "It broke").buttons["Send"]
 	texts := make([]shown, 8)
 	var wg sync.WaitGroup
 	for i := range texts {
@@ -213,7 +352,7 @@ func TestDoubleSubmit(t *testing.T) {
 	wg.Wait()
 	sending := 0
 	for _, s := range texts {
-		if s.text == "Sending." {
+		if s.text == textSending {
 			sending++
 		} else if s.kind != discord.InteractionResponseTypeDeferredUpdateMessage {
 			t.Errorf("another press: %+v", s)
@@ -224,7 +363,7 @@ func TestDoubleSubmit(t *testing.T) {
 	}
 	e.workFor(time.Minute)
 	e.wantMade("Broken")
-	if got := e.press(alice, id); !strings.Contains(got.text, "Filed: ") {
+	if got := e.press(alice, id); !strings.Contains(got.text, textSent) {
 		t.Errorf("a late press: %q", got.text)
 	}
 }
@@ -242,7 +381,7 @@ func TestConcurrentLimit(t *testing.T) {
 	       FROM generate_series(1, $3::int) n`, int64(testGuild), e.clk.Now(), before)
 	ids := make([]string, 8)
 	for i := range ids {
-		ids[i] = e.write(alice+snowflake.ID(i), fmt.Sprintf("Broken %d", i), "x").buttons["Submit"]
+		ids[i] = e.write(alice+snowflake.ID(i), fmt.Sprintf("Broken %d", i), "x").buttons["Send"]
 	}
 	var wg sync.WaitGroup
 	got := make([]string, len(ids))
@@ -250,9 +389,16 @@ func TestConcurrentLimit(t *testing.T) {
 		wg.Go(func() { got[i] = e.press(alice+snowflake.ID(i), ids[i]).text })
 	}
 	wg.Wait()
-	slices.Sort(got)
-	if n := slices.Index(got, "Sending."); n != 5 || got[0] != "Full. Try again later." {
+	full := "Too many reports are waiting right now. Yours is kept: try again in an hour."
+	count := map[string]int{}
+	for _, g := range got {
+		count[g]++
+	}
+	if count[full] != 5 || count[textSending] != 3 {
 		t.Errorf("answers %q", got)
+	}
+	if got := e.command(bob+100, "new", "").text; got != "Too many reports are waiting right now. Try again in an hour." {
+		t.Errorf("/issue new: %q", got)
 	}
 }
 
@@ -263,15 +409,15 @@ func TestFlowRefusals(t *testing.T) {
 		change func(e *env)
 		want   string
 	}{
-		{"off", func(e *env) { e.set.Mode = ModeOff }, "Off."},
-		{"settings invalid", func(e *env) { e.s.Settings = nil }, "Off."},
-		{"nobody selected", func(e *env) { e.set.Mode = ModeTrusted }, "Not allowed."},
-		{"not selected", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "Not allowed."},
-		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "Not allowed."},
-		{"new account", func(e *env) { e.set.AccountAge = maxAge * 3 }, "account is too new"},
-		{"new member", func(e *env) { e.set.MemberAge = maxAge * 3 }, "joined too recently"},
-		{"form off", func(e *env) { e.set.Forms = nil }, "No forms."},
-		{"limit", func(e *env) { e.set.MemberDaily = 1 }, "Limit: 1 in 24 hours."},
+		{"off", func(e *env) { e.set.Mode = ModeOff }, "Nobody can send reports right now. Try again later."},
+		{"settings invalid", func(e *env) { e.s.Settings = nil }, "Nobody can send reports right now. Try again later."},
+		{"nobody selected", func(e *env) { e.set.Mode = ModeTrusted }, "You can't send reports here right now."},
+		{"not selected", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "You can't send reports here right now."},
+		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "You can't send reports here right now."},
+		{"new account", func(e *env) { e.set.AccountAge = maxAge * 3 }, "Your Discord account is too new to send reports. Try again <t:"},
+		{"new member", func(e *env) { e.set.MemberAge = maxAge * 3 }, "You joined this server too recently. Try again <t:"},
+		{"form off", func(e *env) { e.set.Forms = nil }, "This kind of report isn't available any more. Please ask the staff."},
+		{"limit", func(e *env) { e.set.MemberDaily = 1 }, "You have sent 1 report in 24 hours, that's the most. You can send another one <t:"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -280,15 +426,11 @@ func TestFlowRefusals(t *testing.T) {
 			e.file(alice, "First")
 			preview := e.write(alice, "Second", "x")
 			tt.change(e)
-			want := tt.want
-			if want == "No forms." {
-				want = "Form not available."
+			if got := e.press(alice, preview.buttons["Send"]); !strings.HasPrefix(got.text, tt.want) || got.kind != discord.InteractionResponseTypeCreateMessage {
+				t.Errorf("send: %+v", got)
 			}
-			if got := e.press(alice, preview.buttons["Submit"]); !strings.Contains(got.text, want) {
-				t.Errorf("submit: %q", got.text)
-			}
-			e.press(alice, preview.buttons["Discard"])
-			if got := e.command(alice, "new", ""); !strings.Contains(got.text, tt.want) {
+			e.sql(`DELETE FROM github_drafts`)
+			if got := e.command(alice, "new", ""); !strings.HasPrefix(got.text, tt.want) {
 				t.Errorf("/issue new: %q", got.text)
 			}
 			if got := e.states(); len(got) != 1 {
@@ -305,7 +447,7 @@ func TestSelectedLimits(t *testing.T) {
 	e.ready()
 	e.set.Mode, e.set.MemberDaily, e.acc.only = ModeTrusted, 1, []snowflake.ID{alice}
 	e.file(alice, "First")
-	if got := e.command(alice, "new", ""); !strings.Contains(got.text, "Limit: 1 in 24 hours.") {
+	if got := e.command(alice, "new", ""); !strings.Contains(got.text, "You have sent 1 report in 24 hours") {
 		t.Errorf("/issue new: %q", got.text)
 	}
 }
@@ -357,17 +499,17 @@ func TestRepeat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	e.press(alice, e.write(alice, "Broken", "It broke").buttons["Submit"])
+	e.press(alice, e.write(alice, "Broken", "It broke").buttons["Send"])
 	again := e.write(bob, " broken", "It  BROKE")
-	if got := e.press(bob, again.buttons["Submit"]); got.text != "Already reported, waiting to be filed." || got.kind != discord.InteractionResponseTypeCreateMessage {
+	if got := e.press(bob, again.buttons["Send"]); got.text != "This was already reported and will be sent soon. You don't have to do anything." || got.kind != discord.InteractionResponseTypeCreateMessage {
 		t.Errorf("while it waits: %+v", got)
 	}
 	e.work()
-	if got := e.press(bob, again.buttons["Submit"]); !strings.Contains(got.text, "/issues/100") {
+	if got := e.press(bob, again.buttons["Send"]); got.text != "This was already reported: [Example/App#100](https://github.com/Example/App/issues/100) You don't have to do anything." {
 		t.Errorf("once filed: %q", got.text)
 	}
 	e.sql(`UPDATE github_filings SET status = 'failed', issue = NULL`)
-	if got := e.press(bob, again.buttons["Submit"]); got.text != "Sending." {
+	if got := e.press(bob, again.buttons["Send"]); got.text != textSending {
 		t.Errorf("after a failure: %q", got.text)
 	}
 }
@@ -381,29 +523,36 @@ func TestDuplicates(t *testing.T) {
 	e.work()
 	e.index.found = []Duplicate{{Number: 100, Title: "the one filed"}, {Number: 7, Title: "*Old*", Closed: true}}
 	got := e.write(bob, "it @BROKE", "Other words")
-	if got.buttons["This one: #100"] == "" || got.buttons["This one: #7"] == "" || strings.Count(got.text, "#100") != 1 ||
-		!strings.Contains(got.text, `\*Old\* (closed)`) {
+	const list = "\n**Is one of these the same as yours?**\nIf yes, press its button below. If not, just go on.\n" +
+		"[#100](https://github.com/Example/App/issues/100) It @broke\n" +
+		"[#7](https://github.com/Example/App/issues/7) \\*Old\\* (closed)\n\nEveryone on"
+	if !strings.Contains(got.text, list) || !slices.Equal(got.rows, []string{"Same as #100", "Send | Change something"}) ||
+		got.styles["Same as #100"] != discord.ButtonStyleSecondary {
 		t.Fatalf("duplicates %+v", got)
 	}
-	preview := e.press(bob, got.buttons["File anyway"])
-	if preview.buttons["Submit"] == "" {
-		t.Fatalf("anyway: %+v", preview)
+	same := e.press(bob, got.buttons["Same as #100"])
+	if same.text != "Good, somebody already reported that: [Example/App#100](https://github.com/Example/App/issues/100)\nYou're done. You don't have to send yours." ||
+		!slices.Equal(same.rows, []string{"No, mine is different"}) || same.styles["No, mine is different"] != discord.ButtonStyleSecondary {
+		t.Errorf("same: %+v", same)
 	}
-	// Passed once, the same title isn't asked about again; another one is.
-	card := e.press(bob, preview.buttons["Edit"])
-	m := e.press(bob, card.buttons["Page 1"]).modal
-	if got = e.fill(bob, m, true, "it @BROKE", "More"); got.buttons["Submit"] == "" {
-		t.Errorf("asked again: %+v", got)
+
+	// The report is kept: for another press, and for one who meant another.
+	if back := e.command(bob, "new", ""); !strings.HasPrefix(back.text, textLeft+"\n") || back.buttons["Delete it and start a new one"] == "" {
+		t.Errorf("started again: %+v", back)
 	}
-	got = e.fill(bob, m, true, "Another", "More")
-	if got.buttons["File anyway"] == "" {
-		t.Fatalf("another title: %+v", got)
+	back := e.press(bob, same.buttons["No, mine is different"])
+	if back.text != got.text || !strings.Contains(back.text, "Other words") {
+		t.Errorf("different: %+v", back)
 	}
-	if got = e.press(bob, got.buttons["This one: #7"]); !strings.Contains(got.text, "Already reported: [Example/App#7]") {
-		t.Errorf("this one: %q", got.text)
+	if s := e.press(bob, back.buttons["Send"]); s.text != textSending {
+		t.Errorf("similar issues hold it up: %q", s.text)
 	}
-	if got = e.command(bob, "new", ""); got.modal == nil {
-		t.Errorf("the draft is still there: %+v", got)
+
+	e.index.found = []Duplicate{{Number: 7, Title: "Old", Closed: true}}
+	got = e.write(bob, "Another", "More")
+	if !strings.Contains(got.text, "\n**Is one of these the same as yours?**\nThey are closed already. If yours is different or it still happens, just go on.\n[#7]") ||
+		!slices.Equal(got.rows, []string{"Send | Change something"}) {
+		t.Errorf("closed ones only: %+v", got)
 	}
 }
 
@@ -442,8 +591,8 @@ func TestClosedDuplicates(t *testing.T) {
 		SELECT guild_id, 'example/app', 100, false, title, 'closed', 'completed', now(), now(), now() FROM github_filings`)
 	shows("closed on GitHub", "5")
 	e.set.Forms[0].ClosedWithin = 30 * duration.Day
-	e.index.found = append(e.index.found, Duplicate{Number: 6, Title: "b", Closed: true, Reason: "not_planned"}, Duplicate{Number: 7, Title: "c", Closed: true, Reason: "duplicate"})
-	shows("with closed ones", "5", "100 (closed as completed)", "6 (closed as not planned)", "7 (closed)")
+	e.index.found = append(e.index.found, Duplicate{Number: 6, Title: "b", Closed: true}, Duplicate{Number: 7, Title: "c", Closed: true})
+	shows("with closed ones", "5", "100 (closed)", "6 (closed)", "7 (closed)")
 	if got, want := e.index.asked.ClosedAfter, e.clk.Now().Add(-30*duration.Day); got == nil || got.Sub(want).Abs() > time.Second {
 		t.Errorf("closed after %v, want %v", got, want)
 	}
@@ -452,7 +601,7 @@ func TestClosedDuplicates(t *testing.T) {
 	e.sql(`UPDATE github_items SET state = 'open', state_reason = '', closed_at = NULL`)
 	e.sql(`UPDATE github_filings SET closed_at = now()`)
 	e.index.found = append(e.index.found, Duplicate{Number: 100, Title: "It broke"})
-	shows("closed by the bot", "5", "100 (closed)", "6 (closed as not planned)", "7 (closed)")
+	shows("closed by the bot", "5", "100 (closed)", "6 (closed)", "7 (closed)")
 	e.set.Forms[0].ClosedWithin = 0
 	e.index.found = []Duplicate{{Number: 100, Title: "It broke"}, {Number: 5, Title: "a"}}
 	shows("closed by the bot, open only", "5")
@@ -477,38 +626,24 @@ func TestClosedDuplicates(t *testing.T) {
 	shows("five open", "5", "10", "11", "12", "13")
 }
 
-func TestUnsearched(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.ready()
-	e.index.searched = false
-	if got := e.write(alice, "It broke", "x"); !strings.Contains(got.text, "Duplicates: not checked. [Search](https://github.com/Example/App/issues?q=is%3Aissue+It+broke)") {
-		t.Errorf("preview %q", got.text)
-	}
-	for _, title := range []string{strings.Repeat("ü ", 128), strings.Repeat("ü", 256)} {
-		if u := searchURL("a/b", title); len(u) > maxLink {
-			t.Errorf("link of %d", len(u))
-		}
-	}
-}
-
 // TestOthersDraft: a custom ID opens nobody else's draft.
 func TestOthersDraft(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	preview := e.write(alice, "Mine", "secret")
-	card := e.press(alice, preview.buttons["Edit"])
-	title := e.press(alice, preview.buttons["Edit title"]).modal
-	if got := e.fill(bob, title, true, "Bob's"); got.text != "Draft expired." {
-		t.Errorf("title set by another member: %+v", got)
+	e.index.found = []Duplicate{{Number: 7, Title: "Old"}}
+	review := e.write(alice, "Mine", "secret")
+	again := e.command(alice, "new", "")
+	window := e.press(alice, review.buttons["Change something"]).modal
+	if got := e.fill(bob, window, true, "Bob's", ""); got.text != textGone {
+		t.Errorf("filled in by another member: %+v", got)
 	}
-	for _, id := range []string{preview.buttons["Submit"], preview.buttons["Edit title"], preview.buttons["Edit"], card.buttons["Page 1"], preview.buttons["Discard"]} {
-		if got := e.press(bob, id); strings.Contains(got.text, "Mine") || got.modal != nil {
-			t.Errorf("%s: %+v", id, got)
+	for name, id := range again.buttons {
+		if got := e.press(bob, id); strings.Contains(got.text, "Mine") || strings.Contains(got.text, "secret") || got.modal != nil && name != "Delete it and start a new one" {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Sending." {
+	if got := e.press(alice, review.buttons["Send"]); got.text != textSending {
 		t.Errorf("the owner's: %q", got.text)
 	}
 	if got := e.states(); len(got) != 1 || got["Mine"] == "" {
@@ -522,7 +657,7 @@ func TestDraftExpires(t *testing.T) {
 	e.ready()
 	preview := e.write(alice, "Old", "x")
 	e.clk.Advance(draftFor)
-	if got := e.press(alice, preview.buttons["Submit"]); got.text != "Draft expired." {
+	if got := e.press(alice, preview.buttons["Send"]); got.text != textGone {
 		t.Errorf("submit: %q", got.text)
 	}
 	e.step()
@@ -544,13 +679,13 @@ func TestFormChanged(t *testing.T) {
 		t.Fatal("no select")
 	}
 	card := e.fill(alice, m, false, "[Crash] Boom", "1.0", []string{system.Options[2].Value}, "1. Open")
-	old := e.press(alice, card.buttons["Page 1"]).modal
+	old := e.press(alice, card.buttons["Change part 1"]).modal
 	e.gh.edit(func() {
 		e.gh.repos[0].files["crash.yml"] = strings.NewReplacer("label: Version", "label: Which version", "[Old, New, Newer], default: 1", "[Newer, New]",
 			"id: steps", "id: other").Replace(longForm)
 	})
 	call[Forms](e, "POST "+PathRefresh, map[string]any{})
-	again := inputs(e.press(alice, card.buttons["Page 1"]).modal)
+	again := inputs(e.press(alice, card.buttons["Change part 1"]).modal)
 	version, ok1 := again[1].(discord.TextInputComponent)
 	system, ok2 := again[2].(discord.StringSelectMenuComponent)
 	steps, ok3 := again[3].(discord.TextInputComponent)
@@ -558,10 +693,10 @@ func TestFormChanged(t *testing.T) {
 		t.Errorf("page 1 after the change: %+v", again)
 	}
 	// A modal opened before the change still lands where it belongs.
-	if got := e.fill(alice, old, true, "[Crash] Boom", "2.0", []string{system.Options[0].Value}, "lost"); got.buttons["Continue"] == "" {
+	if got := e.fill(alice, old, true, "[Crash] Boom", "2.0", []string{system.Options[0].Value}, "lost"); got.buttons["Next questions"] == "" {
 		t.Errorf("an old modal: %+v", got)
 	}
-	again = inputs(e.press(alice, card.buttons["Page 1"]).modal)
+	again = inputs(e.press(alice, card.buttons["Change part 1"]).modal)
 	if version, ok := again[1].(discord.TextInputComponent); !ok || version.Value != "2.0" {
 		t.Errorf("version %+v", again[1])
 	}
@@ -579,21 +714,22 @@ func TestLongIssue(t *testing.T) {
 	long := strings.Repeat("a", 3990)
 	got := e.fill(alice, e.command(alice, "new", "").modal, false, "Long", long, long, long, long)
 	for page := 1; page < 4; page++ {
-		m := e.press(alice, got.buttons["Continue"]).modal
+		m := e.press(alice, got.buttons["Next questions"]).modal
 		if page < 3 {
 			got = e.fill(alice, m, true, long, long, long, long, long)
 			continue
 		}
-		if tooLong := e.fill(alice, m, true, long, long, long, long, long); tooLong.text != "Too long." {
+		if tooLong := e.fill(alice, m, true, long, long, long, long, long); tooLong.text != "Your report is too long. Press Change something and make it shorter." ||
+			!slices.Equal(tooLong.rows, []string{"Change something"}) || tooLong.styles["Change something"] != discord.ButtonStyleSuccess {
 			t.Fatalf("over the limit: %q", tooLong.text)
 		}
 		got = e.fill(alice, m, true, "", "", "", "", "")
 	}
-	got = e.fill(alice, e.press(alice, got.buttons["Continue"]).modal, true, "")
-	if got.files != 1 || !strings.Contains(got.text, "more characters in issue.md") {
+	got = e.fill(alice, e.press(alice, got.buttons["Next questions"]).modal, true, "")
+	if got.files != 1 || !strings.Contains(got.text, "\n… the rest is in issue.md\n") {
 		t.Errorf("preview with %d files: %.200q", got.files, got.text)
 	}
-	e.press(alice, got.buttons["Submit"])
+	e.press(alice, got.buttons["Send"])
 	e.work()
 	if n := len(e.gh.made[0].in.Body); n < 14*3990 {
 		t.Errorf("body of %d", n)
@@ -604,7 +740,7 @@ func TestMine(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	if got := e.command(alice, "mine", ""); got.text != "No issues." {
+	if got := e.command(alice, "mine", ""); got.text != "You haven't sent any reports." {
 		t.Errorf("none: %q", got.text)
 	}
 	e.file(alice, "A")
@@ -614,7 +750,7 @@ func TestMine(t *testing.T) {
 	e.set.Mode = ModeOff
 	e.workFor(time.Minute)
 	got := e.command(alice, "mine", "").text
-	if !strings.Contains(got, "A: Filed: [Example/App#100]") || !strings.Contains(got, "B: Waiting: filing is off.") || strings.Contains(got, "C:") {
+	if !strings.HasPrefix(got, "Your reports\n") || !strings.Contains(got, "A: Sent: [Example/App#100]") || !strings.Contains(got, "B: Waiting. It will be sent by itself.") || strings.Contains(got, "C:") {
 		t.Errorf("mine %q", got)
 	}
 }
@@ -633,7 +769,7 @@ func TestMineFits(t *testing.T) {
 	if !strings.Contains(got, "\n110\\*") || strings.Contains(got, "\n101\\*") || strings.HasSuffix(got, "\n") {
 		t.Errorf("mine %q", got)
 	}
-	if n := strings.Count(got, "Filed: "); n < 5 {
+	if n := strings.Count(got, "Sent: "); n < 5 {
 		t.Errorf("%d rows", n)
 	}
 }
@@ -644,7 +780,7 @@ func TestFlowPseudo(t *testing.T) {
 	e := newEnv(t)
 	e.ready()
 	e.set.Forms[0].ClosedWithin = duration.Day
-	e.index.searched, e.index.found = false, []Duplicate{{Number: 7, Title: "9"}, {Number: 8, Title: "9", Closed: true}}
+	e.index.found = []Duplicate{{Number: 7, Title: "9"}, {Number: 8, Title: "9", Closed: true}}
 	e.s.Locales = i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}
 	m := e.command(alice, "new", "").modal
 	m.Title = ""
@@ -656,7 +792,7 @@ func TestFlowPseudo(t *testing.T) {
 	if len(found.buttons) == 0 {
 		t.Fatalf("no buttons: %+v", found)
 	}
-	i18ntest.NoEnglish(t, strings.NewReplacer("Example/App", "", "Bug", "").Replace(strings.Join(seen, "\n")))
+	i18ntest.NoEnglish(t, strings.NewReplacer("\n1\n### What\n\n_No response_\n", "").Replace(strings.Join(seen, "\n")))
 }
 
 // TestPersonShown: an issue names a member as the server does.

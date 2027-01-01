@@ -30,7 +30,7 @@ func TestFileOnce(t *testing.T) {
 		t.Errorf("mod log %q", posts)
 	}
 	edits := e.rest.Edits()
-	if len(edits) != 1 || !strings.Contains((*edits[0].Embeds)[0].Description, "Filed: [Example/App#100]") {
+	if len(edits) != 1 || !strings.Contains((*edits[0].Embeds)[0].Description, textSent+"[Example/App#100]") {
 		t.Errorf("card %+v", edits)
 	}
 	if dms := e.dms.texts(); len(dms) != 0 {
@@ -124,7 +124,7 @@ func TestCrash(t *testing.T) {
 			e.workFor(time.Hour)
 			e.wantMade("Broken")
 			e.wantState("Broken", "filed")
-			if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], "Filed: ") {
+			if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], textSent) {
 				t.Errorf("DMs %q, want the link", dms)
 			}
 		})
@@ -426,7 +426,7 @@ func TestHeld(t *testing.T) {
 			e.wantState("Broken", tt.state)
 			e.wantMade()
 			edits := e.rest.Edits()
-			if len(edits) != 1 || !strings.HasPrefix(*edits[0].Content, "Waiting: ") {
+			if len(edits) != 1 || *edits[0].Content != textSaved {
 				t.Errorf("card %+v", edits)
 			}
 			if tt.name == "account refused" {
@@ -448,12 +448,13 @@ func TestDropped(t *testing.T) {
 		name   string
 		change func(e *env)
 		state  string
+		says   string
 	}{
-		{"form switched off", func(e *env) { e.set.Forms = nil }, "failed form_off"},
-		{"repository removed", func(e *env) { e.connect(tokenA, "example/docs") }, "failed target_gone"},
+		{"form switched off", func(e *env) { e.set.Forms = nil }, "failed form_off", "**Your report was NOT sent:** this kind of report isn't available any more. Please tell the staff."},
+		{"repository removed", func(e *env) { e.connect(tokenA, "example/docs") }, "failed target_gone", "**Your report was NOT sent:** it couldn't be posted on GitHub. Please tell the staff."},
 		{"another account", func(e *env) {
 			call[Account](e, "POST "+PathAccount, tokenBody(tokenC, 9002, "example/app"))
-		}, "failed other_account"},
+		}, "failed other_account", "**Your report was NOT sent:** it couldn't be posted on GitHub. Please tell the staff."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -464,7 +465,7 @@ func TestDropped(t *testing.T) {
 			e.workFor(time.Hour)
 			e.wantState("Broken", tt.state)
 			e.wantMade()
-			if edits := e.rest.Edits(); len(edits) != 1 || !strings.Contains((*edits[0].Embeds)[0].Description, "Not filed: ") {
+			if edits := e.rest.Edits(); len(edits) != 1 || !strings.Contains((*edits[0].Embeds)[0].Description, tt.says) {
 				t.Errorf("card %+v", edits)
 			}
 		})
@@ -550,7 +551,7 @@ func TestExpiry(t *testing.T) {
 	e.dms.state = cases.DMSkipped
 	e.work()
 	e.wantState("Broken", "expired off")
-	if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], "waited 14 days") {
+	if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], "**Your report was NOT sent:** it had to wait for more than 14 days. Please tell the staff.") {
 		t.Errorf("DMs %q", dms)
 	}
 	e.dms.state, e.dms.refused = cases.DMFailed, true
@@ -601,7 +602,7 @@ func TestDMRetried(t *testing.T) {
 			}
 			e.dms.state, e.dms.refused = cases.DMSent, false
 			e.workFor(24 * time.Hour)
-			if dms := e.dms.texts(); len(dms) != tt.then || tt.then == 1 && !strings.Contains(dms[0], "Filed: ") {
+			if dms := e.dms.texts(); len(dms) != tt.then || tt.then == 1 && !strings.Contains(dms[0], textSent) {
 				t.Errorf("DMs %q, want %d", dms, tt.then)
 			}
 			var got told
@@ -643,10 +644,10 @@ func TestRepositoryFails(t *testing.T) {
 			if n := asked(); n != 1 {
 				t.Errorf("asked %d times for a repository with three issues", n)
 			}
-			if got := e.submit(alice, "bug", "D").text; got != "Waiting: GitHub isn't answering." {
+			if got := e.submit(alice, "bug", "D").text; got != textSaved {
 				t.Errorf("another issue for it: %q", got)
 			}
-			if got := e.submit(alice, "docs", "Docs 2").text; got != "Sending." {
+			if got := e.submit(alice, "docs", "Docs 2").text; got != textSending {
 				t.Errorf("another issue for the other: %q", got)
 			}
 			e.workFor(12 * time.Hour)
@@ -677,12 +678,12 @@ func TestConnectForgetsSilence(t *testing.T) {
 	e.gh.edit(func() { e.gh.status["/repos/Example/App"] = http.StatusUnavailableForLegalReasons })
 	e.submit(alice, "bug", "First")
 	e.work()
-	if got := e.submit(alice, "bug", "Second").text; got != "Waiting: GitHub isn't answering." {
+	if got := e.submit(alice, "bug", "Second").text; got != textSaved {
 		t.Errorf("while it doesn't answer: %q", got)
 	}
 	e.gh.edit(func() { clear(e.gh.status) })
 	e.connect(tokenB, "example/app")
-	if got := e.submit(alice, "bug", "Third").text; got != "Sending." {
+	if got := e.submit(alice, "bug", "Third").text; got != textSending {
 		t.Errorf("connected again: %q", got)
 	}
 }
@@ -694,20 +695,19 @@ func TestSubmittedWhileHeld(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		hold func(e *env)
-		want string
 	}{
 		{"rate limit", func(e *env) {
 			e.s.Client.mu.Lock()
 			defer e.s.Client.mu.Unlock()
 			e.s.Client.blocked = e.clk.Now().Add(time.Hour)
-		}, "Waiting: GitHub isn't answering."},
+		}},
 		{"connections break", func(e *env) {
 			e.gh.edit(func() {
 				e.gh.hold = func(*http.Request) { panic(http.ErrAbortHandler) } //nolint:forbidigo // how a handler breaks its connection
 			})
-		}, "Waiting: GitHub isn't answering."},
-		{"server limit", func(e *env) { e.set.ServerHourly = 1 }, "Waiting: server limit reached."},
-		{"token refused", func(e *env) { e.gh.edit(func() { delete(e.gh.tokens, tokenA) }) }, "Waiting: GitHub account not connected."},
+		}},
+		{"server limit", func(e *env) { e.set.ServerHourly = 1 }},
+		{"token refused", func(e *env) { e.gh.edit(func() { delete(e.gh.tokens, tokenA) }) }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -719,10 +719,10 @@ func TestSubmittedWhileHeld(t *testing.T) {
 			e.submit(alice, "bug", "Second")
 			e.workFor(20 * time.Second)
 			edits := len(e.rest.Edits())
-			if got := e.submit(bob, "docs", "Third").text; got != tt.want {
-				t.Errorf("submit: %q, want %q", got, tt.want)
+			if got := e.submit(bob, "docs", "Third").text; got != textSaved {
+				t.Errorf("submit: %q", got)
 			}
-			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+tt.want) {
+			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+mineWaiting) {
 				t.Errorf("mine: %q", got)
 			}
 			e.work()
@@ -732,7 +732,7 @@ func TestSubmittedWhileHeld(t *testing.T) {
 			// One committed as the hold began doesn't know of it yet.
 			e.sql(`UPDATE github_filings SET reason = '' WHERE title = 'Third'`)
 			e.work()
-			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+tt.want) {
+			if got := e.command(bob, "mine", "").text; !strings.Contains(got, "Third: "+mineWaiting) {
 				t.Errorf("mine once the job ran: %q", got)
 			}
 		})
@@ -748,12 +748,12 @@ func TestSubmitFindsHold(t *testing.T) {
 	e.work()
 	e.restart()
 	e.set.ServerHourly = 1
-	if got := e.submit(bob, "docs", "Second").text; got != "Waiting: server limit reached." {
+	if got := e.submit(bob, "docs", "Second").text; got != textSaved {
 		t.Errorf("submit: %q", got)
 	}
 }
 
-// TestCheckingShown: the card says that GitHub is searched, as /issue mine does.
+// TestCheckingShown: while GitHub is searched the card says that the report is saved, and /issue mine that it waits.
 func TestCheckingShown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -761,11 +761,10 @@ func TestCheckingShown(t *testing.T) {
 	e.gh.edit(func() { e.gh.plan = []string{"cut"} })
 	e.file(alice, "Broken")
 	e.work()
-	const want = "Waiting: checking whether GitHub has it."
-	if edits := e.rest.Edits(); len(edits) != 1 || *edits[0].Content != want {
+	if edits := e.rest.Edits(); len(edits) != 1 || *edits[0].Content != textSaved {
 		t.Errorf("card %+v", edits)
 	}
-	if got := e.command(alice, "mine", "").text; !strings.Contains(got, want) {
+	if got := e.command(alice, "mine", "").text; !strings.Contains(got, "Broken: "+mineWaiting) {
 		t.Errorf("mine: %q", got)
 	}
 }
@@ -807,7 +806,7 @@ func TestCardLost(t *testing.T) {
 	e.file(alice, "Broken")
 	e.rest.Fail(discordtest.MethodUpdateInteractionResponse, errors.New("unknown webhook"))
 	e.work()
-	if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], "Filed: ") {
+	if dms := e.dms.texts(); len(dms) != 1 || !strings.Contains(dms[0], textSent) {
 		t.Errorf("DMs %q", dms)
 	}
 	e.file(alice, "Later")

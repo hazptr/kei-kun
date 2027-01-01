@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
@@ -67,6 +66,13 @@ type Reporter struct {
 // Issue is what GitHub gets.
 type Issue struct{ Title, Body string }
 
+// Written is an issue as Write gives it. Answered is its body to show to the member before it is sent: without the
+// elements that aren't asked, the mark, and the line that says it was filed, which would read as if it were.
+type Written struct {
+	Issue
+	Answered string
+}
+
 // Missing are the elements, by index and TitleField for the title, whose answer is missing or isn't
 // one the form takes. An element that isn't asked is never among them.
 func (f *Form) Missing(title string, answers []Answer) []int {
@@ -76,7 +82,7 @@ func (f *Form) Missing(title string, answers []Answer) []int {
 		missing = append(missing, TitleField)
 	}
 	for i := range f.Elements {
-		if e := &f.Elements[i]; !e.Hidden() && !e.takes(answer(answers, i)) {
+		if e := &f.Elements[i]; e.Asked() && !e.takes(answer(answers, i)) {
 			missing = append(missing, i)
 		}
 	}
@@ -134,22 +140,22 @@ func (e *Element) Heading() string {
 // Write is r as the issue GitHub gets: the text its own form would write, below the mark and where the
 // report came from, with everything the member typed neutralised (docs/filing.md, Text). An error is
 // ErrMissing, ErrTitleTooLong or ErrBodyTooLong.
-func (f *Form) Write(r Report) (Issue, error) {
+func (f *Form) Write(r Report) (Written, error) {
 	if len(f.Missing(r.Title, r.Answers)) > 0 {
-		return Issue{}, ErrMissing
+		return Written{}, ErrMissing
 	}
 	n := newNeutraliser(f)
-	issue := Issue{Title: n.title(r.Title)}
+	issue := Written{Issue: Issue{Title: n.title(r.Title)}}
 	if length(issue.Title) > maxTitle {
-		return Issue{}, ErrTitleTooLong
+		return Written{}, ErrTitleTooLong
 	}
 	d := f.document(n, &r, n.answer)
 	if !d.sound(n) {
 		d = f.document(n, &r, n.flat)
 	}
-	issue.Body = d.text.String()
+	issue.Body, issue.Answered = d.text.String(), d.answered()
 	if length(issue.Body) > maxBody {
-		return Issue{}, ErrBodyTooLong
+		return Written{}, ErrBodyTooLong
 	}
 	return issue, nil
 }
@@ -159,6 +165,18 @@ type document struct {
 	text  strings.Builder
 	heads []int  // where each section's label starts
 	typed []span // the members' answers that aren't in a code block of the form's
+	unask []span // what stands above the first section, and the sections that aren't asked
+}
+
+// answered is the text without what isn't asked.
+func (d *document) answered() string {
+	var out strings.Builder
+	at, text := 0, d.text.String()
+	for _, s := range d.unask {
+		out.WriteString(text[at:s.from])
+		at = s.to
+	}
+	return strings.TrimPrefix(out.String()+text[at:], "\n\n")
 }
 
 // document writes r, with safe neutralising each Markdown answer.
@@ -167,16 +185,19 @@ func (f *Form) document(n *neutraliser, r *Report, safe func(string) string) *do
 	d.text.WriteString(r.Mark.Line() + "\n_Filed from Discord")
 	d.text.WriteString(n.reporter(&r.Reporter))
 	d.text.WriteString(" (F-" + strconv.FormatInt(r.Number, 10) + ")._")
+	d.unask = append(d.unask, span{0, d.text.Len()})
 	for i := range f.Elements {
 		e := &f.Elements[i]
 		if e.Type == Markdown {
 			continue
 		}
+		section := d.text.Len()
 		d.text.WriteString("\n\n### ")
 		d.heads = append(d.heads, d.text.Len())
 		d.text.WriteString(e.Heading() + "\n\n")
-		if e.Hidden() {
+		if e.Hidden() || e.Confirmed {
 			d.text.WriteString(e.write(e.preset(), strings.TrimSpace))
+			d.unask = append(d.unask, span{section, d.text.Len()})
 			continue
 		}
 		a := answer(r.Answers, i)
@@ -215,9 +236,15 @@ func (d *document) sound(n *neutraliser) bool {
 	return true
 }
 
-// preset is the answer of an element that isn't asked: its default. No box is ticked.
+// preset is the answer of an element that isn't asked: its default. A box is ticked only where sending the
+// issue confirms it.
 func (e *Element) preset() Answer {
 	a := Answer{Text: e.Value}
+	if e.Confirmed {
+		for i := range e.Options {
+			a.Picked = append(a.Picked, i)
+		}
+	}
 	if e.Type == Dropdown && e.Default >= 0 {
 		a.Picked = []int{e.Default}
 	}
@@ -316,14 +343,14 @@ func lines(s string) string {
 // oneLine is s with its line ends as spaces.
 func oneLine(s string) string { return strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", " ") }
 
-// Excerpt is the start of an issue's body to show, in at most limit UTF-16 code units, and how many of
-// its characters are left out: the message then attaches the body whole.
-func Excerpt(body string, limit int) (shown string, left int) {
+// Excerpt is the start of an issue's body to show, in at most limit UTF-16 code units, and whether anything
+// is left out: the message then attaches the body whole.
+func Excerpt(body string, limit int) (shown string, more bool) {
 	units := 0
 	for i, r := range body {
 		if units += length(string(r)); units > limit {
-			return body[:i], utf8.RuneCountInString(body[i:])
+			return body[:i], true
 		}
 	}
-	return body, 0
+	return body, false
 }

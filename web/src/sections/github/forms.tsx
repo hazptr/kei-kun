@@ -309,7 +309,7 @@ function ClosedDuplicates({
   );
 }
 
-/** Whether members search for the extension before they fill in the form, saved as it is flipped. */
+/** Whether members are asked which extension they mean when theirs isn't recognized, saved as it is flipped. */
 function ExtensionSearch({
   record,
   name,

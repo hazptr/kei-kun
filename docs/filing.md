@@ -132,9 +132,9 @@ Under a form that is on, *Closed duplicates* is how far back closed issues are s
 [possible duplicates](#duplicates), saved on Enter or on leaving the field; a number alone is days. Switching a
 form off forgets it, and the next one.
 
-*Extension search* (`extension_search`, off by default) has members [pick the extension](#the-extension) before they fill the form in.
-Leave it off for a form about extensions that don't exist yet. It is there only for a form with a field it can fill in: the
-one the repository's *Extension fields* ([github.md](github.md)) find, which has to be a text field on the form's first page.
+*Extension search* (`extension_search`, off by default) [asks members which extension they mean](#the-extension) when the one they typed isn't
+recognized. Leave it off for a form about extensions that don't exist yet. It is there only for a form with a field for it: the
+one the repository's *Extension fields* ([github.md](github.md)) find, which has to be a text field.
 
 A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
 until it is switched off.
@@ -150,56 +150,54 @@ first and last option. An option over 100 characters is numbered, with its full 
 
 ## Filing an issue
 
-`/issue new` (options `form` and `extension`, autocompleted) or the button staff posted, all of it visible to the member
-alone:
+One window and one message, written for somebody who reads little and doesn't know GitHub. `/issue new` (options `form` and `extension`,
+autocompleted) or the button staff posted, all of it visible to the member alone:
 
-1. **Form**: a picker, only when several are offered and none was named.
-2. **[Extension](#the-extension)**, only on a form with *Extension search*.
-3. **Pages**: a modal each, at most five fields; the title is on the first. Submitting one answers with
-   the card: a row per page (`done`, `2 missing`), *Continue* to the next, a button per page, *Discard*.
-   A page that asks nothing isn't a step.
-4. **Possible duplicates**, only when there are any: at most five links, each with *This one*, which ends
-   the draft, and *File anyway*.
-5. **Preview**: [the title](#title), repository, labels, and the text as GitHub gets it, the first 3000 characters and
-   the whole as `issue.md` when it is longer; that it is public and by which account; whether the
-   member's name is in it; that Discord's file links expire, when it has one. *Edit title* changes the title, *Edit* goes back
-   to the pages.
-6. **Submit**: `Filed` with the link, or `Waiting` and why.
+1. **Form**: a list, only when several are offered and none was named.
+2. **The form's window**: at most five fields, the title first. One with more takes several, each answered with how many parts are done and a
+   green button to the next. A part that asks nothing isn't one.
+3. **The message before sending**. Its first line says that the report isn't sent yet. Then
+   - [the title](#title) and the start of the text, with the whole as `issue.md` when it is longer than 1000 characters. What the form hides, the
+     boxes below and the line `_Filed from Discord_`, which would read as if it were sent, are left out of it;
+   - [which extension is meant](#the-extension), when that isn't clear;
+   - at most five [issues that may be the same](#duplicates), the open ones with *Same as #12*: it says that the member is done, and keeps the
+     report for *No, mine is different*;
+   - the form's boxes that *Send* confirms;
+   - that it is public and by which account; whether the member's name is in it; that Discord's file links expire, when it has one.
+4. **Send**, or *Change something*: the window again with everything filled in, or a list of the parts.
 
-With one form of one page and no likely duplicate that is a command, a modal and *Submit*.
+Nothing but *Send* is needed: the questions can be left alone.
 
-**What was shown is what is filed.** *Submit* carries a hash of the title, text, labels, assignees, type,
+**Checkboxes.** A group whose boxes are all required isn't asked. The message lists it in full, *Send* confirms it, and it is written ticked. The groups
+together take at most 1500 characters, in the form's order; one that doesn't fit, or has a box that isn't required, is asked in the window.
+Whether one is asked depends on the form alone.
+
+**What was shown is what is filed.** *Send* carries a hash of the title, text, labels, assignees, type,
 repository, account and name. The text is written again and compared; when anything changed (the form,
-`show_reporter`, the account) the new preview is shown instead. A second press files nothing more.
+`show_reporter`, the member's name, the account) the message says that the report was not sent, and shows it as it is now. A second press files nothing more.
+
+**Buttons of older versions** go on with the draft: *File anyway*, *Edit* and the pages as today's, *Discard* deletes it.
 
 ### The extension
 
-On a form with *Extension search*:
+It is what the answer to the repository's *Extension fields* says; on a form with *Extension search* the message asks about it when that names no
+listed extension. It names one when the [hints](github.md#catalog) find any in it, or when it is an extension's name or package: as typed,
+up to a bracket, or without version numbers and brackets. What `/ext`'s filters hide counts as listed.
 
-1. **Search**: a modal of one field. Its answer is a select of up to 25 extensions with the names, filters and order of
-   [`/ext`](extensions.md#ext), *Search again* and *Not listed*, which opens the form with nothing filled in.
-2. **Known issues**, only when there are any: the links of at most five open issues about the extension in the form's repository, *Continue*, and
-   *Search again* to pick another.
-   They are those of the [duplicates](#duplicates)' second kind. One the bot closed or removed isn't shown.
-3. **The first page** with the extension's name filled in and, in the field the repository's *Language fields* find, its language in
-   English; nothing for an extension of several languages. Both can be changed. `Newest: 1.6.5` follows the field's own
-   description where both fit in Discord's 100 characters. The member's own version isn't filled in.
+The list has up to ten names, those [`/ext`](extensions.md#ext) finds for the same texts, else up to five spelled nearly like one (trigram
+similarity of 0.5 or more). Nothing is asked without a word of two letters, or when nothing is found.
 
-The option `extension` skips the search: with a choice from the list, or a text that is the name or package of exactly one
-extension. Another text opens the select with what it finds. Without `form` a choice is kept while the form is picked, and
-another text is dropped. On a form without the search the option does nothing.
+A pick puts the name before what was typed: `exemplria 1.4.3` becomes `Exemplaria (exemplria 1.4.3)`, and the title and the similar issues follow. In
+a message from before, an answer that names an extension by now, or an extension that was removed, it changes nothing. An answer whose text would
+get longer than Discord's 4000 characters isn't asked about.
 
-**Nothing is stored** until the first page is submitted: the form and the extension are in the custom IDs, and the extension is read
-again at each step. One that was removed meanwhile is `Not found.` Each step checks the [limits](#who-and-how-much) again and shows a
-draft there is instead of going on.
-
-Without the field, without extensions to find, or while the `extensions` settings are invalid, the form opens as one
-without the search.
+**The option `extension`** fills in the field on the form's first page, with the name of the one chosen or the text as typed. It is kept while the form
+is picked, unless it is too long for a button (about 40 characters, fewer in other scripts).
 
 ### Title
 
 The extension's name is put before the typed title: `Http 403 error` is filed as `Example Scans: Http 403 error`. The
-preview then shows `Your title: Http 403 error` too. Nothing the member typed is changed or removed, and the name is added only when
+message before sending then shows `Your title was: Http 403 error` too. Nothing the member typed is changed or removed, and the name is added only when
 
 - the answer of the repository's *Extension fields* names exactly one extension (packages of one display name count as one),
   found as for [duplicates](#duplicates), with a name of at most 60 characters; names the hints leave out, ignored ones
@@ -210,15 +208,16 @@ preview then shows `Your title: Http 403 error` too. Nothing the member typed is
 - the repository is [searched for duplicates](#duplicates) and its *Extension issues* are on;
 - the title stays within GitHub's 256 characters.
 
-A title set with *Edit title* is filed as it is. Changing the title on the first page makes it a typed one again.
-
-After a restart nothing is added until the extensions have been read; *Submit* on an older preview shows the new one first.
+After a restart nothing is added until the extensions have been read; *Send* on an older message then shows the report again first.
 
 ### Drafts
 
 One per member, the last one started; kept 48 hours after the last change, at most 60,000
-characters, and 5000 per server (`Full`). When the form changes, answers follow their field by its `id`,
+characters, and 5000 per server. When the form changes, answers follow their field by its `id`,
 else its label.
+
+Whoever starts a report with one that isn't sent sees that one, and *Delete it and start a new one*, which deletes it and opens the form they pressed.
+It deletes only that draft, and only when the new one may be started. *Same as #12* keeps the draft too.
 
 `/issue mine` lists the member's last ten with their state. `/issue new` [isn't listed](commands.md#commands-that-are-off)
 while filing is off, neither of the two while no form is on. A result that comes when the card can't be
@@ -232,16 +231,16 @@ whose answer was lost isn't a second message. Discord remembers a nonce for some
 | Check | |
 |---|---|
 | `mode` | *Who can file*. Off: nobody, and nothing that waits is sent. Everyone. Selected members: those under *Can file* (`github.filing_only`; nobody to begin with) |
-| Blocked | not while [blocked](#blocking); the member reads `Not allowed.` as for *Who can file* |
+| Blocked | not while [blocked](#blocking); the member reads the same as for *Who can file* |
 | `account_age`, `member_age` | least age of the Discord account and of the membership |
 | `member_daily` | submitted in 24 hours; the refusal says when the next may be |
 | `server_hourly`, `server_daily` | filed for everyone; past one, issues wait. One mod log post per limit and window |
-| Waiting | 200 per server, `Full` beyond |
+| Waiting | 200 per server; past that the report is kept, to be sent later |
 | The same title, as filed, and text | refused for 7 days, with the first one's link; one that failed doesn't count |
 
 The ages and `member_daily` don't apply to *No filing limits for* (`github.filing_trusted`, Staff), who still have
 to be among those who may file. They are checked before the form opens
-and again, one member at a time, on *Submit*.
+and again, one member at a time, on *Send*.
 
 ### Duplicates
 
@@ -253,7 +252,7 @@ At most five, open ones first, in this order:
 4. open issues about an extension named only in the title: an everyday word may read as a name.
 
 **Closed ones** are shown as far back as the form's *Closed duplicates* says (`closed_within`; `0`, the
-default: never), after all open ones and marked `closed`, `closed as completed` or `closed as not planned`. One filed from
+default: never), after all open ones and marked `(closed)`, without a button. One filed from
 Discord is as the index has it, unless the bot closed it after what the index saw; one whose text the bot removed isn't shown.
 
 **The extension** is found as for [issue hints](github.md#catalog): one or two named in the answer
@@ -261,19 +260,17 @@ of the repository's *Extension fields*, else in the title. Its issues are those 
 an ignored label, and none while the repository's *Extension issues* are off; then only the title counts.
 
 1 compares [the title to file](#title); 2 to 4 go by the typed one, as the words of a name put before it would count among those
-an issue has to share. *File anyway* holds for the title to file: a member who then changes other answers isn't asked again until
-it changes, which naming another extension does when its name is put before the title.
+an issue has to share.
 
 2 to 4 come from the module's index ([github.md](github.md)). A repository is searched when it is in `github.repositories`,
-its first sync is done and `GITHUB_TOKEN` is set. Otherwise the preview says `Duplicates: not checked`
-with a link to GitHub's search, and *Filing* says why.
+its first sync is done and `GITHUB_TOKEN` is set. Otherwise *Filing* says why not; the member isn't told.
 
 ## Sending
 
 The job `filing-send` files one issue at a time, at least 2 seconds apart, oldest first. **None is filed
 twice, and none is lost without a word**, whatever happens in between:
 
-1. *Submit* stores the filing and drops the draft in one transaction.
+1. *Send* stores the filing and drops the draft in one transaction.
 2. Before the request, a transaction stores it as `sending`, with the account, repository, form, mode
    and limits checked again, and [whether the member may still file](#still-allowed). Replacing or
    disconnecting the token waits for a running request.
@@ -297,10 +294,10 @@ twice, and none is lost without a word**, whatever happens in between:
 **What holds one issue holds no other.** A repository that is unavailable, or for which GitHub answers with
 an error (`451`, `5xx`, something unreadable), keeps its own issues waiting and is asked again every 5
 minutes. Only what concerns them all holds the whole queue: the mode Off, the account, a server limit, a
-rate limit, a timeout or a lost connection. An issue submitted meanwhile says `Waiting` and why at once.
+rate limit, a timeout or a lost connection. An issue submitted meanwhile says at once that it is saved and will be sent by itself; staff see why it waits.
 
 A filing whose form was switched off, whose repository was removed or whose account was replaced by
-another fails and says so. What waits 14 days expires; an unclear one then fails.
+another fails, and the member is told. What waits 14 days expires; an unclear one then fails.
 
 ### Still allowed
 
@@ -308,10 +305,10 @@ An issue may have waited for days, so the member is read from Discord right befo
 
 | Found | Then |
 |---|---|
-| blocked | not filed; the member reads `Not filed: you can't file issues now.`, as when they aren't on the list |
+| blocked | not filed; the member reads that they can't send reports now, as when they aren't on the list |
 | not in the server: left, kicked, banned, or the account deleted | not filed; a DM is tried, which mostly fails |
-| *Who can file* is Selected members and the member isn't under *Can file* | not filed; the member reads `Not filed: you can't file issues now.` |
-| the ages and `member_daily` | not asked again: they held at *Submit* |
+| *Who can file* is Selected members and the member isn't under *Can file* | not filed; the member reads that they can't send reports now |
+| the ages and `member_daily` | not asked again: they held at *Send* |
 | Discord doesn't answer | this one waits a minute, the others go on |
 
 An issue whose request ran already is looked for whatever the member may do now; not found, it isn't sent
@@ -374,7 +371,7 @@ In Shadow the pages can be read, and blocks set; nothing is posted, retried, clo
 What GitHub gets of a member's answers (`internal/github/issueform`, `Form.Write`). The body is the one GitHub's own form would write: per element `### <label>` and the answer,
 `_No response_` for none, a code block for an element with `render`, `- [x]` or `- [ ]` per box. Above
 the first heading stand a comment that marks the filing and `_Filed from Discord (F-1042)._`. With `show_reporter` it says who:
-``by `Name` · [`username`](https://discord.com/users/<id>) · ID `<id>` ``, the name as the server shows it and left out when it is the username. Elements that aren't asked keep the form's default.
+``by `Name` · [`username`](https://discord.com/users/<id>) · ID `<id>` ``, the name as the server shows it and left out when it is the username. Elements that aren't asked keep the form's default, but for the boxes *Send* confirms, which are ticked.
 
 The answers are strangers' text under the project's name, so what could act on GitHub is broken with a
 zero-width space, which leaves the text looking as typed. What the form itself says stays as it is.

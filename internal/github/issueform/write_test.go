@@ -138,6 +138,10 @@ _No response_`
 	if dots(issue.Body) != want {
 		t.Errorf("body %s", dots(issue.Body))
 	}
+	_, shown, _ := strings.Cut(strings.Replace(want, "\n\n### <!-- footer -->\n\n- [ ] x", "", 1), "\n\n")
+	if dots(issue.Answered) != shown {
+		t.Errorf("shown %s", dots(issue.Answered))
+	}
 	if first, _, _ := strings.Cut(issue.Body, "\n"); first != (Mark{0x4f, 15: 1}).Line() {
 		t.Errorf("first line %q", first)
 	}
@@ -154,6 +158,92 @@ func TestHidden(t *testing.T) {
 	}
 	if got, want := sectionsOf(t, issue.Body), "### a\n\n_No response_\n\n### <!-- x -->\n\nping @o/team\n\n### <!-- y -->\n\nc"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// boxes is a group of required boxes of these lengths, as they are confirmed: with a bullet and a line end.
+func boxes(label string, lengths ...int) string {
+	options := make([]string, len(lengths))
+	for i, n := range lengths {
+		options[i] = "{label: " + strings.Repeat("a", n-len([]rune("• \n"))) + ", required: true}"
+	}
+	return element("checkboxes", "label: "+label+", options: ["+strings.Join(options, ", ")+"]")
+}
+
+// TestConfirmed: groups of required boxes only are confirmed in the form's order while they fit, whatever is
+// answered; the others are asked.
+func TestConfirmed(t *testing.T) {
+	t.Parallel()
+	mixed := element("checkboxes", "label: m, options: [{label: a, required: true}, {label: b}]")
+	hidden := element("checkboxes", "label: '<!-- h -->', options: [{label: a, required: true}]")
+	for _, tt := range []struct {
+		name     string
+		elements []string
+		asked    string // the labels of those that are
+	}{
+		{"all required", []string{boxes("a", 10, 20)}, ""},
+		{"one not required", []string{mixed}, "m"},
+		{"hidden", []string{hidden}, ""},
+		{"1500", []string{boxes("a", 1000, 500)}, ""},
+		{"1501", []string{boxes("a", 1000, 501)}, "a"},
+		{"two, 1500", []string{boxes("a", 1000), boxes("b", 500)}, ""},
+		{"two, the second over", []string{boxes("a", 1000), boxes("b", 501)}, "b"},
+		{"two, the first over", []string{boxes("a", 1501), mixed, boxes("b", 500)}, "am"},
+	} {
+		f := mustParse(t, append(tt.elements, element("input", "label: text"))...)
+		asked := ""
+		for i := range f.Elements {
+			e := &f.Elements[i]
+			if e.Type == Checkboxes && e.Asked() {
+				asked += e.Label
+			}
+			if e.Hidden() && e.Confirmed {
+				t.Errorf("%s: confirms what the form hides", tt.name)
+			}
+		}
+		if asked != tt.asked {
+			t.Errorf("%s: asks %q, want %q", tt.name, asked, tt.asked)
+		}
+		if n := length(f.Confirms()); n > maxConfirmed {
+			t.Errorf("%s: %d to confirm", tt.name, n)
+		}
+		pages, err := f.Pages("https://example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		paged := ""
+		for _, page := range pages {
+			for _, part := range page {
+				if part.Kind == Boxes {
+					paged += f.Elements[part.Element].Label
+				}
+			}
+		}
+		if paged != tt.asked {
+			t.Errorf("%s: the pages have %q, want %q", tt.name, paged, tt.asked)
+		}
+	}
+}
+
+// TestConfirmedTicked: a confirmed group is written ticked, whatever was answered before, and not shown twice.
+func TestConfirmedTicked(t *testing.T) {
+	t.Parallel()
+	f := mustParse(t, element("input", "label: a"),
+		element("checkboxes", "label: b, options: [{label: \"I *read* the\\n guide\", required: true}, {label: I searched, required: true}]"))
+	if got, want := f.Confirms(), "• I *read* the guide\n• I searched"; got != want {
+		t.Errorf("confirms %q, want %q", got, want)
+	}
+	for _, answers := range [][]Answer{nil, {{Text: "x"}, picked()}, {{Text: "x"}, picked(1)}} {
+		if got := f.Missing("x", answers); len(got) != 0 {
+			t.Errorf("%v: %v missing", answers, got)
+		}
+		issue, err := f.Write(Report{Title: "x", Answers: answers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(issue.Body, "- [x] ") != 2 || strings.Contains(issue.Answered, "### b") || !strings.Contains(issue.Answered, "### a") {
+			t.Errorf("%v: %q, shown %q", answers, issue.Body, issue.Answered)
+		}
 	}
 }
 
@@ -294,10 +384,10 @@ func TestExcerpt(t *testing.T) {
 		body  string
 		limit int
 		want  string
-		left  int
-	}{{"abc", 3, "abc", 0}, {"abcd", 3, "abc", 1}, {"a😀b", 2, "a", 2}, {"a😀b", 3, "a😀", 1}, {"", 3, "", 0}} {
-		if got, left := Excerpt(c.body, c.limit); got != c.want || left != c.left {
-			t.Errorf("Excerpt(%q, %d) = %q, %d", c.body, c.limit, got, left)
+		more  bool
+	}{{"abc", 3, "abc", false}, {"abcd", 3, "abc", true}, {"a😀b", 2, "a", true}, {"a😀b", 3, "a😀", true}, {"", 3, "", false}} {
+		if got, more := Excerpt(c.body, c.limit); got != c.want || more != c.more {
+			t.Errorf("Excerpt(%q, %d) = %q, %t", c.body, c.limit, got, more)
 		}
 	}
 }

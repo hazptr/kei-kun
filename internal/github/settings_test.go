@@ -38,21 +38,18 @@ func TestSettingsSpec(t *testing.T) {
 	if got := info.Items[3]; got.Key != fieldFormFields || got.MaxLen != maxFormLabels*maxFormLabel+maxFormLabels-1 {
 		t.Errorf("form_fields = %+v", got)
 	}
-	if got := info.Items[4]; got.Key != fieldLangFields || !got.Optional || got.MaxLen != maxFormFields {
-		t.Errorf("language_fields = %+v", got)
-	}
 	// So do ten of GitHub's longest labels.
-	if got := info.Items[5]; got.Key != fieldSkipLabels || !got.Optional || got.MaxLen != 10*50+9 {
+	if got := info.Items[4]; got.Key != fieldSkipLabels || !got.Optional || got.MaxLen != 10*50+9 {
 		t.Errorf("skip_labels = %+v", got)
 	}
-	if got := info.Items[6]; got.Key != fieldSiteLabels || !got.Optional || got.MaxLen != 10*50+9 {
+	if got := info.Items[5]; got.Key != fieldSiteLabels || !got.Optional || got.MaxLen != 10*50+9 {
 		t.Errorf("site_labels = %+v", got)
 	}
 	// The ADR's text form parses, and formats back with every field written.
 	const text = "'example-org/app' alias=app match=off; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' language_fields=Language skip_labels='New extension|Question' site_labels='Site down'"
-	const want = "'example-org/app' alias=app match=off form_fields='' language_fields='' skip_labels='' site_labels=''; " +
-		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' language_fields=Language skip_labels='New extension|Question' site_labels='Site down'"
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question' site_labels='Site down'"
+	const want = "'example-org/app' alias=app match=off form_fields='' skip_labels='' site_labels=''; " +
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source' skip_labels='New extension|Question' site_labels='Site down'"
 	raw, err := settings.ParseText(info, text)
 	if err != nil {
 		t.Fatal(err)
@@ -162,9 +159,6 @@ func TestSettingsValidate(t *testing.T) {
 		{"form_fields same ignoring case", func(s *Settings) { repo(s).FormFields = "Source|SOURCE" }, r2 + fieldFormFields},
 		{"form_fields same after NFKC", func(s *Settings) { repo(s).FormFields = "Source|Ｓｏｕｒｃｅ" }, r2 + fieldFormFields},
 		{"form_fields same once trimmed", func(s *Settings) { repo(s).FormFields = "Source| Source" }, r2 + fieldFormFields},
-		{"language_fields three", func(s *Settings) { repo(s).LanguageFields = "A| B |C" }, ""},
-		{"language_fields four", func(s *Settings) { repo(s).LanguageFields = "A|B|C|D" }, r2 + fieldLangFields},
-		{"language_fields as form_fields", func(s *Settings) { repo(s).LanguageFields = repo(s).FormFields }, ""},
 		{"skip_labels ten of 50 runes", func(s *Settings) {
 			l := make([]string, 10)
 			for i := range l {

@@ -17,29 +17,29 @@ func msgAccountChanged(login string) core.Msg {
 	}
 }
 
-// msgAccountTooNew: "Your Discord account is too new. You can file {when}."
+// msgAccountTooNew: "Your Discord account is too new to send reports. Try again {when}."
 func msgAccountTooNew(when string) core.Msg {
 	return core.Msg{
 		ID:      "filing.account_too_new",
 		Args:    []core.Arg{{Name: "when", Value: when}},
-		Pattern: "Your Discord account is too new. You can file {when}.",
+		Pattern: "Your Discord account is too new to send reports. Try again {when}.",
 	}
 }
 
-// msgAlready: "Already reported: {link}"
+// msgAlready: "This was already reported: {link} You don't have to do anything."
 func msgAlready(link string) core.Msg {
 	return core.Msg{
 		ID:      "filing.already",
 		Args:    []core.Arg{{Name: "link", Value: link}},
-		Pattern: "Already reported: {link}",
+		Pattern: "This was already reported: {link} You don't have to do anything.",
 	}
 }
 
-// msgAlreadyWaiting: "Already reported, waiting to be filed."
+// msgAlreadyWaiting: "This was already reported and will be sent soon. You don't have to do anything."
 func msgAlreadyWaiting() core.Msg {
 	return core.Msg{
 		ID:      "filing.already_waiting",
-		Pattern: "Already reported, waiting to be filed.",
+		Pattern: "This was already reported and will be sent soon. You don't have to do anything.",
 	}
 }
 
@@ -168,60 +168,86 @@ func msgAuditUnblock(member string) core.Msg {
 	}
 }
 
-// msgButtonAnyway: "File anyway"
-func msgButtonAnyway() core.Msg {
+// msgButtonAnew: "Delete it and start a new one"
+func msgButtonAnew() core.Msg {
 	return core.Msg{
-		ID:      "filing.button.anyway",
-		Pattern: "File anyway",
+		ID:      "filing.button.anew",
+		Pattern: "Delete it and start a new one",
 	}
 }
 
-// msgButtonContinue: "Continue"
-func msgButtonContinue() core.Msg {
+// msgButtonBack: "Back"
+func msgButtonBack() core.Msg {
 	return core.Msg{
-		ID:      "filing.button.continue",
-		Pattern: "Continue",
+		ID:      "filing.button.back",
+		Pattern: "Back",
 	}
 }
 
-// msgButtonDiscard: "Discard"
-func msgButtonDiscard() core.Msg {
+// msgButtonChange: "Change something"
+func msgButtonChange() core.Msg {
 	return core.Msg{
-		ID:      "filing.button.discard",
-		Pattern: "Discard",
+		ID:      "filing.button.change",
+		Pattern: "Change something",
 	}
 }
 
-// msgButtonEdit: "Edit"
-func msgButtonEdit() core.Msg {
+// msgButtonDifferent: "No, mine is different"
+func msgButtonDifferent() core.Msg {
 	return core.Msg{
-		ID:      "filing.button.edit",
-		Pattern: "Edit",
+		ID:      "filing.button.different",
+		Pattern: "No, mine is different",
 	}
 }
 
-// msgButtonPage: "Page {n, number}"
+// msgButtonFill: "Fill it in"
+func msgButtonFill() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.fill",
+		Pattern: "Fill it in",
+	}
+}
+
+// msgButtonNext: "Next questions"
+func msgButtonNext() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.next",
+		Pattern: "Next questions",
+	}
+}
+
+// msgButtonPage: "Change part {n, number}"
 func msgButtonPage(n int) core.Msg {
 	return core.Msg{
 		ID:      "filing.button.page",
 		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Page {n, number}",
+		Pattern: "Change part {n, number}",
 	}
 }
 
-// msgButtonPreview: "Preview"
-func msgButtonPreview() core.Msg {
+// msgButtonPart: "{n, number}: {question}"
+func msgButtonPart(n int, question string) core.Msg {
 	return core.Msg{
-		ID:      "filing.button.preview",
-		Pattern: "Preview",
+		ID:      "filing.button.part",
+		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "question", Value: question}},
+		Pattern: "{n, number}: {question}",
 	}
 }
 
-// msgButtonSearch: "Search again"
-func msgButtonSearch() core.Msg {
+// msgButtonSame: "Same as {number}"
+func msgButtonSame(number string) core.Msg {
 	return core.Msg{
-		ID:      "filing.button.search",
-		Pattern: "Search again",
+		ID:      "filing.button.same",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Same as {number}",
+	}
+}
+
+// msgButtonSend: "Send"
+func msgButtonSend() core.Msg {
+	return core.Msg{
+		ID:      "filing.button.send",
+		Pattern: "Send",
 	}
 }
 
@@ -230,39 +256,6 @@ func msgButtonStart() core.Msg {
 	return core.Msg{
 		ID:      "filing.button.start",
 		Pattern: "File an issue",
-	}
-}
-
-// msgButtonSubmit: "Submit"
-func msgButtonSubmit() core.Msg {
-	return core.Msg{
-		ID:      "filing.button.submit",
-		Pattern: "Submit",
-	}
-}
-
-// msgButtonThis: "This one: {number}"
-func msgButtonThis(number string) core.Msg {
-	return core.Msg{
-		ID:      "filing.button.this",
-		Args:    []core.Arg{{Name: "number", Value: number}},
-		Pattern: "This one: {number}",
-	}
-}
-
-// msgButtonTitle: "Edit title"
-func msgButtonTitle() core.Msg {
-	return core.Msg{
-		ID:      "filing.button.title",
-		Pattern: "Edit title",
-	}
-}
-
-// msgButtonUnlisted: "Not listed"
-func msgButtonUnlisted() core.Msg {
-	return core.Msg{
-		ID:      "filing.button.unlisted",
-		Pattern: "Not listed",
 	}
 }
 
@@ -322,35 +315,35 @@ func msgClosedAlready() core.Msg {
 	}
 }
 
-// msgCmdMine: "Issues you filed"
+// msgCmdMine: "See the reports you sent"
 func msgCmdMine() core.Msg {
 	return core.Msg{
 		ID:      "filing.cmd.mine",
-		Pattern: "Issues you filed",
+		Pattern: "See the reports you sent",
 	}
 }
 
-// msgCmdNew: "File a GitHub issue"
+// msgCmdNew: "Report a problem or ask for something"
 func msgCmdNew() core.Msg {
 	return core.Msg{
 		ID:      "filing.cmd.new",
-		Pattern: "File a GitHub issue",
+		Pattern: "Report a problem or ask for something",
 	}
 }
 
-// msgDiscarded: "Discarded."
+// msgDiscarded: "Your report was deleted. Nothing was sent."
 func msgDiscarded() core.Msg {
 	return core.Msg{
 		ID:      "filing.discarded",
-		Pattern: "Discarded.",
+		Pattern: "Your report was deleted. Nothing was sent.",
 	}
 }
 
-// msgDraftGone: "Draft expired."
+// msgDraftGone: "This report is too old and was deleted. Please start again."
 func msgDraftGone() core.Msg {
 	return core.Msg{
 		ID:      "filing.draft_gone",
-		Pattern: "Draft expired.",
+		Pattern: "This report is too old and was deleted. Please start again.",
 	}
 }
 
@@ -363,28 +356,12 @@ func msgDuplicate(link, title string) core.Msg {
 	}
 }
 
-// msgDuplicateClosed: "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})"
-func msgDuplicateClosed(link, title, reason string) core.Msg {
+// msgDuplicateClosed: "{link} {title} (closed)"
+func msgDuplicateClosed(link, title string) core.Msg {
 	return core.Msg{
 		ID:      "filing.duplicate_closed",
-		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}, {Name: "reason", Value: reason}},
-		Pattern: "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})",
-	}
-}
-
-// msgDuplicatesTitle: "Possible duplicates"
-func msgDuplicatesTitle() core.Msg {
-	return core.Msg{
-		ID:      "filing.duplicates.title",
-		Pattern: "Possible duplicates",
-	}
-}
-
-// msgExtensionNone: "Not found."
-func msgExtensionNone() core.Msg {
-	return core.Msg{
-		ID:      "filing.extension_none",
-		Pattern: "Not found.",
+		Args:    []core.Arg{{Name: "link", Value: link}, {Name: "title", Value: title}},
+		Pattern: "{link} {title} (closed)",
 	}
 }
 
@@ -393,6 +370,14 @@ func msgFieldTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.field_title",
 		Pattern: "Title",
+	}
+}
+
+// msgFieldTitleHelp: "One short line: what is wrong, or what do you want?"
+func msgFieldTitleHelp() core.Msg {
+	return core.Msg{
+		ID:      "filing.field_title_help",
+		Pattern: "One short line: what is wrong, or what do you want?",
 	}
 }
 
@@ -483,19 +468,27 @@ func msgFormUnknownType(type_ string) core.Msg {
 	}
 }
 
-// msgFormGone: "Form not available."
+// msgFormGone: "This kind of report isn't available any more. Please ask the staff."
 func msgFormGone() core.Msg {
 	return core.Msg{
 		ID:      "filing.form_gone",
-		Pattern: "Form not available.",
+		Pattern: "This kind of report isn't available any more. Please ask the staff.",
 	}
 }
 
-// msgFull: "Full. Try again later."
+// msgFull: "Too many reports are waiting right now. Try again in an hour."
 func msgFull() core.Msg {
 	return core.Msg{
 		ID:      "filing.full",
-		Pattern: "Full. Try again later.",
+		Pattern: "Too many reports are waiting right now. Try again in an hour.",
+	}
+}
+
+// msgFullKept: "Too many reports are waiting right now. Yours is kept: try again in an hour."
+func msgFullKept() core.Msg {
+	return core.Msg{
+		ID:      "filing.full_kept",
+		Pattern: "Too many reports are waiting right now. Yours is kept: try again in an hour.",
 	}
 }
 
@@ -671,38 +664,47 @@ func msgIssueRefused() core.Msg {
 	}
 }
 
-// msgKnownTitle: "Known issues: {name}"
-func msgKnownTitle(name string) core.Msg {
-	return core.Msg{
-		ID:      "filing.known_title",
-		Args:    []core.Arg{{Name: "name", Value: name}},
-		Pattern: "Known issues: {name}",
-	}
-}
-
-// msgMemberLimit: "Limit: {max, number} in 24 hours. Next {when}."
+// msgMemberLimit: "You have sent {max, plural, one {# report} other {# reports}} in 24 hours, that's the most. You can send another one {when}."
 func msgMemberLimit(max int, when string) core.Msg {
 	return core.Msg{
 		ID:      "filing.member_limit",
 		Args:    []core.Arg{{Name: "max", Value: max}, {Name: "when", Value: when}},
-		Pattern: "Limit: {max, number} in 24 hours. Next {when}.",
+		Pattern: "You have sent {max, plural, one {# report} other {# reports}} in 24 hours, that's the most. You can send another one {when}.",
 	}
 }
 
-// msgMemberTooNew: "You joined too recently. You can file {when}."
+// msgMemberTooNew: "You joined this server too recently. Try again {when}."
 func msgMemberTooNew(when string) core.Msg {
 	return core.Msg{
 		ID:      "filing.member_too_new",
 		Args:    []core.Arg{{Name: "when", Value: when}},
-		Pattern: "You joined too recently. You can file {when}.",
+		Pattern: "You joined this server too recently. Try again {when}.",
 	}
 }
 
-// msgMineNone: "No issues."
+// msgMineFailed: "Not sent: {reason}"
+func msgMineFailed(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "filing.mine.failed",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Not sent: {reason}",
+	}
+}
+
+// msgMineFiled: "Sent: {link}"
+func msgMineFiled(link string) core.Msg {
+	return core.Msg{
+		ID:      "filing.mine.filed",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "Sent: {link}",
+	}
+}
+
+// msgMineNone: "You haven't sent any reports."
 func msgMineNone() core.Msg {
 	return core.Msg{
 		ID:      "filing.mine.none",
-		Pattern: "No issues.",
+		Pattern: "You haven't sent any reports.",
 	}
 }
 
@@ -715,37 +717,19 @@ func msgMineRow(title string, state core.Msg, when string) core.Msg {
 	}
 }
 
-// msgMineTitle: "Your issues"
+// msgMineTitle: "Your reports"
 func msgMineTitle() core.Msg {
 	return core.Msg{
 		ID:      "filing.mine.title",
-		Pattern: "Your issues",
+		Pattern: "Your reports",
 	}
 }
 
-// msgNewest: "Newest: {version}"
-func msgNewest(version string) core.Msg {
+// msgMineWaiting: "Waiting. It will be sent by itself."
+func msgMineWaiting() core.Msg {
 	return core.Msg{
-		ID:      "filing.newest",
-		Args:    []core.Arg{{Name: "version", Value: version}},
-		Pattern: "Newest: {version}",
-	}
-}
-
-// msgNewestAfter: "{text} · Newest: {version}"
-func msgNewestAfter(text, version string) core.Msg {
-	return core.Msg{
-		ID:      "filing.newest_after",
-		Args:    []core.Arg{{Name: "text", Value: text}, {Name: "version", Value: version}},
-		Pattern: "{text} · Newest: {version}",
-	}
-}
-
-// msgNoForms: "No forms."
-func msgNoForms() core.Msg {
-	return core.Msg{
-		ID:      "filing.no_forms",
-		Pattern: "No forms.",
+		ID:      "filing.mine.waiting",
+		Pattern: "Waiting. It will be sent by itself.",
 	}
 }
 
@@ -757,11 +741,11 @@ func msgNoIssue() core.Msg {
 	}
 }
 
-// msgNotAllowed: "Not allowed."
+// msgNotAllowed: "You can't send reports here right now."
 func msgNotAllowed() core.Msg {
 	return core.Msg{
 		ID:      "filing.not_allowed",
-		Pattern: "Not allowed.",
+		Pattern: "You can't send reports here right now.",
 	}
 }
 
@@ -781,27 +765,27 @@ func msgNotFailed() core.Msg {
 	}
 }
 
-// msgOff: "Off."
+// msgOff: "Nobody can send reports right now. Try again later."
 func msgOff() core.Msg {
 	return core.Msg{
 		ID:      "filing.off",
-		Pattern: "Off.",
+		Pattern: "Nobody can send reports right now. Try again later.",
 	}
 }
 
-// msgOptExtension: "Extension"
+// msgOptExtension: "The extension it is about"
 func msgOptExtension() core.Msg {
 	return core.Msg{
 		ID:      "filing.opt.extension",
-		Pattern: "Extension",
+		Pattern: "The extension it is about",
 	}
 }
 
-// msgOptForm: "Form"
+// msgOptForm: "What kind of report"
 func msgOptForm() core.Msg {
 	return core.Msg{
 		ID:      "filing.opt.form",
-		Pattern: "Form",
+		Pattern: "What kind of report",
 	}
 }
 
@@ -821,46 +805,53 @@ func msgOtherRepository() core.Msg {
 	}
 }
 
-// msgPageDone: "Page {n, number}: done"
-func msgPageDone(n int) core.Msg {
+// msgPagesLeft: "**Not finished yet: {done, number} of {all, number} parts done.** Press the green button to go on."
+func msgPagesLeft(done, all int) core.Msg {
 	return core.Msg{
-		ID:      "filing.page.done",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Page {n, number}: done",
+		ID:      "filing.pages.left",
+		Args:    []core.Arg{{Name: "done", Value: done}, {Name: "all", Value: all}},
+		Pattern: "**Not finished yet: {done, number} of {all, number} parts done.** Press the green button to go on.",
 	}
 }
 
-// msgPageMissing: "Page {n, number}: {missing, plural, one {# missing} other {# missing}}"
-func msgPageMissing(n, missing int) core.Msg {
+// msgPagesMissing: "**Something is missing: {question}.** Press the green button and fill it in."
+func msgPagesMissing(question string) core.Msg {
 	return core.Msg{
-		ID:      "filing.page.missing",
-		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "missing", Value: missing}},
-		Pattern: "Page {n, number}: {missing, plural, one {# missing} other {# missing}}",
+		ID:      "filing.pages.missing",
+		Args:    []core.Arg{{Name: "question", Value: question}},
+		Pattern: "**Something is missing: {question}.** Press the green button and fill it in.",
 	}
 }
 
-// msgPageOpen: "Page {n, number}: open"
-func msgPageOpen(n int) core.Msg {
-	return core.Msg{
-		ID:      "filing.page.open",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Page {n, number}: open",
-	}
-}
-
-// msgPickExtension: "Extension"
+// msgPickExtension: "Pick your extension"
 func msgPickExtension() core.Msg {
 	return core.Msg{
 		ID:      "filing.pick_extension",
-		Pattern: "Extension",
+		Pattern: "Pick your extension",
 	}
 }
 
-// msgPickForm: "Form"
+// msgPickForm: "What do you want to do? Pick one from the list."
 func msgPickForm() core.Msg {
 	return core.Msg{
 		ID:      "filing.pick_form",
-		Pattern: "Form",
+		Pattern: "What do you want to do? Pick one from the list.",
+	}
+}
+
+// msgPickOne: "Pick one"
+func msgPickOne() core.Msg {
+	return core.Msg{
+		ID:      "filing.pick_one",
+		Pattern: "Pick one",
+	}
+}
+
+// msgPickPart: "Which part do you want to change?"
+func msgPickPart() core.Msg {
+	return core.Msg{
+		ID:      "filing.pick_part",
+		Pattern: "Which part do you want to change?",
 	}
 }
 
@@ -922,83 +913,6 @@ func msgPostUnreadable(login string) core.Msg {
 		ID:      "filing.post.unreadable",
 		Args:    []core.Arg{{Name: "login", Value: login}},
 		Pattern: "Stored token of @{login} can't be read: the bot's Discord token changed. Connect the account again.",
-	}
-}
-
-// msgPreviewDiscordFiles: "Discord file links expire."
-func msgPreviewDiscordFiles() core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.discord_files",
-		Pattern: "Discord file links expire.",
-	}
-}
-
-// msgPreviewLabels: "Labels"
-func msgPreviewLabels() core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.labels",
-		Pattern: "Labels",
-	}
-}
-
-// msgPreviewMore: "… {n, plural, one {# more character} other {# more characters}} in {file}"
-func msgPreviewMore(n int, file string) core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.more",
-		Args:    []core.Arg{{Name: "n", Value: n}, {Name: "file", Value: file}},
-		Pattern: "… {n, plural, one {# more character} other {# more characters}} in {file}",
-	}
-}
-
-// msgPreviewNamed: "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile."
-func msgPreviewNamed(name, username string) core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.named",
-		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "username", Value: username}},
-		Pattern: "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile.",
-	}
-}
-
-// msgPreviewPublic: "Public on GitHub, posted by @{login}."
-func msgPreviewPublic(login string) core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.public",
-		Args:    []core.Arg{{Name: "login", Value: login}},
-		Pattern: "Public on GitHub, posted by @{login}.",
-	}
-}
-
-// msgPreviewRepository: "Repository"
-func msgPreviewRepository() core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.repository",
-		Pattern: "Repository",
-	}
-}
-
-// msgPreviewTyped: "Your title: {title}"
-func msgPreviewTyped(title string) core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.typed",
-		Args:    []core.Arg{{Name: "title", Value: title}},
-		Pattern: "Your title: {title}",
-	}
-}
-
-// msgPreviewUnnamed: "Your name: not shown."
-func msgPreviewUnnamed() core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.unnamed",
-		Pattern: "Your name: not shown.",
-	}
-}
-
-// msgPreviewUnsearched: "Duplicates: not checked. [Search]({url})"
-func msgPreviewUnsearched(url string) core.Msg {
-	return core.Msg{
-		ID:      "filing.preview.unsearched",
-		Args:    []core.Arg{{Name: "url", Value: url}},
-		Pattern: "Duplicates: not checked. [Search]({url})",
 	}
 }
 
@@ -1107,11 +1021,11 @@ func msgPrivacyFiledStaffWhy() core.Msg {
 	}
 }
 
-// msgPrivacySeen: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it."
+// msgPrivacySeen: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the message before sending says so. You see all of it before you send it."
 func msgPrivacySeen() core.Msg {
 	return core.Msg{
 		ID:      "filing.privacy.seen",
-		Pattern: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it.",
+		Pattern: "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the message before sending says so. You see all of it before you send it.",
 	}
 }
 
@@ -1201,6 +1115,14 @@ func msgProblemReplaced() core.Msg {
 	return core.Msg{
 		ID:      "filing.problem.replaced",
 		Pattern: "Another repository has this name now. Save the repositories again.",
+	}
+}
+
+// msgQueueFull: "Full. Try again later."
+func msgQueueFull() core.Msg {
+	return core.Msg{
+		ID:      "filing.queue_full",
+		Pattern: "Full. Try again later.",
 	}
 }
 
@@ -1356,14 +1278,6 @@ func msgReasonUnclear() core.Msg {
 	}
 }
 
-// msgReasonYouNotAllowed: "you can't file issues now."
-func msgReasonYouNotAllowed() core.Msg {
-	return core.Msg{
-		ID:      "filing.reason.you_not_allowed",
-		Pattern: "you can't file issues now.",
-	}
-}
-
 // msgRemovedAlready: "Text already removed."
 func msgRemovedAlready() core.Msg {
 	return core.Msg{
@@ -1389,15 +1303,6 @@ func msgResultFailed(reason core.Msg) core.Msg {
 	}
 }
 
-// msgResultFiled: "Filed: {link}"
-func msgResultFiled(link string) core.Msg {
-	return core.Msg{
-		ID:      "filing.result.filed",
-		Args:    []core.Arg{{Name: "link", Value: link}},
-		Pattern: "Filed: {link}",
-	}
-}
-
 // msgResultSending: "Sending."
 func msgResultSending() core.Msg {
 	return core.Msg{
@@ -1415,11 +1320,149 @@ func msgResultWaiting(reason core.Msg) core.Msg {
 	}
 }
 
+// msgReviewChanged: "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**"
+func msgReviewChanged() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.changed",
+		Pattern: "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**",
+	}
+}
+
+// msgReviewConfirm: "**By pressing Send you confirm:**\n{boxes}"
+func msgReviewConfirm(boxes string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.confirm",
+		Args:    []core.Arg{{Name: "boxes", Value: boxes}},
+		Pattern: "**By pressing Send you confirm:**\n{boxes}",
+	}
+}
+
+// msgReviewDiscordFiles: "Links to files on Discord stop working after a while."
+func msgReviewDiscordFiles() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.discord_files",
+		Pattern: "Links to files on Discord stop working after a while.",
+	}
+}
+
+// msgReviewExtension: "**Did you mean one of these extensions?**\nYou wrote: {typed}. Pick yours in the list below. Not there? Just go on."
+func msgReviewExtension(typed string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.extension",
+		Args:    []core.Arg{{Name: "typed", Value: typed}},
+		Pattern: "**Did you mean one of these extensions?**\nYou wrote: {typed}. Pick yours in the list below. Not there? Just go on.",
+	}
+}
+
+// msgReviewLeft: "**You still have a report that is NOT sent.** Send it, or start a new one."
+func msgReviewLeft() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.left",
+		Pattern: "**You still have a report that is NOT sent.** Send it, or start a new one.",
+	}
+}
+
+// msgReviewMore: "… the rest is in {file}"
+func msgReviewMore(file string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.more",
+		Args:    []core.Arg{{Name: "file", Value: file}},
+		Pattern: "… the rest is in {file}",
+	}
+}
+
+// msgReviewNamed: "Everyone also sees your name {name}, your username {username}, your Discord ID and a link to your profile."
+func msgReviewNamed(name, username string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.named",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "username", Value: username}},
+		Pattern: "Everyone also sees your name {name}, your username {username}, your Discord ID and a link to your profile.",
+	}
+}
+
+// msgReviewPicked: "**Got it: {name}. Your report is NOT sent yet.**"
+func msgReviewPicked(name string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.picked",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "**Got it: {name}. Your report is NOT sent yet.**",
+	}
+}
+
+// msgReviewPublic: "Everyone on the internet can read your report. It is posted on GitHub by {account}."
+func msgReviewPublic(account string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.public",
+		Args:    []core.Arg{{Name: "account", Value: account}},
+		Pattern: "Everyone on the internet can read your report. It is posted on GitHub by {account}.",
+	}
+}
+
+// msgReviewReady: "**Everything right? Press the green Send button.**"
+func msgReviewReady() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.ready",
+		Pattern: "**Everything right? Press the green Send button.**",
+	}
+}
+
+// msgReviewSame: "**Is one of these the same as yours?**\nIf yes, press its button below. If not, just go on.\n{issues}"
+func msgReviewSame(issues string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.same",
+		Args:    []core.Arg{{Name: "issues", Value: issues}},
+		Pattern: "**Is one of these the same as yours?**\nIf yes, press its button below. If not, just go on.\n{issues}",
+	}
+}
+
+// msgReviewSameClosed: "**Is one of these the same as yours?**\nThey are closed already. If yours is different or it still happens, just go on.\n{issues}"
+func msgReviewSameClosed(issues string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.same_closed",
+		Args:    []core.Arg{{Name: "issues", Value: issues}},
+		Pattern: "**Is one of these the same as yours?**\nThey are closed already. If yours is different or it still happens, just go on.\n{issues}",
+	}
+}
+
+// msgReviewTyped: "Your title was: {title}"
+func msgReviewTyped(title string) core.Msg {
+	return core.Msg{
+		ID:      "filing.review.typed",
+		Args:    []core.Arg{{Name: "title", Value: title}},
+		Pattern: "Your title was: {title}",
+	}
+}
+
+// msgReviewUnnamed: "Your name isn't shown."
+func msgReviewUnnamed() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.unnamed",
+		Pattern: "Your name isn't shown.",
+	}
+}
+
+// msgReviewUnsent: "**Almost done. Your report is NOT sent yet.**"
+func msgReviewUnsent() core.Msg {
+	return core.Msg{
+		ID:      "filing.review.unsent",
+		Pattern: "**Almost done. Your report is NOT sent yet.**",
+	}
+}
+
 // msgRevoking: "Previous token still being revoked. Try again in a few minutes."
 func msgRevoking() core.Msg {
 	return core.Msg{
 		ID:      "filing.revoking",
 		Pattern: "Previous token still being revoked. Try again in a few minutes.",
+	}
+}
+
+// msgSame: "Good, somebody already reported that: {link}\nYou're done. You don't have to send yours."
+func msgSame(link string) core.Msg {
+	return core.Msg{
+		ID:      "filing.same",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "Good, somebody already reported that: {link}\nYou're done. You don't have to send yours.",
 	}
 }
 
@@ -1528,11 +1571,11 @@ func msgTextGone() core.Msg {
 	}
 }
 
-// msgTitleTooLong: "Title too long."
+// msgTitleTooLong: "Your title is too long. Press Change something and make it shorter."
 func msgTitleTooLong() core.Msg {
 	return core.Msg{
 		ID:      "filing.title_too_long",
-		Pattern: "Title too long.",
+		Pattern: "Your title is too long. Press Change something and make it shorter.",
 	}
 }
 
@@ -1576,11 +1619,45 @@ func msgTokenRejected() core.Msg {
 	}
 }
 
-// msgTooLong: "Too long."
+// msgToldFailed: "**Your report was NOT sent:** {reason} Please tell the staff."
+func msgToldFailed(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "filing.told.failed",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "**Your report was NOT sent:** {reason} Please tell the staff.",
+	}
+}
+
+// msgToldFiled: "**Sent. Thank you!** Here is your report: {link}\nYou don't have to do anything else."
+func msgToldFiled(link string) core.Msg {
+	return core.Msg{
+		ID:      "filing.told.filed",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "**Sent. Thank you!** Here is your report: {link}\nYou don't have to do anything else.",
+	}
+}
+
+// msgToldSending: "Sending your report. This takes a few seconds."
+func msgToldSending() core.Msg {
+	return core.Msg{
+		ID:      "filing.told.sending",
+		Pattern: "Sending your report. This takes a few seconds.",
+	}
+}
+
+// msgToldWaiting: "**Your report is saved and will be sent by itself.** You don't have to do anything. You'll get a message when it is sent."
+func msgToldWaiting() core.Msg {
+	return core.Msg{
+		ID:      "filing.told.waiting",
+		Pattern: "**Your report is saved and will be sent by itself.** You don't have to do anything. You'll get a message when it is sent.",
+	}
+}
+
+// msgTooLong: "Your report is too long. Press Change something and make it shorter."
 func msgTooLong() core.Msg {
 	return core.Msg{
 		ID:      "filing.too_long",
-		Pattern: "Too long.",
+		Pattern: "Your report is too long. Press Change something and make it shorter.",
 	}
 }
 
@@ -1589,5 +1666,45 @@ func msgUnreadable() core.Msg {
 	return core.Msg{
 		ID:      "filing.unreadable",
 		Pattern: "Stored token can't be read. Connect the account again.",
+	}
+}
+
+// msgWhyExpired: "it had to wait for more than 14 days."
+func msgWhyExpired() core.Msg {
+	return core.Msg{
+		ID:      "filing.why.expired",
+		Pattern: "it had to wait for more than 14 days.",
+	}
+}
+
+// msgWhyFormOff: "this kind of report isn't available any more."
+func msgWhyFormOff() core.Msg {
+	return core.Msg{
+		ID:      "filing.why.form_off",
+		Pattern: "this kind of report isn't available any more.",
+	}
+}
+
+// msgWhyGithub: "it couldn't be posted on GitHub."
+func msgWhyGithub() core.Msg {
+	return core.Msg{
+		ID:      "filing.why.github",
+		Pattern: "it couldn't be posted on GitHub.",
+	}
+}
+
+// msgWhyLeft: "you left the server."
+func msgWhyLeft() core.Msg {
+	return core.Msg{
+		ID:      "filing.why.left",
+		Pattern: "you left the server.",
+	}
+}
+
+// msgWhyNotAllowed: "you can't send reports here right now."
+func msgWhyNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "filing.why.not_allowed",
+		Pattern: "you can't send reports here right now.",
 	}
 }

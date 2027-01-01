@@ -62,6 +62,10 @@ error) stays in that syntax in every language: its English description says so.
 As terse as English, in the language's own conventions for sentences and labels: replies to
 members are sentences; titles, labels and fields aren't; status lines are `Label: value`.
 
+The messages a member reads while filing an issue (their descriptions start with *Discord, filing an issue*, *Discord, /issue new* or *Discord, /issue
+mine*) are the exception: friendly whole sentences in everyday words, as one would tell a friend what to press, for somebody who reads little and
+doesn't know GitHub. Keep the capitals of `NOT sent`, or another strong emphasis, and name the buttons as they are translated.
+
 ## Words
 
 One idea has one word, in the bot and on the dashboard, in English and in a translation. A new idea gets a row here.

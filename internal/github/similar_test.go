@@ -52,13 +52,13 @@ func TestSimilar(t *testing.T) {
 		closed *time.Time
 		want   string
 	}{
-		{"reader CRASHES on startup", &after, "1 2 4-completed"}, // open ones first, whatever matches better
+		{"reader CRASHES on startup", &after, "1 2 4c"}, // open ones first, whatever matches better
 		{"reader CRASHES on startup", nil, "1 2"},
 		{"Reader settings lost", &after, ""}, // one of three words
-		{"Reader lost", &after, "3 1 4-completed"},
+		{"Reader lost", &after, "3 1 4c"},
 		{"on is it", &after, ""}, // no word long enough
 		{"!!!", &after, ""},
-		{`it's' & | ! \ (startup:*) <-> crashes`, &after, "2 1 4-completed"},
+		{`it's' & | ! \ (startup:*) <-> crashes`, &after, "2 1 4c"},
 	} {
 		if got := similar(t, s, e.pool, &filing.Look{Repo: appID, Title: tt.title, ClosedAfter: tt.closed, Limit: 3}); got != tt.want {
 			t.Errorf("%q, closed %v: %q, want %q", tt.title, tt.closed != nil, got, tt.want)
@@ -66,18 +66,18 @@ func TestSimilar(t *testing.T) {
 	}
 }
 
-// similar is what s finds for l: the numbers, a closed one's with its reason.
+// similar is what s finds for l: the numbers, a closed one's with a c.
 func similar(t *testing.T, s *Similar, q db.DBTX, l *filing.Look) string {
 	t.Helper()
-	found, searched, err := s.Similar(t.Context(), q, l)
-	if err != nil || !searched {
-		t.Fatalf("%q: searched %t, %v", l.Title, searched, err)
+	found, err := s.Similar(t.Context(), q, l)
+	if err != nil {
+		t.Fatalf("%q: %v", l.Title, err)
 	}
 	out := make([]string, len(found))
 	for i, f := range found {
 		out[i] = strconv.Itoa(f.Number)
 		if f.Closed {
-			out[i] += "-" + f.Reason
+			out[i] += "c"
 		}
 	}
 	return strings.Join(out, " ")
@@ -142,31 +142,21 @@ func TestSimilarExtension(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
-	look("before the map is built", title, scans, "7 8-completed")
+	look("before the map is built", title, scans, "7 8c")
 	if err := m.catalogRun(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	// 1 shares a word with the title; 2 is the oldest of the others and still before 7, the title's match.
 	look("form field", title, scans, "1 5 4 3 2")
-	// The extension picked before anything was written: all of its open issues, the newest first.
-	picked := func(name, pkg, want string) {
-		t.Helper()
-		if got := similar(t, s, pool, &filing.Look{Repo: appID, Pkg: pkg, Limit: 5}); got != want {
-			t.Errorf("%s: %q, want %q", name, got, want)
-		}
-	}
-	picked("picked", "example.scans", "5 4 3 2 1")
-	picked("picked, without issues", "example.third", "")
-	picked("picked, not in the catalog", "example.unknown", "")
 	// Named only in the title: the title's matches first, 7 of another extension among them.
 	look("title", "Example Scans "+title, "", "7 1 5 4 2")
 	look("two extensions", title, "### Extension\n\nExample Scans, Other Reader", "7 1 5 4 3")
 	look("form field before title", "Other Reader "+title, scans, "1 5 4 3 2")
 	look("no words in the title", "???", "### Extension\n\nOther Reader", "7")
-	look("extension without issues", title, "### Extension\n\nThird Site", "7 8-completed")
-	look("a list of extensions", title, "### Extension\n\nExample Scans, Other Reader, Third Site", "7 8-completed")
-	look("named elsewhere", title, "### Steps\n\nExample Scans", "7 8-completed")
-	look("none", title, "", "7 8-completed")
+	look("extension without issues", title, "### Extension\n\nThird Site", "7 8c")
+	look("a list of extensions", title, "### Extension\n\nExample Scans, Other Reader, Third Site", "7 8c")
+	look("named elsewhere", title, "### Steps\n\nExample Scans", "7 8c")
+	look("none", title, "", "7 8c")
 
 	// Closed since the map was built: only its title counts.
 	if _, err := pool.Exec(t.Context(), `UPDATE github_items SET state = 'closed', closed_at = updated_at WHERE number = 5`); err != nil {
@@ -174,36 +164,35 @@ func TestSimilarExtension(t *testing.T) {
 	}
 	look("closed meanwhile", title, scans, "1 4 3 2 7")
 	set.Set(conf(MatchOff))
-	look("extension issues off", title, scans, "7 8-completed")
-	picked("picked, extension issues off", "example.scans", "")
+	look("extension issues off", title, scans, "7 8c")
 }
 
-// TestFields: the headings filing fills in are those of the repository's record, whether or not its issues can
+// TestField: the heading the extension is asked under is that of the repository's record, whether or not its issues can
 // be searched.
-func TestFields(t *testing.T) {
+func TestField(t *testing.T) {
 	t.Parallel()
 	e := newSearchEnv(t, "tok")
 	e.repo(appRepo, appID, "Example-Org/App", stateNotFound)
 	e.repo("example-org/left", 77, "example-org/left", stateOK) // no longer in the settings
 	conf := validSettings()
-	conf.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, FormFields: "Source|Extension", LanguageFields: "Language"}}
+	conf.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, FormFields: "Source|Extension"}}
 	off := validSettings()
-	off.Repositories = []Repository{{Repo: appRepo, Match: MatchOff, FormFields: "Extension", LanguageFields: "Language"}}
+	off.Repositories = []Repository{{Repo: appRepo, Match: MatchOff, FormFields: "Extension"}}
 	headings := []string{"", "What", "language", " EXTENSION ", "Extension"}
 	for _, tt := range []struct {
-		name      string
-		set       Settings
-		repo      int64
-		ext, lang int
+		name string
+		set  Settings
+		repo int64
+		want int
 	}{
-		{"tied", conf, appID, 3, 2},
-		{"extension issues off", off, appID, -1, -1},
-		{"not in the settings", conf, 77, -1, -1},
-		{"unknown", conf, 12345, -1, -1},
+		{"tied", conf, appID, 3},
+		{"extension issues off", off, appID, -1},
+		{"not in the settings", conf, 77, -1},
+		{"unknown", conf, 12345, -1},
 	} {
-		ext, lang, err := NewSimilar(core.Fixed(tt.set), extissues.New(), testGuild, "tok").Fields(t.Context(), e.pool, tt.repo, headings)
-		if err != nil || ext != tt.ext || lang != tt.lang {
-			t.Errorf("%s: %d, %d, %v; want %d, %d", tt.name, ext, lang, err, tt.ext, tt.lang)
+		got, err := NewSimilar(core.Fixed(tt.set), extissues.New(), testGuild, "tok").Field(t.Context(), e.pool, tt.repo, headings)
+		if err != nil || got != tt.want {
+			t.Errorf("%s: %d, %v; want %d", tt.name, got, err, tt.want)
 		}
 	}
 }
@@ -290,6 +279,13 @@ func TestExtensionName(t *testing.T) {
 	} {
 		check(tt.name, s, tt.title, tt.field, tt.want)
 	}
+	for text, want := range map[string]bool{
+		"example scans 1.4.2": true, "Example Scans, Other Reader": true, "Twin Site": true, "Softscans": false, "1.4.2": false, "": false,
+	} {
+		if got := s.Names(text); got != want {
+			t.Errorf("%q names an extension: %t", text, got)
+		}
+	}
 	check("no token", NewSimilar(set, issues, testGuild, ""), title, "Example Scans", "")
 	set.Set(conf(MatchOff))
 	check("extension issues off", s, title, "Example Scans", "")
@@ -314,9 +310,9 @@ func TestSimilarUnsearched(t *testing.T) {
 		if err != nil || fmt.Sprint(why) != fmt.Sprint(want) {
 			t.Errorf("repository %d: %v, %v; want %v", id, why, err, want)
 		}
-		found, searched, err := s.Similar(t.Context(), e.pool, &filing.Look{Repo: id, Title: "crash", Limit: 3})
-		if err != nil || searched != (want.ID == "") || len(found) != 0 {
-			t.Errorf("repository %d: found %v, searched %t, %v", id, found, searched, err)
+		found, err := s.Similar(t.Context(), e.pool, &filing.Look{Repo: id, Title: "crash", Limit: 3})
+		if err != nil || len(found) != 0 {
+			t.Errorf("repository %d: found %v, %v", id, found, err)
 		}
 	}
 	check(with, appID, msgUnsearchedIndexing())

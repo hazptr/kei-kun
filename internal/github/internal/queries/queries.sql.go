@@ -1608,7 +1608,7 @@ WITH words AS (
     FROM unnest(to_tsvector('simple', $7::text))
     WHERE length(lexeme) >= 3
 )
-SELECT i.number, i.title, i.state, i.state_reason
+SELECT i.number, i.title, i.state
 FROM github_items i, words w
 WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
   AND (i.state = 'open' OR i.closed_at > $3::timestamptz)
@@ -1633,10 +1633,9 @@ type SimilarItemsParams struct {
 }
 
 type SimilarItemsRow struct {
-	Number      int32
-	Title       string
-	State       string
-	StateReason string
+	Number int32
+	Title  string
+	State  string
 }
 
 // Issues, open or (with closed_after) closed after then, whose title has at least half of the words of
@@ -1659,12 +1658,7 @@ func (q *Queries) SimilarItems(ctx context.Context, db DBTX, arg SimilarItemsPar
 	var items []SimilarItemsRow
 	for rows.Next() {
 		var i SimilarItemsRow
-		if err := rows.Scan(
-			&i.Number,
-			&i.Title,
-			&i.State,
-			&i.StateReason,
-		); err != nil {
+		if err := rows.Scan(&i.Number, &i.Title, &i.State); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

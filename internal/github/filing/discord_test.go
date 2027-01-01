@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ type shown struct {
 	kind    discord.InteractionResponseType
 	text    string // content, embed title, description and fields
 	buttons map[string]string
+	styles  map[string]discord.ButtonStyle
+	rows    []string // the buttons and the select's placeholder of each row
 	picks   []string // the select's values
 	modal   *discord.ModalCreate
 	files   int
@@ -55,10 +58,14 @@ func (e *env) interact(typ int, user snowflake.ID, data string, onCard bool) sho
 	} else if onCard {
 		msg = `"message":{"id":"77","channel_id":"5","flags":64,"author":{"id":"2","username":"bot"},"components":[]},`
 	}
+	nick := "null"
+	if e.nick != "" {
+		nick = strconv.Quote(e.nick)
+	}
 	payload := fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"token-%d","guild_id":"%d","channel_id":"5",%s
 		"channel":{"id":"5","type":0,"guild_id":"%d","name":"general"},
-		"member":{"user":{"id":"%d","username":"user%d"},"roles":[],"permissions":"0","joined_at":"2025-01-01T00:00:00Z"},
-		"locale":"en-US","data":%s}`, typ, user, testGuild, msg, testGuild, user, user%100, data)
+		"member":{"user":{"id":"%d","username":"user%d"},"nick":%s,"roles":[],"permissions":"0","joined_at":"2025-01-01T00:00:00Z"},
+		"locale":"en-US","data":%s}`, typ, user, testGuild, msg, testGuild, user, user%100, nick, data)
 	ev, got := discordtest.Interaction(e.disc, payload)
 	e.router().OnEvent(ev)
 	all := got.All()
@@ -71,7 +78,7 @@ func (e *env) interact(typ int, user snowflake.ID, data string, onCard bool) sho
 // look reads an answer, checked against Discord's limits.
 func look(tb testing.TB, r discordtest.Response) shown {
 	tb.Helper()
-	out := shown{kind: r.Type, buttons: map[string]string{}}
+	out := shown{kind: r.Type, buttons: map[string]string{}, styles: map[string]discord.ButtonStyle{}}
 	var rows []discord.LayoutComponent
 	var embeds []discord.Embed
 	switch d := r.Data.(type) {
@@ -100,21 +107,32 @@ func look(tb testing.TB, r discordtest.Response) shown {
 		if !ok || len(ar.Components) == 0 || len(ar.Components) > 5 {
 			tb.Fatalf("row %+v", row)
 		}
+		var labels []string
 		for _, c := range ar.Components {
 			if in, ok := c.(discord.InteractiveComponent); !ok || len(in.GetCustomID()) > 100 {
 				tb.Errorf("component %+v", c)
 			}
 			switch c := c.(type) {
 			case discord.ButtonComponent:
-				out.buttons[c.Label] = c.CustomID
+				if n := discordfmt.Units(c.Label); n == 0 || n > 80 {
+					tb.Errorf("a button of %d", n)
+				}
+				out.buttons[c.Label], out.styles[c.Label] = c.CustomID, c.Style
+				labels = append(labels, c.Label)
 			case discord.StringSelectMenuComponent:
 				out.buttons["select"] = c.CustomID
+				labels = append(labels, c.Placeholder)
 				for _, o := range c.Options {
 					out.picks = append(out.picks, o.Value)
 				}
 			}
 		}
+		out.rows = append(out.rows, strings.Join(labels, " | "))
 	}
+	if n := discordfmt.Units(out.text); n > 2000 {
+		tb.Errorf("content of %d", n)
+	}
+	total := 0
 	for i := range embeds {
 		em := &embeds[i]
 		if n := discordfmt.Units(em.Description); n > 4096 {
@@ -124,8 +142,8 @@ func look(tb testing.TB, r discordtest.Response) shown {
 		for _, f := range em.Fields {
 			out.text += "\n" + f.Name + ": " + f.Value
 		}
-		if n := len([]rune(out.text)); n > 6000 {
-			tb.Errorf("%d characters", n)
+		if total += discordfmt.Units(em.Title) + discordfmt.Units(em.Description); total > 6000 {
+			tb.Errorf("embeds of %d", total)
 		}
 	}
 	out.text = strings.TrimSpace(out.text)
@@ -215,18 +233,40 @@ func (e *env) ready(files ...string) {
 	}
 }
 
-// write fills in the simple form and returns the preview.
+// The texts after Send.
+const (
+	textSending = "Sending your report. This takes a few seconds."
+	textSaved   = "**Your report is saved and will be sent by itself.** You don't have to do anything. You'll get a message when it is sent."
+	textSent    = "**Sent. Thank you!** Here is your report: "
+	textUnsent  = "**Almost done. Your report is NOT sent yet.**"
+	textGone    = "This report is too old and was deleted. Please start again."
+	textChanged = "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**"
+	textLeft    = "**You still have a report that is NOT sent.** Send it, or start a new one."
+
+	mineWaiting = "Waiting. It will be sent by itself."
+)
+
+// write fills in the simple form and returns the message before sending.
 func (e *env) write(user snowflake.ID, title, what string) shown {
 	e.t.Helper()
-	m := e.command(user, "new", "")
-	return e.fill(user, m.modal, false, title, what)
+	return e.fill(user, e.start(user), false, title, what)
+}
+
+// start is a new issue's window, in place of the draft there is.
+func (e *env) start(user snowflake.ID) *discord.ModalCreate {
+	e.t.Helper()
+	got := e.command(user, "new", "")
+	if got.modal == nil {
+		got = e.press(user, got.buttons["Delete it and start a new one"])
+	}
+	return got.modal
 }
 
 // file submits an issue.
 func (e *env) file(user snowflake.ID, title string) {
 	e.t.Helper()
-	got := e.press(user, e.write(user, title, "It broke "+title).buttons["Submit"])
-	if got.text != "Sending." {
+	got := e.press(user, e.write(user, title, "It broke "+title).buttons["Send"])
+	if got.text != textSending {
 		e.t.Fatalf("submit %s: %q", title, got.text)
 	}
 }
@@ -247,7 +287,7 @@ func (e *env) ready2() {
 func (e *env) submit(user snowflake.ID, form, title string) shown {
 	e.t.Helper()
 	m := e.command(user, "new", form)
-	return e.press(user, e.fill(user, m.modal, false, title, "It broke "+title).buttons["Submit"])
+	return e.press(user, e.fill(user, m.modal, false, title, "It broke "+title).buttons["Send"])
 }
 
 // TestHandlerBound: the service made for the bot gives a handler's statements db.HandlerTimeout, which

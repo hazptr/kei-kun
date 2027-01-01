@@ -6,6 +6,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/github/filing/internal/queries"
 	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
@@ -37,9 +38,6 @@ func wireRow(pr *i18n.Printer, f *filing, form string, closed, removed bool) Ent
 	case f.status == statusFiled:
 		out.State, out.Issue, out.URL = StageFiled, &f.issue, ghhttp.IssueURL(f.repo, f.issue)
 		return out
-	case f.status == statusRejected:
-		out.State, out.Problem = StageFailed, pr.Text(msgResultFailed(f.reason.msg())) // the member reads another reason
-		return out
 	case f.status.ended():
 		out.State = StageFailed
 	default:
@@ -47,6 +45,21 @@ func wireRow(pr *i18n.Printer, f *filing, form string, closed, removed bool) Ent
 	}
 	out.Problem = pr.Text(outcome(f))
 	return out
+}
+
+// outcome says where f is, which isn't filed, as staff read it.
+func outcome(f *filing) core.Msg {
+	switch {
+	case f.status == statusExpired:
+		return msgResultExpired()
+	case f.status.ended():
+		return msgResultFailed(f.reason.msg())
+	case f.status == statusUnclear:
+		return msgResultWaiting(reasonChecking.msg())
+	case f.status == statusQueued && f.reason != "":
+		return msgResultWaiting(f.reason.msg())
+	}
+	return msgResultSending()
 }
 
 // filingFilter reads the list's filters.

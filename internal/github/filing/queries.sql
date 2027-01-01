@@ -124,13 +124,13 @@ RETURNING login;
 SELECT pg_advisory_xact_lock(hashtextextended('github_filings', sqlc.arg(guild_id)::bigint));
 
 -- name: DraftOf :one
-SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
+SELECT id, repo_id, file, title, answers, number, mark
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND updated_at > sqlc.arg(since);
 
 -- name: LockDraft :one
 -- The member's own draft of that ID, held until the transaction ends.
-SELECT id, repo_id, file, title, title_kept, answers, number, mark, passed
+SELECT id, repo_id, file, title, answers, number, mark
 FROM github_drafts
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND updated_at > sqlc.arg(since)
 FOR UPDATE;
@@ -141,11 +141,11 @@ FROM github_drafts
 WHERE guild_id = $1;
 
 -- name: PutDraft :exec
-INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, title_kept, answers, passed, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO github_drafts (guild_id, user_id, id, repo_id, file, title, answers, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (guild_id, user_id) DO UPDATE
 SET id = EXCLUDED.id, repo_id = EXCLUDED.repo_id, file = EXCLUDED.file, title = EXCLUDED.title,
-    title_kept = EXCLUDED.title_kept, answers = EXCLUDED.answers, passed = EXCLUDED.passed, updated_at = EXCLUDED.updated_at,
+    answers = EXCLUDED.answers, updated_at = EXCLUDED.updated_at,
     number = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.number END,
     mark = CASE WHEN github_drafts.id = EXCLUDED.id THEN github_drafts.mark END;
 
@@ -155,11 +155,6 @@ UPDATE github_drafts
 SET number = nextval('github_filing_numbers'), mark = $4
 WHERE guild_id = $1 AND user_id = $2 AND id = $3 AND number IS NULL
 RETURNING number::bigint;
-
--- name: PassDraft :execrows
-UPDATE github_drafts
-SET passed = $4, updated_at = $5
-WHERE guild_id = $1 AND user_id = $2 AND id = $3;
 
 -- name: DeleteDraft :execrows
 DELETE FROM github_drafts
@@ -211,8 +206,7 @@ LIMIT 1;
 SELECT f.issue::integer AS issue, f.title,
        (f.user_id <> $3 AND f.submitted_at > sqlc.arg(since) AND f.removed_at IS NULL AND f.title <> '' AND lower(f.title) = lower(sqlc.arg(title)::text))::boolean AS same_title,
        (f.removed_at IS NOT NULL)::boolean AS removed,
-       (CASE WHEN i.updated_at > coalesce(f.closed_at, '-infinity') THEN i.state = 'closed' ELSE f.closed_at IS NOT NULL END)::boolean AS closed,
-       coalesce(i.state_reason, '') AS reason
+       (CASE WHEN i.updated_at > coalesce(f.closed_at, '-infinity') THEN i.state = 'closed' ELSE f.closed_at IS NOT NULL END)::boolean AS closed
 FROM github_filings f
 LEFT JOIN github_repos r ON r.guild_id = f.guild_id AND r.repo_id = f.repo_id
 LEFT JOIN github_items i ON i.guild_id = r.guild_id AND i.repo = r.repo AND i.number = f.issue

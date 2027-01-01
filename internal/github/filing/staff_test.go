@@ -335,7 +335,7 @@ func TestRemove(t *testing.T) {
 		t.Errorf("%d rows keep the text, %v", left, err)
 	}
 	// Another member's issue of the same title isn't told about the removed one.
-	if got := e.write(bob, "My secret", "x"); got.buttons["Submit"] == "" {
+	if got := e.write(bob, "My secret", "x"); got.buttons["Send"] == "" {
 		t.Errorf("a removed issue is a likely duplicate: %+v", got)
 	}
 	if _, _, texts := e.refused("POST "+at(PathRemove, n), map[string]any{}); texts[""] != "Text already removed." {
@@ -359,7 +359,7 @@ func TestRetry(t *testing.T) {
 	}
 	e.workFor(time.Minute)
 	e.wantMade("Refused")
-	if got := e.dms.texts(); len(got) != 1 || !strings.Contains(got[0], "Filed: ") {
+	if got := e.dms.texts(); len(got) != 1 || !strings.Contains(got[0], textSent) {
 		t.Errorf("DMs %q", got)
 	}
 	if _, _, texts := e.refused("POST "+at(PathRetry, n), map[string]any{}); texts[""] != "Not a failed one." {
@@ -424,7 +424,7 @@ func TestRetryLate(t *testing.T) {
 		if _, _, texts := e.refused("POST "+at(PathRetry, second), map[string]any{}); texts[""] != "Submitted again since." {
 			t.Errorf("%q", texts)
 		}
-		if got := e.press(bob, e.write(bob, "Broken", "It broke Broken").buttons["Submit"]); !strings.Contains(got.text, "/issues/") {
+		if got := e.press(bob, e.write(bob, "Broken", "It broke Broken").buttons["Send"]); !strings.Contains(got.text, "/issues/") {
 			t.Errorf("submitted after the retry: %q", got.text)
 		}
 		e.wantMade("Broken")
@@ -476,13 +476,13 @@ func TestMayStillFile(t *testing.T) {
 	}{
 		{"blocked", func(e *env) {
 			call[Block](e, "POST "+PathBlocks, NewBlock{UserID: alice, Days: 7, Reason: "spam"})
-		}, "rejected blocked", "Not filed: you can't file issues now."},
-		{"left, kicked or banned", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, discordtest.ErrUnknownMember) }, "rejected left", "Not filed: member left the server."},
+		}, "rejected blocked", "**Your report was NOT sent:** you can't send reports here right now. Please tell the staff."},
+		{"left, kicked or banned", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, discordtest.ErrUnknownMember) }, "rejected left", "**Your report was NOT sent:** you left the server. Please tell the staff."},
 		{"account deleted", func(e *env) {
 			e.rest.Fail(discordtest.MethodGetMember, discordtest.RESTError(http.StatusNotFound, rest.JSONErrorCodeUnknownUser))
-		}, "rejected left", "Not filed: member left the server."},
-		{"not a selected member now", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "rejected not_allowed", "Not filed: you can't file issues now."},
-		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "rejected not_allowed", "Not filed: you can't file issues now."},
+		}, "rejected left", "**Your report was NOT sent:** you left the server. Please tell the staff."},
+		{"not a selected member now", func(e *env) { e.set.Mode, e.acc.only = ModeTrusted, []snowflake.ID{bob} }, "rejected not_allowed", "**Your report was NOT sent:** you can't send reports here right now. Please tell the staff."},
+		{"past the limits, not selected", func(e *env) { e.set.Mode, e.acc.trusted = ModeTrusted, []snowflake.ID{alice} }, "rejected not_allowed", "**Your report was NOT sent:** you can't send reports here right now. Please tell the staff."},
 		{"Discord doesn't say", func(e *env) { e.rest.Fail(discordtest.MethodGetMember, errors.New("503")) }, "queued discord", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -541,13 +541,13 @@ func TestBlock(t *testing.T) {
 	e.workFor(time.Minute)
 	e.wantMade("Third")
 	for what, got := range map[string]shown{
-		"/issue new": e.command(alice, "new", ""), "submit": e.press(alice, draft.buttons["Submit"]), "the button": e.pressPosted(alice),
+		"/issue new": e.command(alice, "new", ""), "submit": e.press(alice, draft.buttons["Send"]), "the button": e.pressPosted(alice),
 	} {
-		if got.text != "Not allowed." {
+		if got.text != "You can't send reports here right now." {
 			t.Errorf("%s: %q", what, got.text)
 		}
 	}
-	if got := e.command(alice, "mine", ""); !strings.Contains(got.text, "Not filed: you can't file issues now.") || strings.Contains(got.text, "block") {
+	if got := e.command(alice, "mine", ""); !strings.Contains(got.text, "Not sent: you can't send reports here right now.") || strings.Contains(got.text, "block") {
 		t.Errorf("mine %q", got.text)
 	}
 
@@ -558,14 +558,14 @@ func TestBlock(t *testing.T) {
 	if _, summary = call[struct{}](e, "DELETE "+at(PathBlock, alice), nil); summary != "unblock "+alice.String()+" from filing issues" {
 		t.Errorf("summary %q", summary)
 	}
-	if got := e.command(alice, "new", ""); got.text == "Not allowed." {
+	if got := e.command(alice, "new", ""); got.text == "You can't send reports here right now." {
 		t.Error("still blocked")
 	}
 
 	// One for a time ends by itself and is gone from the list.
 	call[Block](e, "POST "+PathBlocks, NewBlock{UserID: alice, Days: 7})
 	e.clk.Advance(7 * duration.Day)
-	if got := e.command(alice, "new", ""); got.text == "Not allowed." {
+	if got := e.command(alice, "new", ""); got.text == "You can't send reports here right now." {
 		t.Error("blocked past its end")
 	}
 	if l, _ = call[Blocks](e, "GET "+PathBlocks, nil); len(l.Items) != 0 {
@@ -610,7 +610,7 @@ func TestBlockRace(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.ready()
-	id := e.write(alice, "Broken", "x").buttons["Submit"]
+	id := e.write(alice, "Broken", "x").buttons["Send"]
 	var wg sync.WaitGroup
 	wg.Go(func() { e.press(alice, id) })
 	wg.Go(func() {
@@ -778,10 +778,10 @@ func TestButton(t *testing.T) {
 	e.public = true
 	got := e.fill(alice, m.modal, true, "Broken", "x")
 	e.public = false
-	if got.kind != discord.InteractionResponseTypeCreateMessage || got.buttons["Submit"] == "" {
+	if got.kind != discord.InteractionResponseTypeCreateMessage || got.buttons["Send"] == "" {
 		t.Errorf("the page from the button: %+v", got)
 	}
-	if got := e.pressPosted(alice); got.kind != discord.InteractionResponseTypeCreateMessage || got.buttons["Preview"] == "" {
+	if got := e.pressPosted(alice); got.kind != discord.InteractionResponseTypeCreateMessage || !strings.HasPrefix(got.text, textLeft) {
 		t.Errorf("pressed with a draft: %+v", got)
 	}
 }

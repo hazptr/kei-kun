@@ -29,7 +29,6 @@ async function open(over: object = {}, labels: Labels | ApiError = stored) {
     alias: "",
     match: "on",
     form_fields: "",
-    language_fields: "",
     skip_labels: "",
     site_labels: "",
     ...over,

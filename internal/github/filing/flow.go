@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,8 +24,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
-// What a member does in Discord (ADR 0026 §5): the form's pages, likely duplicates, the preview,
-// submit. Every step reads the draft again under the presser's own ID, so a custom ID opens nobody
+// What a member does in Discord (ADR 0026 §5): the form's window, or several, then one message with all there is to
+// look at, and Send. Every step reads the draft again under the presser's own ID, so a custom ID opens nobody
 // else's.
 
 const (
@@ -100,29 +101,26 @@ func (s *Service) buttons() []route {
 	return []route{
 		{pathStart, s.buttonStart},
 		{pathOpen + "{" + varDraft + "}/{" + varPage + "}", s.buttonOpen},
-		{pathEdit + "{" + varDraft + "}", s.buttonTitle},
-		{pathCard + "{" + varDraft + "}", s.buttonCard},
+		{pathCard + "{" + varDraft + "}", s.buttonChange},
 		{pathThis + "{" + varDraft + "}/{" + varNumber + "}", s.buttonThis},
 		{pathNext + "{" + varDraft + "}", s.buttonNext},
-		{pathPass + "{" + varDraft + "}", s.buttonPass},
+		{pathPass + "{" + varDraft + "}", s.buttonNext},
 		{pathDrop + "{" + varDraft + "}", s.buttonDrop},
 		{pathSend + "{" + varDraft + "}/{" + varHash + "}", s.buttonSend},
-		{pathSearch + "{" + varRef + "}", s.buttonSearch},
-		{pathUnlisted + "{" + varRef + "}", s.buttonUnlisted},
-		{pathKnown + "{" + varRef + "}/{" + varExtension + "}", s.buttonKnown},
+		{routeAnew + "/{" + varExtension + "}", s.buttonAnew}, // first: the router takes a pattern for its longer paths too
+		{routeAnew, s.buttonAnew},
 	}
 }
 
 const (
 	routePick    = pathPick + "/{n}"
 	routePickFor = routePick + "/{" + varExtension + "}"
-	routePicked  = pathPicked + "{" + varRef + "}"
-	routeFind    = pathFind + "{" + varRef + "}"
-	routeTitle   = pathTitle + "{" + varDraft + "}"
+	routePicked  = pathPicked + "{" + varDraft + "}"
+	routeAnew    = pathAnew + "{" + varDraft + "}/{" + varRef + "}"
 	routePage    = pathPage + "{" + varDraft + "}/{" + varRef + "}/{" + varPage + "}"
 )
 
-// Components registers the buttons, the pickers and the modals on the github module's router.
+// Components registers the buttons, the pickers and the modal on the github module's router.
 func (s *Service) Components(r handler.Router) {
 	for _, b := range s.buttons() {
 		r.ButtonComponent(b.path, b.button)
@@ -130,15 +128,13 @@ func (s *Service) Components(r handler.Router) {
 	r.SelectMenuComponent(routePickFor, s.selectForm) // first: the router takes a pattern for its longer paths too
 	r.SelectMenuComponent(routePick, s.selectForm)
 	r.SelectMenuComponent(routePicked, s.selectExtension)
-	r.Modal(routeFind, s.modalSearch)
 	r.Modal(routePage, s.modalPage)
-	r.Modal(routeTitle, s.modalTitle)
 }
 
 // ComponentCaps are who may use them: everyone, each only for their own draft.
 func (s *Service) ComponentCaps() map[string]core.CapID {
 	out := map[string]core.CapID{}
-	for _, path := range []string{routePick, routePickFor, routePicked, routeFind, routePage, routeTitle} {
+	for _, path := range []string{routePick, routePickFor, routePicked, routePage} {
 		out[path] = core.Public
 	}
 	for _, b := range s.buttons() {
@@ -207,8 +203,8 @@ func (s *Service) outside(m *core.Member) bool {
 }
 
 // within refuses who is past a limit now (ADR 0026 §8), naming it and when it ends; the zero Msg: p
-// isn't.
-func (s *Service) within(ctx context.Context, q db.DBTX, p *person) (core.Msg, error) {
+// isn't. full is the answer while too much waits.
+func (s *Service) within(ctx context.Context, q db.DBTX, p *person, full core.Msg) (core.Msg, error) {
 	if !s.Access.In(p.member, ScopeTrusted) {
 		if m, err := s.memberLimits(ctx, q, p); err != nil || m.ID != "" {
 			return m, err
@@ -219,7 +215,7 @@ func (s *Service) within(ctx context.Context, q db.DBTX, p *person) (core.Msg, e
 		return core.Msg{}, err
 	}
 	if waits.count >= maxWaiting {
-		return msgFull(), nil
+		return full, nil
 	}
 	return core.Msg{}, nil
 }
@@ -243,98 +239,158 @@ func (s *Service) memberLimits(ctx context.Context, q db.DBTX, p *person) (core.
 	return core.Msg{}, nil
 }
 
-// starter is an interaction that starts an issue: /issue new, or the button staff posted.
-type starter interface {
-	CreateMessage(mc discord.MessageCreate, opts ...rest.RequestOpt) error
-	Modal(mc discord.ModalCreate, opts ...rest.RequestOpt) error
+// wish is what a member starts with.
+type wish struct {
+	ref   string // the form picked; "" none
+	typed string // the form named with the command
+	ext   string // the extension named with it: a choice's value, or a text
+	drop  string // the draft to delete for it
+}
+
+// opening is what a start leads to: a modal, or else a message.
+type opening struct {
+	view  view
+	modal *discord.ModalCreate
 }
 
 // slashNew answers /issue new.
 func (s *Service) slashNew(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := s.personOf(e.Ctx, e.User(), e.Member())
-	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ApplicationCommandInteraction), &p, data.String(optForm), data.String(optExt), "/issue new")
-}
-
-// buttonStart answers the button staff posted as /issue new, in a message of the member's own.
-func (s *Service) buttonStart(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	p := s.personOf(e.Ctx, e.User(), e.Member())
-	return s.startIssue(e.Ctx, e, s.Locales.ForInteraction(e.ComponentInteraction), &p, "", "", "issue button")
-}
-
-// startIssue answers e with p's draft when there is one, else with what an issue of the form named and about
-// the extension ext starts with, or the forms to pick from.
-func (s *Service) startIssue(ctx context.Context, e starter, pr *i18n.Printer, p *person, form, ext, what string) error {
-	ctx, cancel := s.bound(ctx)
+	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
-	all, v, err := s.begin(ctx, p, pr)
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
+	o, err := s.begin(ctx, s.Locales.ForInteraction(e.ApplicationCommandInteraction), &p, wish{typed: data.String(optForm), ext: data.String(optExt)})
+	switch {
+	case err != nil:
+		return fmt.Errorf("/issue new: %w", err)
+	case o.modal != nil:
+		return answered(e.Modal(*o.modal), "/issue new")
 	}
-	if v != nil {
-		return answered(e.CreateMessage(v.create()), what)
-	}
-	o := chosenOffer(all, form)
-	if o == nil {
-		if ext, err = s.choiceOf(ctx, ext); err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
-		pick := pickView(pr, all, ext)
-		return answered(e.CreateMessage(pick.create()), what)
-	}
-	sh, err := s.sheet(ctx, s.Pool, o)
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	if sh == nil {
-		none := text(pr, msgFormGone())
-		return answered(e.CreateMessage(none.create()), what)
-	}
-	first, err := s.open(ctx, pr, p, sh, ext, false)
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	if first.modal != nil {
-		return answered(e.Modal(*first.modal), what)
-	}
-	return answered(e.CreateMessage(first.view.create()), what)
+	return answered(e.CreateMessage(o.view.create()), "/issue new")
 }
 
-// begin is what a new issue starts from: the forms offered, or a view when it doesn't start: a refusal,
-// or the draft there is.
-func (s *Service) begin(ctx context.Context, p *person, pr *i18n.Printer) ([]offer, *view, error) {
-	say := func(m core.Msg) *view { v := text(pr, m); return &v }
+// startFrom answers a component as /issue new.
+func (s *Service) startFrom(e *handler.ComponentEvent, what string, w wish) error {
+	p := s.personOf(e.Ctx, e.User(), e.Member())
+	ctx, cancel := s.bound(e.Ctx)
+	defer cancel()
+	o, err := s.begin(ctx, s.Locales.ForInteraction(e.ComponentInteraction), &p, w)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: %w", what, err)
+	case o.modal != nil:
+		return answered(e.Modal(*o.modal), what)
+	}
+	return respond(e, &e.Message, &o.view, what)
+}
+
+// buttonStart answers the button staff posted.
+func (s *Service) buttonStart(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.startFrom(e, "issue button", wish{})
+}
+
+// selectForm starts an issue of the form picked.
+func (s *Service) selectForm(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
+	return s.startFrom(e, "form picker", wish{ref: picked(data), ext: carriedExtension(e)})
+}
+
+// buttonAnew deletes the draft there is and starts what the member wanted when it was shown.
+func (s *Service) buttonAnew(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	w := wish{ref: e.Vars[varRef], ext: carriedExtension(e), drop: e.Vars[varDraft]}
+	if w.ref == noForm {
+		w.ref = ""
+	}
+	return s.startFrom(e, "start anew", w)
+}
+
+// carriedExtension is the command's extension as the custom ID has it (withExtension).
+func carriedExtension(e *handler.ComponentEvent) string {
+	ext, _ := url.PathUnescape(e.Vars[varExtension]) // one that isn't the bot's is none
+	return ext
+}
+
+// picked is the value a select was answered with.
+func picked(data discord.SelectMenuInteractionData) string {
+	if menu, ok := data.(discord.StringSelectMenuInteractionData); ok && len(menu.Values) > 0 {
+		return menu.Values[0]
+	}
+	return ""
+}
+
+// begin is the first page of the form p wants, or the forms to pick from; a refusal, or the draft there is, when
+// it doesn't start. A draft is deleted only for a start that isn't refused.
+func (s *Service) begin(ctx context.Context, pr *i18n.Printer, p *person, w wish) (opening, error) {
+	say := func(m core.Msg) opening { return opening{view: text(pr, m)} }
 	if m, err := s.allowed(ctx, s.Pool, p); err != nil || m.ID != "" {
-		return nil, say(m), err
+		return say(m), err
 	}
 	all, err := s.offers(ctx, s.Pool)
 	if err != nil {
-		return nil, nil, err
+		return opening{}, err
 	}
-	d, err := s.draftOf(ctx, s.Pool, p.id)
+	o := offered(all, w.ref)
+	if w.ref == "" {
+		o = chosenOffer(all, w.typed)
+	}
+	if v, left, lerr := s.left(ctx, pr, p, o, w); lerr != nil || left {
+		return opening{view: v}, lerr
+	}
+	if len(all) == 0 || (o == nil && w.ref != "") {
+		return say(msgFormGone()), nil
+	}
+	if m, werr := s.within(ctx, s.Pool, p, msgFull()); werr != nil || m.ID != "" {
+		return say(m), werr
+	}
+	next, gone, err := s.window(ctx, pr, all, o, w.ext)
+	if err != nil || gone {
+		return next, err
+	}
+	if w.drop != "" {
+		err = s.deleteDraft(ctx, s.Pool, p.id, w.drop)
+	}
+	return next, err
+}
+
+// window is the first page of o about the extension ext, the list of all to pick from without o, or that the form
+// is gone.
+func (s *Service) window(ctx context.Context, pr *i18n.Printer, all []offer, o *offer, ext string) (next opening, gone bool, err error) {
+	if o == nil {
+		return opening{view: pickView(pr, all, ext)}, false, nil
+	}
+	sh, err := s.sheet(ctx, s.Pool, o)
 	if err != nil {
-		return nil, nil, err
+		return opening{}, false, err
 	}
-	if d != nil {
-		sh, serr := s.sheetOf(ctx, s.Pool, d)
-		if serr != nil {
-			return nil, nil, serr
+	if sh == nil {
+		return opening{view: text(pr, msgFormGone())}, true, nil
+	}
+	m, err := s.first(ctx, pr, sh, ext)
+	return opening{modal: &m}, false, err
+}
+
+// left shows the draft p still has, with a button to start with o, nil any form, instead; false when there is none
+// whose form is offered but the one w deletes.
+func (s *Service) left(ctx context.Context, pr *i18n.Printer, p *person, o *offer, w wish) (v view, left bool, err error) {
+	ref := noForm
+	if o != nil {
+		ref = o.ref
+	}
+	err = s.inTx(ctx, func(q db.DBTX) error {
+		d, derr := s.draftOf(ctx, q, p.id)
+		if derr != nil || d == nil || d.id == w.drop {
+			return derr
 		}
-		if sh != nil {
-			v := cardView(pr, sh, d, core.Msg{})
-			return nil, &v, nil
+		if d, derr = s.lockDraft(ctx, q, p.id, d.id); derr != nil || d == nil {
+			return derr
 		}
-	}
-	if len(all) == 0 {
-		return nil, say(msgNoForms()), nil
-	}
-	m, err := s.within(ctx, s.Pool, p)
-	if err != nil {
-		return nil, nil, err
-	}
-	if m.ID != "" {
-		return nil, say(m), nil
-	}
-	return all, nil, nil
+		sh, derr := s.sheetOf(ctx, q, d)
+		if derr != nil || sh == nil {
+			return derr
+		}
+		left = true
+		v, derr = s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewLeft(), restart: withExtension(idPrefix+pathAnew+d.id+"/"+ref, w.ext)})
+		return derr
+	})
+	return v, left, err
 }
 
 // sheetOf is d's form; nil while it isn't offered.
@@ -472,13 +528,19 @@ func (s *Service) modalPage(e *handler.ModalEvent) error {
 	if err != nil {
 		return fmt.Errorf("store page: %w", err)
 	}
-	return answerModal(e, &v, "page")
+	return respond(e, e.Message, &v, "page")
 }
 
-// answerModal answers a modal with v: one opened from the member's own message changes that, and one from the
-// button staff posted leaves it.
-func answerModal(e *handler.ModalEvent, v *view, what string) error {
-	if e.Message != nil && e.Message.Flags.Has(discord.MessageFlagEphemeral) {
+// responder is an interaction on a message, or of a modal.
+type responder interface {
+	CreateMessage(mc discord.MessageCreate, opts ...rest.RequestOpt) error
+	UpdateMessage(mu discord.MessageUpdate, opts ...rest.RequestOpt) error
+}
+
+// respond answers e with v: one from the member's own message on changes that, and one from the button staff
+// posted leaves it.
+func respond(e responder, on *discord.Message, v *view, what string) error {
+	if on != nil && on.Flags.Has(discord.MessageFlagEphemeral) {
 		return answered(e.UpdateMessage(v.update()), what)
 	}
 	return answered(e.CreateMessage(v.create()), what)
@@ -487,7 +549,7 @@ func answerModal(e *handler.ModalEvent, v *view, what string) error {
 func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, id, ref string, data discord.ModalSubmitInteractionData) (view, error) {
 	store := func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
 		sh.take(d, data)
-		return s.keep(ctx, q, pr, p, sh, d)
+		return s.keep(ctx, q, pr, p, sh, d, lead{})
 	}
 	if id != noDraft {
 		return s.onDraft(ctx, pr, p, id, store)
@@ -516,10 +578,16 @@ func (s *Service) submitPage(ctx context.Context, pr *i18n.Printer, p *person, i
 	return v, err
 }
 
-// keep stores d as changed and shows what comes next.
-func (s *Service) keep(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+// lead is what a draft's message begins with.
+type lead struct {
+	line    core.Msg // in place of the line that it isn't sent yet; the zero Msg: that one
+	restart string   // the custom ID that deletes the draft and starts anew; "" none
+}
+
+// keep stores d as changed and shows it.
+func (s *Service) keep(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, l lead) (view, error) {
 	if d.size() > maxAnswers {
-		return text(pr, msgTooLong()), nil
+		return longView(pr, d, msgTooLong(), lead{}), nil
 	}
 	ok, err := s.putDraft(ctx, q, p.id, d)
 	if err != nil {
@@ -528,38 +596,18 @@ func (s *Service) keep(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pers
 	if !ok {
 		return text(pr, msgFull()), nil
 	}
-	return s.next(ctx, q, pr, p, sh, d)
+	return s.show(ctx, q, pr, p, sh, d, l)
 }
 
-// next is what follows d as it is: its card while a page is missing, likely duplicates the member
-// hasn't gone past, the preview.
-func (s *Service) next(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+// show is d as it is: the pages still to fill in, or else the one message before sending.
+func (s *Service) show(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, l lead) (view, error) {
+	if steps := sh.steps(d); unfinished(steps) {
+		return pagesView(pr, sh, d, steps, l), nil
+	}
 	en, err := s.entry(ctx, q, sh, d)
 	if err != nil {
 		return view{}, err
 	}
-	return s.nextAs(ctx, q, pr, p, sh, d, &en)
-}
-
-// nextAs is next for d filed as en.
-func (s *Service) nextAs(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, en *entry) (view, error) {
-	for _, st := range sh.steps(d) {
-		if !st.done() {
-			return cardView(pr, sh, d, core.Msg{}), nil
-		}
-	}
-	found, searched, err := s.duplicates(ctx, q, p.id, sh, d, en)
-	if err != nil {
-		return view{}, err
-	}
-	if len(found) > 0 && (d.passed == nil || *d.passed != en.title) {
-		return duplicatesView(pr, sh, d, found), nil
-	}
-	return s.preview(ctx, q, pr, p, sh, d, en.title, searched)
-}
-
-// preview renders d under title for the member to agree to.
-func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, title string, searched bool) (view, error) {
 	a, ok, err := readAccount(ctx, q, s.GuildID)
 	if err != nil {
 		return view{}, err
@@ -570,11 +618,19 @@ func (s *Service) preview(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *p
 	if merr := s.markDraft(ctx, q, p.id, d); merr != nil {
 		return view{}, merr
 	}
-	r, err := s.render(sh, d, title, &a, p.shown)
+	r, err := s.render(sh, d, en.title, &a, p.shown)
 	if err != nil {
-		return cardView(pr, sh, d, renderMsg(err)), nil
+		return longView(pr, d, renderMsg(err), l), nil
 	}
-	return previewView(pr, r, d, title, searched), nil
+	found, err := s.duplicates(ctx, q, p.id, sh, d, &en)
+	if err != nil {
+		return view{}, err
+	}
+	ask, err := s.question(ctx, q, sh, d)
+	if err != nil {
+		return view{}, err
+	}
+	return reviewView(pr, &review{rendered: r, draft: d, title: en.title, confirms: sh.form.Confirms(), found: found, ask: ask}, l), nil
 }
 
 // renderMsg is why an issue can't be written.
@@ -588,7 +644,7 @@ func renderMsg(err error) core.Msg {
 // duplicates are issues that may be about d's, filed as en: other members' of the same title, then the index's
 // for the typed title, as an added name's words would count among those an issue has to share;
 // closed ones last, and only as far back as the form shows them.
-func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft, en *entry) (found []Duplicate, searched bool, err error) {
+func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, sh *sheet, d *draft, en *entry) ([]Duplicate, error) {
 	look := Look{
 		Repo: sh.target.id, Title: strings.TrimSpace(strings.TrimPrefix(d.title, strings.TrimSpace(sh.form.Title))),
 		Body: en.written.Body, Limit: maxLook,
@@ -597,13 +653,13 @@ func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, 
 		after := s.stamp().Add(-sh.closedWithin)
 		look.ClosedAfter = &after
 	}
-	similar, searched, err := s.Index.Similar(ctx, q, &look)
+	similar, err := s.Index.Similar(ctx, q, &look)
 	if err != nil {
-		return nil, false, err //nolint:wrapcheck // named by the index
+		return nil, err //nolint:wrapcheck // named by the index
 	}
-	found, err = s.asKnown(ctx, q, user, sh.target.id, storable(en.written.Title), similar)
+	found, err := s.asKnown(ctx, q, user, sh.target.id, storable(en.written.Title), similar)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	open, closed := make([]Duplicate, 0, len(found)), []Duplicate(nil)
 	for _, f := range found {
@@ -615,11 +671,11 @@ func (s *Service) duplicates(ctx context.Context, q db.DBTX, user snowflake.ID, 
 		}
 	}
 	found = slices.Concat(open, closed)
-	return found[:min(len(found), maxDuplicate)], searched, nil
+	return found[:min(len(found), maxDuplicate)], nil
 }
 
 // asKnown are the issues indexed of repository repo as the bot knows them, after those that others than user
-// filed under title lately ("" none): what it closed or removed since the index saw it counts as that.
+// filed under title lately: what it closed or removed since the index saw it counts as that.
 func (s *Service) asKnown(ctx context.Context, q db.DBTX, user snowflake.ID, repo int64, title string, indexed []Duplicate) ([]Duplicate, error) {
 	numbers := make([]int32, len(indexed))
 	for i, f := range indexed {
@@ -652,64 +708,50 @@ func (s *Service) asKnown(ctx context.Context, q db.DBTX, user snowflake.ID, rep
 
 // buttonOpen opens a page of the draft.
 func (s *Service) buttonOpen(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	n, ok := numberVar(e, varPage)
+	return s.openPage(e, "page button", func(sh *sheet) int {
+		if !ok || n >= len(sh.pages) { // the form got shorter
+			return -1
+		}
+		return n
+	})
+}
+
+// buttonChange opens the draft to change it: its page, or the list of its pages.
+func (s *Service) buttonChange(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	return s.openPage(e, "change draft", func(sh *sheet) int {
+		if len(sh.pages) > 1 {
+			return -1
+		}
+		return 0
+	})
+}
+
+// openPage opens the page of the draft that which names, filled in; -1 the list of them.
+func (s *Service) openPage(e *handler.ComponentEvent, what string, which func(sh *sheet) int) error {
 	pr := s.Locales.ForInteraction(e.ComponentInteraction)
 	p := s.personOf(e.Ctx, e.User(), e.Member())
 	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
 	var modal *discord.ModalCreate
 	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(_ context.Context, _ db.DBTX, sh *sheet, d *draft) (view, error) {
-		n, ok := numberVar(e, varPage)
-		if !ok || n >= len(sh.pages) { // the form got shorter
-			return cardView(pr, sh, d, core.Msg{}), nil
+		if n := which(sh); n >= 0 {
+			m := s.modal(pr, sh, d, n, d.id)
+			modal = &m
+			return view{}, nil
 		}
-		m := s.modal(pr, sh, d, n, d.id)
-		modal = &m
-		return view{}, nil
+		if steps := sh.steps(d); unfinished(steps) {
+			return pagesView(pr, sh, d, steps, lead{}), nil
+		}
+		return partsView(pr, sh, d), nil
 	})
 	if err != nil {
-		return fmt.Errorf("open page: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	if modal != nil {
-		return answered(e.Modal(*modal), "page button")
+		return answered(e.Modal(*modal), what)
 	}
-	return answered(e.UpdateMessage(v.update()), "page button")
-}
-
-// buttonTitle opens the title the draft is filed under.
-func (s *Service) buttonTitle(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	pr := s.Locales.ForInteraction(e.ComponentInteraction)
-	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := s.bound(e.Ctx)
-	defer cancel()
-	var modal *discord.ModalCreate
-	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
-		en, err := s.entry(ctx, q, sh, d)
-		modal = new(titleModal(pr, d.id, en.title))
-		return view{}, err
-	})
-	if err != nil {
-		return fmt.Errorf("open title: %w", err)
-	}
-	if modal != nil {
-		return answered(e.Modal(*modal), "title button")
-	}
-	return answered(e.UpdateMessage(v.update()), "title button")
-}
-
-// modalTitle files the draft under the title submitted, as it is, and shows what comes next.
-func (s *Service) modalTitle(e *handler.ModalEvent) error {
-	pr := s.Locales.ForInteraction(e.ModalSubmitInteraction)
-	p := s.personOf(e.Ctx, e.User(), e.Member())
-	ctx, cancel := s.bound(e.Ctx)
-	defer cancel()
-	v, err := s.onDraft(ctx, pr, &p, e.Vars[varDraft], func(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (view, error) {
-		d.title, d.titleKept = storable(e.Data.Text(titleID)), true
-		return s.keep(ctx, q, pr, &p, sh, d)
-	})
-	if err != nil {
-		return fmt.Errorf("store title: %w", err)
-	}
-	return answered(e.UpdateMessage(v.update()), "title")
+	return answered(e.UpdateMessage(v.update()), what)
 }
 
 // numberVar is a number in the custom ID; false when it isn't one.
@@ -735,43 +777,27 @@ func (s *Service) change(e *handler.ComponentEvent, what string,
 	return answered(e.UpdateMessage(v.update()), what)
 }
 
-func (s *Service) buttonCard(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	return s.change(e, "edit draft", func(_ context.Context, _ db.DBTX, pr *i18n.Printer, _ *person, sh *sheet, d *draft) (view, error) {
-		return cardView(pr, sh, d, core.Msg{}), nil
-	})
-}
-
-// buttonNext goes on from a card whose pages are done.
+// buttonNext shows the draft as it is: back from its pages, or from an issue that isn't the same.
 func (s *Service) buttonNext(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	return s.change(e, "preview", s.next)
+	return s.change(e, "show draft", s.showPlain)
 }
 
-// buttonPass goes on past the duplicates shown.
-func (s *Service) buttonPass(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	return s.change(e, "file anyway", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
-		en, err := s.entry(ctx, q, sh, d)
-		if err != nil {
-			return view{}, err
-		}
-		if err := s.passDraft(ctx, q, p.id, d, en.title); err != nil {
-			return view{}, err
-		}
-		return s.nextAs(ctx, q, pr, p, sh, d, &en)
-	})
+func (s *Service) showPlain(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
+	return s.show(ctx, q, pr, p, sh, d, lead{})
 }
 
-// buttonThis ends the draft: the member's issue is there already.
+// buttonThis tells the member that theirs is there already. The draft stays, as they may have pressed it by mistake.
 func (s *Service) buttonThis(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	return s.change(e, "take duplicate", func(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft) (view, error) {
 		n, ok := numberVar(e, varNumber)
 		if !ok || n == 0 {
-			return cardView(pr, sh, d, core.Msg{}), nil
+			return s.showPlain(ctx, q, pr, p, sh, d)
 		}
-		return text(pr, msgAlready(issueLink(sh.target.name, n))), s.deleteDraft(ctx, q, p.id, d.id)
+		return sameView(pr, sh, d, n), nil
 	})
 }
 
-// buttonDrop discards the draft, whatever became of its form.
+// buttonDrop deletes the draft, whatever became of its form: a button of messages from before.
 func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	ctx, cancel := s.bound(e.Ctx)
 	defer cancel()
@@ -782,12 +808,12 @@ func (s *Service) buttonDrop(_ discord.ButtonInteractionData, e *handler.Compone
 	return answered(e.UpdateMessage(v.update()), "discard")
 }
 
-// submission is what a press of Submit came to.
+// submission is what a press of Send came to.
 type submission struct {
 	number   int64  // queued now, by this press
 	why      reason // it has to wait
 	again    bool   // queued by an earlier press: that one's message shows the rest
-	replaces bool   // view takes the place of the preview; else it is a message of its own
+	replaces bool   // view takes the place of the message; else it is a message of its own
 	view     view
 }
 
@@ -802,7 +828,7 @@ func (s *Service) buttonSend(_ discord.ButtonInteractionData, e *handler.Compone
 		var err error
 		sub, err = s.submit(ctx, q, pr, &p, e.Vars[varDraft], e.Vars[varHash])
 		if sub.number != 0 && err == nil {
-			s.addCard(sub.number, e.ComponentInteraction, pr, sub.why) // before the job can see the filing
+			s.addCard(sub.number, e.ComponentInteraction, pr, sub.why != "") // before the job can see the filing
 		}
 		return err
 	})
@@ -851,11 +877,15 @@ func (s *Service) submit(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *pe
 	if sh == nil {
 		return refuse(msgFormGone()), nil
 	}
-	r, v, err := s.agreed(ctx, q, pr, p, sh, d, hash)
-	if err != nil || r == nil {
+	r, same, err := s.agreed(ctx, q, p, sh, d, hash)
+	if err != nil {
+		return submission{}, err
+	}
+	if !same {
+		v, err := s.show(ctx, q, pr, p, sh, d, lead{line: msgReviewChanged()})
 		return submission{view: v, replaces: true}, err
 	}
-	if m, err := s.within(ctx, q, p); err != nil || m.ID != "" {
+	if m, err := s.within(ctx, q, p, msgFullKept()); err != nil || m.ID != "" {
 		return refuse(m), err
 	}
 	if m, rerr := s.repeated(ctx, q, r); rerr != nil || m.ID != "" {
@@ -876,7 +906,7 @@ func (s *Service) queue(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *per
 	if err := s.deleteDraft(ctx, q, p.id, d.id); err != nil {
 		return submission{}, err
 	}
-	return submission{number: d.number, why: why, replaces: true, view: text(pr, outcome(&filing{status: statusQueued, reason: why}))}, nil
+	return submission{number: d.number, why: why, replaces: true, view: text(pr, outcomeFor(&filing{status: statusQueued, reason: why}))}, nil
 }
 
 // repeated refuses an issue whose text was submitted before, whoever did.
@@ -905,37 +935,22 @@ func (s *Service) ended(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *per
 	return submission{again: true}, nil
 }
 
-// agreed is d rendered again; nil, with what to show instead, when it isn't what hash stands for.
-func (s *Service) agreed(ctx context.Context, q db.DBTX, pr *i18n.Printer, p *person, sh *sheet, d *draft, hash string) (*rendered, view, error) {
-	for _, st := range sh.steps(d) {
-		if !st.done() {
-			return nil, cardView(pr, sh, d, core.Msg{}), nil
-		}
+// agreed is d written again; false when it isn't what hash stands for any more.
+func (s *Service) agreed(ctx context.Context, q db.DBTX, p *person, sh *sheet, d *draft, hash string) (*rendered, bool, error) {
+	if d.number == 0 || unfinished(sh.steps(d)) {
+		return nil, false, nil
 	}
 	en, err := s.entry(ctx, q, sh, d)
 	if err != nil {
-		return nil, view{}, err
+		return nil, false, err
 	}
 	a, ok, err := readAccount(ctx, q, s.GuildID)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	r, err := s.render(sh, d, en.title, &a, p.shown)
 	if err != nil {
-		return nil, view{}, err
+		return nil, false, nil //nolint:nilerr // too long now: show says so
 	}
-	if !ok {
-		return nil, text(pr, msgFormGone()), nil
-	}
-	if d.number != 0 {
-		r, rerr := s.render(sh, d, en.title, &a, p.shown)
-		if rerr != nil {
-			return nil, cardView(pr, sh, d, renderMsg(rerr)), nil
-		}
-		if r.hash == hash {
-			return r, view{}, nil
-		}
-	}
-	_, searched, err := s.duplicates(ctx, q, p.id, sh, d, &en)
-	if err != nil {
-		return nil, view{}, err
-	}
-	v, err := s.preview(ctx, q, pr, p, sh, d, en.title, searched)
-	return nil, v, err
+	return r, r.hash == hash, nil
 }

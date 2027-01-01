@@ -88,7 +88,7 @@ type FormRef struct {
 	Form string // owner/name/file.yml, the repository in lower case; the natural key
 	// ClosedWithin is how far back closed issues are shown as possible duplicates; 0 only open ones.
 	ClosedWithin time.Duration
-	// ExtensionSearch has the member pick the extension the issue is about before the first page.
+	// ExtensionSearch asks the member which extension they mean when the one they typed isn't recognized.
 	ExtensionSearch bool
 }
 

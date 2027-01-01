@@ -23,6 +23,8 @@ const (
 	maxBytes = 256 << 10
 	// maxText bounds a label and a field's default, as Discord bounds a text input and a page.
 	maxText = 4000
+	// maxConfirmed bounds the boxes that are confirmed rather than asked, as Confirms gives them.
+	maxConfirmed = 1500
 )
 
 // Type is an element's type.
@@ -62,6 +64,9 @@ type Element struct {
 	Options     []Option
 	Default     int // a dropdown's preselected option, -1 none
 	Required    bool
+	// Confirmed: a group of boxes that isn't asked, as all of them have to be ticked. It is written ticked, so
+	// whoever sends the issue has to be shown them first (Form.Confirms).
+	Confirmed bool
 }
 
 // Option is a choice of a dropdown or a box of a checkboxes element.
@@ -149,6 +154,11 @@ func uncommented(s string) string {
 // Hidden reports whether e isn't asked: its label is only an HTML comment, so it keeps its default.
 func (e *Element) Hidden() bool {
 	return e.Label != "" && strings.TrimSpace(uncommented(e.Label)) == ""
+}
+
+// Asked reports whether the member answers e.
+func (e *Element) Asked() bool {
+	return e.Type != Markdown && e.Type != Upload && !e.Hidden() && !e.Confirmed
 }
 
 // wire is a form file. A key it doesn't name is ignored.
@@ -257,7 +267,44 @@ func Parse(src string) (*Form, error) {
 	if fields == 0 {
 		return nil, &Problem{Kind: Invalid}
 	}
+	f.confirm()
 	return f, nil
+}
+
+// confirm marks the groups that are confirmed: in the form's order those of required boxes only, as long as
+// they fit maxConfirmed together. It depends on the form alone, so the pages never change with an answer.
+func (f *Form) confirm() {
+	left := maxConfirmed
+	for i := range f.Elements {
+		e := &f.Elements[i]
+		if e.Type != Checkboxes || e.Hidden() || slices.ContainsFunc(e.Options, func(o Option) bool { return !o.Required }) {
+			continue
+		}
+		n := 0
+		for _, o := range e.Options {
+			n += length(confirmation(o)) + 1 // its line end
+		}
+		if n <= left {
+			e.Confirmed = true
+			left -= n
+		}
+	}
+}
+
+// confirmation is the box o as a line of a list, its text in full.
+func confirmation(o Option) string { return "• " + strings.Join(strings.Fields(o.Label), " ") }
+
+// Confirms are the boxes that whoever sends the issue confirms, a line each, in Markdown; "" for none.
+func (f *Form) Confirms() string {
+	var lines []string
+	for i := range f.Elements {
+		if f.Elements[i].Confirmed {
+			for _, o := range f.Elements[i].Options {
+				lines = append(lines, confirmation(o))
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // budget is how much of a file may still be read.

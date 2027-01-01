@@ -74,34 +74,38 @@ The forms are read from the repository, as GitHub's own page does, and offered o
 or renamed one starts off.
 
 - **Nothing is cut silently and nothing answered for the member.** A long option is numbered with its full text above it. A
-  box is never ticked. An extension the member picked is filled in with its language, both open to change (§5). One thing is
+  group of boxes that all have to be ticked isn't asked: it is shown in full right above *Send*, which confirms it, and written
+  ticked. The text is part of what the member agrees to (§5), and whether a group is asked depends on the form alone. Two things are
   added to what the member typed: the extension's name before the title, taken from the member's own answer and shown with the
-  typed title before *Submit* (§5). A form that can't be shown whole within Discord's limits isn't offered, and the page says
+  typed title, and the name of an extension the member picked, before what they typed for it (§5). A form that can't be shown whole within Discord's limits isn't offered, and the page says
   why.
 - A hidden element, whose label is only a comment, isn't asked and keeps its default.
 - What a form may contain is bounded before it is searched, since it comes from outside.
 
 ### 5. The member's way
 
-A form, its pages, likely duplicates if there are any, a preview, done.
+A form, one message, done (amended 2027-01-01). It is for somebody who reads nothing, doesn't know GitHub and stops as soon as something
+looks finished. So everything the bot works out stands in that one message and never is a step: which extension is meant, likely duplicates, what
+*Send* confirms, and the report. A screen that isn't the end says in its first line that nothing is sent. Nothing optional holds *Send* up, and no press
+loses what was typed.
 
-**On a form that staff say is about an existing extension, the member picks that first.** Typed by hand, a name or a language is
-often one that no extension is found by. The pick only fills in the first page: until that is submitted it travels in the
-buttons and nothing is stored, so another can be picked and a draft there is stays as it was. It is a switch per form, because a
-request for a new source may have the same field. Who doesn't find theirs goes on with an empty page. The version
-isn't filled in, since only the member knows theirs; the newest stands beside the field.
+**The extension is asked about only when the form's own field names none that is listed.** Typed by hand, a name is often one that no extension is found
+by. The message offers the closest ones; a pick puts the name before what was typed, so no version is lost, and ignoring the list is fine. A field
+that names several isn't asked about, since it may mean them all. It is a switch per form: on a request for something new, an unlisted name is the
+normal case, and a near one would be wrong. An earlier design had the member search for the extension before the form. Most typed a name that is found
+anyway, and had two screens more for it.
 
-**The preview is what is published.** *Submit* carries a hash of everything that will be sent and of the name choice. If
-anything has changed since, the new preview is shown instead. What is stored then is that text, so a setting changed later
-changes no waiting issue.
+**What was shown is what is published.** *Send* carries a hash of everything that will be sent and of the name choice. If
+anything has changed since, the message says that the report was not sent and shows it as it is now. What is stored then is that text, so a setting
+changed later changes no waiting issue.
 
 **The title is asked first, before the member has described anything**, and often doesn't say which extension it is about. So
 the extension's name is put before it when the form's own field names exactly one and the title doesn't. No word of the
-member's is replaced or removed, and a title the member sets in the preview is left alone. The preview, the issue and
+member's is replaced or removed. The message, the issue and
 the checks for the same title and text use the title that is filed. The search for likely duplicates uses the typed one: it
 takes issues that share half of a title's words, and those of the name would count.
 
-A member has one draft, kept for 48 hours. Its buttons are looked up with the presser's own ID, so nobody opens another's.
+A member has one draft, kept for 48 hours. One that isn't sent is shown to whoever starts another, with a button that deletes it. Its buttons are looked up with the presser's own ID, so nobody opens another's.
 
 ### 6. What is written
 
@@ -111,7 +115,7 @@ the first heading stand the filing's mark, 128 random bits in a comment, and its
 
 - **The reporter's name is left out by default**: on a public page it is indexed and outlives their stay. The number leads
   staff to the member. A server that shows it shows all that finds the member again: the server's name for them, the
-  username, the ID, which outlives a rename, and a link to the profile. The preview says so before *Submit*.
+  username, the ID, which outlives a rename, and a link to the profile. The message says so before *Send*.
 - **What members type is made harmless** with a zero-width space where something would act: mentions, references to issues
   and commits, commands to bots and workflows, and text that poses as another section of the form or as a filing's mark,
   which the search for an unclear one relies on (§9). A fenced code block is left alone but for commands and section
@@ -126,10 +130,10 @@ From the index `github` has anyway. Open issues come first, whatever matches bet
 names come before matches of the title alone, but after them when only the title names it, because an everyday word may read as
 an extension. Closed ones are shown only for a form that asks for them: they would take the few places from open ones.
 
-After a pick (§5) the extension's open issues are shown before the first page too, at most five, so that nobody describes a
-known problem for nothing. The end stays as it is: there the title counts, and can show one the first five left out.
+They stand in the one message, at most five. An open one has a button with which the member says it is theirs; that ends the way but keeps the
+report, as it may have been pressed by mistake. A closed one is a link only: it may be fixed, or come back.
 
-If the repository isn't in the index, the preview says that duplicates weren't checked.
+If the repository isn't in the index, staff see that on the dashboard. The member isn't told, as they can't do anything about it.
 
 ### 8. Abuse
 
@@ -155,7 +159,7 @@ A queue where staff approve each issue was considered and isn't built.
 - **What the server allows is asked again right before sending**, as an issue may have waited for days. The mode, the
   account's state and the server's limits hold it. A form switched off, a repository removed or another account connected
   fails it, with *Retry*. A block, having left the server or no longer being allowed to file ends it: the issue would be a
-  surprise by then. The member's own limits count at *Submit* only.
+  surprise by then. The member's own limits count at *Send* only.
 - What holds one issue holds no other, unless it concerns them all.
 
 ### 10. After filing

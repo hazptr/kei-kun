@@ -227,7 +227,7 @@ func knownIssues(ctx context.Context, q db.DBTX, guild, user snowflake.ID, repo 
 	}
 	out := make([]known, len(rows))
 	for i, r := range rows {
-		out[i] = known{Duplicate{Number: int(r.Issue), Title: r.Title, Closed: r.Closed, Reason: r.Reason}, r.SameTitle, r.Removed}
+		out[i] = known{Duplicate{Number: int(r.Issue), Title: r.Title, Closed: r.Closed}, r.SameTitle, r.Removed}
 	}
 	return out, nil
 }

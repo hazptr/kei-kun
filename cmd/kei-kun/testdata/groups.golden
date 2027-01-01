@@ -2614,23 +2614,6 @@
                   }
                 },
                 {
-                  "key": "language_fields",
-                  "kind": "string",
-                  "label": "Language fields",
-                  "help": "Issue form fields that name its language, filled in with the extension picked.",
-                  "choices": [],
-                  "optional": true,
-                  "maxLen": 302,
-                  "channelTypes": [],
-                  "naturalKey": false,
-                  "when": {
-                    "key": "match",
-                    "values": [
-                      "on"
-                    ]
-                  }
-                },
-                {
                   "key": "skip_labels",
                   "kind": "string",
                   "label": "Ignored labels",
@@ -3011,7 +2994,7 @@
                   "key": "extension_search",
                   "kind": "bool",
                   "label": "Extension search",
-                  "help": "The extension is picked first and filled in.",
+                  "help": "Members are asked when the extension isn't recognized.",
                   "choices": [],
                   "optional": false,
                   "maxLen": 0,

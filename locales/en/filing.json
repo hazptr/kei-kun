@@ -354,9 +354,9 @@
   },
   "settings.forms.extension_search.label": "Extension search",
   "@settings.forms.extension_search.label": {
-    "description": "Settings form: label of whether members search for and pick the extension before they fill in the issue form, per issue form."
+    "description": "Settings form: label of whether members are asked which extension they mean when the one they typed isn't recognized, per issue form."
   },
-  "settings.forms.extension_search.help": "The extension is picked first and filled in.",
+  "settings.forms.extension_search.help": "Members are asked when the extension isn't recognized.",
   "@settings.forms.extension_search.help": {
     "description": "Settings form: help under \"Extension search\"."
   },
@@ -437,31 +437,31 @@
   "@scope_only_search": {
     "description": "Dashboard search, never shown: other words people use for the list of members Can file, separated by commas. Write the words of your language, not a translation of these."
   },
-  "cmd.new": "File a GitHub issue",
+  "cmd.new": "Report a problem or ask for something",
   "@cmd.new": {
     "description": "Description of the slash command /issue new, at most 100 characters."
   },
-  "cmd.mine": "Issues you filed",
+  "cmd.mine": "See the reports you sent",
   "@cmd.mine": {
     "description": "Description of the slash command /issue mine, at most 100 characters."
   },
-  "opt.form": "Form",
+  "opt.form": "What kind of report",
   "@opt.form": {
     "description": "Description of the option form of /issue new, at most 100 characters."
   },
-  "opt.extension": "Extension",
+  "opt.extension": "The extension it is about",
   "@opt.extension": {
     "description": "Description of the option extension of /issue new, the extension the issue is about, at most 100 characters."
   },
-  "off": "Off.",
+  "off": "Nobody can send reports right now. Try again later.",
   "@off": {
     "description": "Discord, /issue new: answer while filing issues is off."
   },
-  "not_allowed": "Not allowed.",
+  "not_allowed": "You can't send reports here right now.",
   "@not_allowed": {
     "description": "Discord, /issue new: answer to a member who may not file issues."
   },
-  "account_too_new": "Your Discord account is too new. You can file {when}.",
+  "account_too_new": "Your Discord account is too new to send reports. Try again {when}.",
   "@account_too_new": {
     "description": "Discord, /issue new: refusal; {when} is a Discord timestamp such as \"in 3 hours\".",
     "placeholders": {
@@ -470,7 +470,7 @@
       }
     }
   },
-  "member_too_new": "You joined too recently. You can file {when}.",
+  "member_too_new": "You joined this server too recently. Try again {when}.",
   "@member_too_new": {
     "description": "Discord, /issue new: refusal; {when} is a Discord timestamp such as \"in 3 hours\".",
     "placeholders": {
@@ -479,7 +479,7 @@
       }
     }
   },
-  "member_limit": "Limit: {max, number} in 24 hours. Next {when}.",
+  "member_limit": "You have sent {max, plural, one {# report} other {# reports}} in 24 hours, that's the most. You can send another one {when}.",
   "@member_limit": {
     "description": "Discord, /issue new: refusal: the member filed as many issues as allowed; {when} is a Discord timestamp such as \"in 3 hours\".",
     "placeholders": {
@@ -491,35 +491,35 @@
       }
     }
   },
-  "full": "Full. Try again later.",
+  "full": "Too many reports are waiting right now. Try again in an hour.",
   "@full": {
-    "description": "Discord, /issue new: refusal: too many issues are being written or sent."
+    "description": "Discord, filing an issue: refusal before anything was written: too many issues are being written or sent."
   },
-  "no_forms": "No forms.",
-  "@no_forms": {
-    "description": "Discord, /issue new: answer while no issue form is offered."
+  "full_kept": "Too many reports are waiting right now. Yours is kept: try again in an hour.",
+  "@full_kept": {
+    "description": "Discord, filing an issue: answer to the button Send: too many issues wait to be sent. What the member wrote is kept."
   },
-  "form_gone": "Form not available.",
+  "form_gone": "This kind of report isn't available any more. Please ask the staff.",
   "@form_gone": {
-    "description": "Discord, /issue new: answer when the issue form isn't offered any more."
+    "description": "Discord, filing an issue: answer when the issue form, or every form, isn't offered any more."
   },
-  "draft_gone": "Draft expired.",
+  "draft_gone": "This report is too old and was deleted. Please start again.",
   "@draft_gone": {
     "description": "Discord, /issue new: answer to a button of a draft that is gone."
   },
-  "discarded": "Discarded.",
+  "discarded": "Your report was deleted. Nothing was sent.",
   "@discarded": {
     "description": "Discord, /issue new: the draft was discarded."
   },
-  "too_long": "Too long.",
+  "too_long": "Your report is too long. Press Change something and make it shorter.",
   "@too_long": {
-    "description": "Discord, /issue new: the issue is longer than GitHub takes."
+    "description": "Discord, filing an issue: the issue is longer than GitHub takes. \"Change something\" is the button below (button.change)."
   },
-  "title_too_long": "Title too long.",
+  "title_too_long": "Your title is too long. Press Change something and make it shorter.",
   "@title_too_long": {
-    "description": "Discord, /issue new: the title is longer than GitHub takes."
+    "description": "Discord, filing an issue: the title is longer than GitHub takes. \"Change something\" is the button below (button.change)."
   },
-  "already": "Already reported: {link}",
+  "already": "This was already reported: {link} You don't have to do anything.",
   "@already": {
     "description": "Discord, /issue new: {link} is the issue that is there.",
     "placeholders": {
@@ -528,143 +528,144 @@
       }
     }
   },
-  "already_waiting": "Already reported, waiting to be filed.",
+  "already_waiting": "This was already reported and will be sent soon. You don't have to do anything.",
   "@already_waiting": {
     "description": "Discord, /issue new: the same text was submitted and isn't on GitHub yet."
   },
-  "pick_form": "Form",
+  "pick_form": "What do you want to do? Pick one from the list.",
   "@pick_form": {
-    "description": "Discord, /issue new: placeholder of the select that picks the issue form."
+    "description": "Discord, filing an issue: message above the list of issue forms."
   },
-  "pick_extension": "Extension",
-  "@pick_extension": {
-    "description": "Discord, /issue new: label of the field that searches for the extension the issue is about, and placeholder of the select with those found."
+  "pick_one": "Pick one",
+  "@pick_one": {
+    "description": "Discord, filing an issue: placeholder of the list of issue forms."
   },
-  "extension_none": "Not found.",
-  "@extension_none": {
-    "description": "Discord, /issue new: the search for an extension found none, or the one picked is no longer listed."
+  "field_title": "Title",
+  "@field_title": {
+    "description": "Discord, /issue new: label of the issue's title in the form."
   },
-  "known_title": "Known issues: {name}",
-  "@known_title": {
-    "description": "Discord, /issue new: title of the list of open issues about the extension picked, shown before the form.",
+  "field_title_help": "One short line: what is wrong, or what do you want?",
+  "@field_title_help": {
+    "description": "Discord, filing an issue: description of the title's field, at most 100 characters."
+  },
+  "pages.left": "**Not finished yet: {done, number} of {all, number} parts done.** Press the green button to go on.",
+  "@pages.left": {
+    "description": "Discord, filing an issue: after a window of a form of several; keep the Markdown. The green button is button.next.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "all": {
+        "type": "int"
+      }
+    }
+  },
+  "pages.missing": "**Something is missing: {question}.** Press the green button and fill it in.",
+  "@pages.missing": {
+    "description": "Discord, filing an issue: after a window with a required answer missing; keep the Markdown. {question} is the form's own. The green button is button.fill.",
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "pick_part": "Which part do you want to change?",
+  "@pick_part": {
+    "description": "Discord, filing an issue: above a button for each window of the form."
+  },
+  "button.next": "Next questions",
+  "@button.next": {
+    "description": "Discord, filing an issue: button that opens the next window to fill in, at most 80 characters."
+  },
+  "button.fill": "Fill it in",
+  "@button.fill": {
+    "description": "Discord, filing an issue: button that opens the window where an answer is missing, at most 80 characters."
+  },
+  "button.page": "Change part {n, number}",
+  "@button.page": {
+    "description": "Discord, filing an issue: button that opens a window that is filled in, at most 80 characters.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "button.part": "{n, number}: {question}",
+  "@button.part": {
+    "description": "Discord, filing an issue: button that opens a window of the form; {question} is the first one in it.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "button.back": "Back",
+  "@button.back": {
+    "description": "Discord, filing an issue: button that goes back to the message before sending, at most 80 characters."
+  },
+  "review.unsent": "**Almost done. Your report is NOT sent yet.**",
+  "@review.unsent": {
+    "description": "Discord, filing an issue: first line of the message before sending; keep the Markdown."
+  },
+  "review.picked": "**Got it: {name}. Your report is NOT sent yet.**",
+  "@review.picked": {
+    "description": "Discord, filing an issue: first line of the message before sending, once the member picked the extension {name}; keep the Markdown.",
     "placeholders": {
       "name": {
         "type": "String"
       }
     }
   },
-  "newest": "Newest: {version}",
-  "@newest": {
-    "description": "Discord, /issue new: description of the form's field for the extension, once one is picked: its newest version.",
+  "review.changed": "**Your report was NOT sent, because something in it changed. Check it again, then press Send.**",
+  "@review.changed": {
+    "description": "Discord, filing an issue: first line of the message before sending, when Send was pressed on one that is out of date; keep the Markdown. \"Send\" is button.send."
+  },
+  "review.left": "**You still have a report that is NOT sent.** Send it, or start a new one.",
+  "@review.left": {
+    "description": "Discord, filing an issue: first line when the member starts a report and has one that isn't sent; keep the Markdown."
+  },
+  "review.more": "… the rest is in {file}",
+  "@review.more": {
+    "description": "Discord, filing an issue: end of a text that is cut; the whole is attached as {file}.",
     "placeholders": {
-      "version": {
+      "file": {
         "type": "String"
       }
     }
   },
-  "newest_after": "{text} · Newest: {version}",
-  "@newest_after": {
-    "description": "As newest, after the field's own description from the repository's form.",
+  "review.extension": "**Did you mean one of these extensions?**\nYou wrote: {typed}. Pick yours in the list below. Not there? Just go on.",
+  "@review.extension": {
+    "description": "Discord, filing an issue: above the list of extensions with a name like the one the member typed; keep the Markdown.",
     "placeholders": {
-      "text": {
-        "type": "String"
-      },
-      "version": {
+      "typed": {
         "type": "String"
       }
     }
   },
-  "field_title": "Title",
-  "@field_title": {
-    "description": "Discord, /issue new: label of the issue's title in the form."
+  "pick_extension": "Pick your extension",
+  "@pick_extension": {
+    "description": "Discord, filing an issue: placeholder of the list of extensions."
   },
-  "page.done": "Page {n, number}: done",
-  "@page.done": {
-    "description": "Discord, /issue new: state of a page of the form.",
+  "review.same": "**Is one of these the same as yours?**\nIf yes, press its button below. If not, just go on.\n{issues}",
+  "@review.same": {
+    "description": "Discord, filing an issue: likely duplicates; keep the Markdown. {issues} is a line for each (duplicate, duplicate_closed).",
     "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "page.open": "Page {n, number}: open",
-  "@page.open": {
-    "description": "Discord, /issue new: state of a page of the form that isn't filled in yet.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "page.missing": "Page {n, number}: {missing, plural, one {# missing} other {# missing}}",
-  "@page.missing": {
-    "description": "Discord, /issue new: state of a page of the form with {missing} required answers missing.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      },
-      "missing": {
-        "type": "int"
-      }
-    }
-  },
-  "button.page": "Page {n, number}",
-  "@button.page": {
-    "description": "Discord, /issue new: button that opens a page of the form.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "button.continue": "Continue",
-  "@button.continue": {
-    "description": "Discord, /issue new: button that opens the next page to fill in."
-  },
-  "button.search": "Search again",
-  "@button.search": {
-    "description": "Discord, /issue new: button that searches for another extension."
-  },
-  "button.unlisted": "Not listed",
-  "@button.unlisted": {
-    "description": "Discord, /issue new: button that opens the empty form when the extension isn't among those found."
-  },
-  "button.preview": "Preview",
-  "@button.preview": {
-    "description": "Discord, /issue new: button that shows the issue as it will be filed."
-  },
-  "button.discard": "Discard",
-  "@button.discard": {
-    "description": "Discord, /issue new: button that deletes the draft."
-  },
-  "button.this": "This one: {number}",
-  "@button.this": {
-    "description": "Discord, /issue new: button on a likely duplicate: it is the member's issue; {number} is like #123.",
-    "placeholders": {
-      "number": {
+      "issues": {
         "type": "String"
       }
     }
   },
-  "button.anyway": "File anyway",
-  "@button.anyway": {
-    "description": "Discord, /issue new: button that goes on although there are likely duplicates."
-  },
-  "button.submit": "Submit",
-  "@button.submit": {
-    "description": "Discord, /issue new: button that files the issue."
-  },
-  "button.edit": "Edit",
-  "@button.edit": {
-    "description": "Discord, /issue new: button that goes back to the form's pages."
-  },
-  "button.title": "Edit title",
-  "@button.title": {
-    "description": "Discord, /issue new: button that changes the title the issue is filed under, and the title of the form it opens."
-  },
-  "duplicates.title": "Possible duplicates",
-  "@duplicates.title": {
-    "description": "Discord, /issue new: heading of the list of issues that may be about the same."
+  "review.same_closed": "**Is one of these the same as yours?**\nThey are closed already. If yours is different or it still happens, just go on.\n{issues}",
+  "@review.same_closed": {
+    "description": "Discord, filing an issue: as review.same, when all of them are closed: there are no buttons.",
+    "placeholders": {
+      "issues": {
+        "type": "String"
+      }
+    }
   },
   "duplicate": "{link} {title}",
   "@duplicate": {
@@ -678,14 +679,11 @@
       }
     }
   },
-  "duplicate_closed": "{link} {title} ({reason, select, completed {closed as completed} not_planned {closed as not planned} other {closed}})",
+  "duplicate_closed": "{link} {title} (closed)",
   "@duplicate_closed": {
-    "description": "Discord, /issue new: a likely duplicate that is closed. {reason} is GitHub's; other: a duplicate, or not known.",
+    "description": "Discord, filing an issue: a likely duplicate that is closed.",
     "placeholders": {
       "link": {
-        "type": "String"
-      },
-      "reason": {
         "type": "String"
       },
       "title": {
@@ -693,22 +691,40 @@
       }
     }
   },
-  "preview.public": "Public on GitHub, posted by @{login}.",
-  "@preview.public": {
-    "description": "Discord, /issue new: line of the preview; {login} is the project's GitHub account.",
+  "button.same": "Same as {number}",
+  "@button.same": {
+    "description": "Discord, filing an issue: button on a likely duplicate, at most 80 characters: it is the same as the member's; {number} is like #123.",
     "placeholders": {
-      "login": {
+      "number": {
         "type": "String"
       }
     }
   },
-  "preview.unnamed": "Your name: not shown.",
-  "@preview.unnamed": {
-    "description": "Discord, /issue new: line of the preview."
+  "review.confirm": "**By pressing Send you confirm:**\n{boxes}",
+  "@review.confirm": {
+    "description": "Discord, filing an issue: what the form's checkboxes say, which aren't asked; keep the Markdown. {boxes} is a line for each. \"Send\" is button.send.",
+    "placeholders": {
+      "boxes": {
+        "type": "String"
+      }
+    }
   },
-  "preview.named": "Shown to everyone: your name {name}, username {username}, Discord ID and a link to your profile.",
-  "@preview.named": {
-    "description": "Discord, /issue new: line of the preview; {name} is what the server calls the member.",
+  "review.public": "Everyone on the internet can read your report. It is posted on GitHub by {account}.",
+  "@review.public": {
+    "description": "Discord, filing an issue: {account} is the project's GitHub account.",
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "review.unnamed": "Your name isn't shown.",
+  "@review.unnamed": {
+    "description": "Discord, filing an issue: comes after review.public."
+  },
+  "review.named": "Everyone also sees your name {name}, your username {username}, your Discord ID and a link to your profile.",
+  "@review.named": {
+    "description": "Discord, filing an issue: comes after review.public; {name} is what the server calls the member.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -718,64 +734,105 @@
       }
     }
   },
-  "preview.typed": "Your title: {title}",
-  "@preview.typed": {
-    "description": "Discord, /issue new: line of the preview when the issue is filed under another title; {title} is the one the member typed.",
+  "review.discord_files": "Links to files on Discord stop working after a while.",
+  "@review.discord_files": {
+    "description": "Discord, filing an issue: when the text holds such a link."
+  },
+  "review.typed": "Your title was: {title}",
+  "@review.typed": {
+    "description": "Discord, filing an issue: when the issue gets another title than {title}, the one the member typed.",
     "placeholders": {
       "title": {
         "type": "String"
       }
     }
   },
-  "preview.discord_files": "Discord file links expire.",
-  "@preview.discord_files": {
-    "description": "Discord, /issue new: line of the preview when the text holds a link to a file on Discord."
+  "review.ready": "**Everything right? Press the green Send button.**",
+  "@review.ready": {
+    "description": "Discord, filing an issue: last line of the message before sending; keep the Markdown. \"Send\" is button.send."
   },
-  "preview.unsearched": "Duplicates: not checked. [Search]({url})",
-  "@preview.unsearched": {
-    "description": "Discord, /issue new: line of the preview when likely duplicates couldn't be looked for; keep the link's Markdown.",
-    "placeholders": {
-      "url": {
-        "type": "String"
-      }
-    }
+  "button.send": "Send",
+  "@button.send": {
+    "description": "Discord, filing an issue: button that files the issue, at most 80 characters."
   },
-  "preview.more": "… {n, plural, one {# more character} other {# more characters}} in {file}",
-  "@preview.more": {
-    "description": "Discord, /issue new: end of a text that is cut; the whole is attached as {file}.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      },
-      "file": {
-        "type": "String"
-      }
-    }
+  "button.change": "Change something",
+  "@button.change": {
+    "description": "Discord, filing an issue: button that opens the form again with what the member wrote, at most 80 characters."
   },
-  "preview.repository": "Repository",
-  "@preview.repository": {
-    "description": "Discord, /issue new: field of the preview: the GitHub repository."
+  "button.anew": "Delete it and start a new one",
+  "@button.anew": {
+    "description": "Discord, filing an issue: button that deletes the report that isn't sent and starts another, at most 80 characters."
   },
-  "preview.labels": "Labels",
-  "@preview.labels": {
-    "description": "Discord, /issue new: field of the preview: the issue's labels."
-  },
-  "result.sending": "Sending.",
-  "@result.sending": {
-    "description": "Discord: state of an issue a member submitted: it is on its way to GitHub."
-  },
-  "result.filed": "Filed: {link}",
-  "@result.filed": {
-    "description": "Discord: state of an issue a member submitted; {link} is the issue.",
+  "same": "Good, somebody already reported that: {link}\nYou're done. You don't have to send yours.",
+  "@same": {
+    "description": "Discord, filing an issue: the member pressed \"Same as\" (button.same).",
     "placeholders": {
       "link": {
         "type": "String"
       }
     }
   },
+  "button.different": "No, mine is different",
+  "@button.different": {
+    "description": "Discord, filing an issue: button that goes back from \"same\" to the message before sending, at most 80 characters."
+  },
+  "told.sending": "Sending your report. This takes a few seconds.",
+  "@told.sending": {
+    "description": "Discord, filing an issue: after the button Send."
+  },
+  "told.filed": "**Sent. Thank you!** Here is your report: {link}\nYou don't have to do anything else.",
+  "@told.filed": {
+    "description": "Discord, filing an issue: the issue is on GitHub; also as a direct message. Keep the Markdown.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "told.waiting": "**Your report is saved and will be sent by itself.** You don't have to do anything. You'll get a message when it is sent.",
+  "@told.waiting": {
+    "description": "Discord, filing an issue: the issue can't be sent yet. Keep the Markdown."
+  },
+  "told.failed": "**Your report was NOT sent:** {reason} Please tell the staff.",
+  "@told.failed": {
+    "description": "Discord, filing an issue: also as a direct message. Keep the Markdown. {reason} is one of why.*.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
+  "why.expired": "it had to wait for more than 14 days.",
+  "@why.expired": {
+    "description": "Discord, filing an issue: why an issue wasn't sent, after told.failed or mine.failed."
+  },
+  "why.left": "you left the server.",
+  "@why.left": {
+    "description": "Discord, filing an issue: why an issue wasn't sent, after told.failed or mine.failed."
+  },
+  "why.not_allowed": "you can't send reports here right now.",
+  "@why.not_allowed": {
+    "description": "Discord, filing an issue: why an issue wasn't sent, after told.failed or mine.failed."
+  },
+  "why.form_off": "this kind of report isn't available any more.",
+  "@why.form_off": {
+    "description": "Discord, filing an issue: why an issue wasn't sent, after told.failed or mine.failed."
+  },
+  "why.github": "it couldn't be posted on GitHub.",
+  "@why.github": {
+    "description": "Discord, filing an issue: why an issue wasn't sent, after told.failed or mine.failed."
+  },
+  "queue_full": "Full. Try again later.",
+  "@queue_full": {
+    "description": "Dashboard, filed issues: answer to Retry: too many issues wait to be sent."
+  },
+  "result.sending": "Sending.",
+  "@result.sending": {
+    "description": "Dashboard: state of an issue a member submitted: it is on its way to GitHub."
+  },
   "result.waiting": "Waiting: {reason}",
   "@result.waiting": {
-    "description": "Discord: state of an issue a member submitted that can't be sent yet; {reason} is a short sentence.",
+    "description": "Dashboard: state of an issue a member submitted that can't be sent yet; {reason} is a short sentence.",
     "placeholders": {
       "reason": {
         "type": "Msg"
@@ -784,7 +841,7 @@
   },
   "result.failed": "Not filed: {reason}",
   "@result.failed": {
-    "description": "Discord: state of an issue a member submitted that failed; {reason} is a short sentence.",
+    "description": "Dashboard: state of an issue a member submitted that failed; {reason} is a short sentence.",
     "placeholders": {
       "reason": {
         "type": "Msg"
@@ -793,63 +850,85 @@
   },
   "result.expired": "Not filed: waited 14 days.",
   "@result.expired": {
-    "description": "Discord: state of an issue a member submitted that couldn't be sent for 14 days."
+    "description": "Dashboard: state of an issue a member submitted that couldn't be sent for 14 days."
   },
   "reason.off": "filing is off.",
   "@reason.off": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.account": "GitHub account not connected.",
   "@reason.account": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.target": "repository unavailable.",
   "@reason.target": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.limit": "server limit reached.",
   "@reason.limit": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.github": "GitHub isn't answering.",
   "@reason.github": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.checking": "checking whether GitHub has it.",
   "@reason.checking": {
-    "description": "Discord and dashboard: why an issue waits, after \"Waiting:\"."
+    "description": "Dashboard: why an issue waits, after \"Waiting:\"."
   },
   "reason.unclear": "no clear answer from GitHub.",
   "@reason.unclear": {
-    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+    "description": "Dashboard: why an issue wasn't filed, after \"Not filed:\"."
   },
   "reason.form_off": "form switched off.",
   "@reason.form_off": {
-    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+    "description": "Dashboard: why an issue wasn't filed, after \"Not filed:\"."
   },
   "reason.target_gone": "repository disconnected.",
   "@reason.target_gone": {
-    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+    "description": "Dashboard: why an issue wasn't filed, after \"Not filed:\"."
   },
   "reason.other_account": "GitHub account changed.",
   "@reason.other_account": {
-    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+    "description": "Dashboard: why an issue wasn't filed, after \"Not filed:\"."
   },
   "reason.refused": "refused by GitHub.",
   "@reason.refused": {
-    "description": "Discord and dashboard: why an issue wasn't filed, after \"Not filed:\"."
+    "description": "Dashboard: why an issue wasn't filed, after \"Not filed:\"."
   },
-  "mine.title": "Your issues",
+  "mine.title": "Your reports",
   "@mine.title": {
     "description": "Discord, /issue mine: heading of the member's issues."
   },
-  "mine.none": "No issues.",
+  "mine.none": "You haven't sent any reports.",
   "@mine.none": {
     "description": "Discord, /issue mine: answer without any."
   },
+  "mine.filed": "Sent: {link}",
+  "@mine.filed": {
+    "description": "Discord, /issue mine: state of an issue.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "mine.waiting": "Waiting. It will be sent by itself.",
+  "@mine.waiting": {
+    "description": "Discord, /issue mine: state of an issue."
+  },
+  "mine.failed": "Not sent: {reason}",
+  "@mine.failed": {
+    "description": "Discord, /issue mine: state of an issue; {reason} is one of why.*.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
   "mine.row": "{title}: {state} {when}",
   "@mine.row": {
-    "description": "Discord, /issue mine: an issue of the member's; {state} is like \"Filed: owner/name#12\", {when} a Discord timestamp such as \"2 days ago\".",
+    "description": "Discord, /issue mine: an issue of the member's; {state} is like \"Sent: owner/name#12\", {when} a Discord timestamp such as \"2 days ago\".",
     "placeholders": {
       "title": {
         "type": "String"
@@ -1032,10 +1111,6 @@
   "@reason.not_allowed": {
     "description": "Dashboard, after \"Not filed: \": the member may not file issues any more. Staff only."
   },
-  "reason.you_not_allowed": "you can't file issues now.",
-  "@reason.you_not_allowed": {
-    "description": "Discord, after \"Not filed: \", to the member: they may not file issues any more, also when they are blocked, which it doesn't say."
-  },
   "button.start": "File an issue",
   "@button.start": {
     "description": "Discord: button of a public message; it opens the form of a GitHub issue."
@@ -1162,7 +1237,7 @@
       }
     }
   },
-  "privacy.seen": "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the preview shows them. You see all of it before you send it.",
+  "privacy.seen": "An issue you file with the bot is published on GitHub, with your Discord name, username, ID and profile link if the message before sending says so. You see all of it before you send it.",
   "@privacy.seen": {
     "description": "Public privacy page, under who sees it."
   },
@@ -1177,7 +1252,12 @@
   "privacy.draft.until": "{time} after you last changed it",
   "@privacy.draft.until": {
     "description": "Public privacy page, table of what is kept, column How long: how long an unfinished issue is kept.",
-    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+    "placeholders": {
+      "time": {
+        "type": "Duration",
+        "format": "long"
+      }
+    }
   },
   "privacy.text.what": "The text of an issue you filed with the bot",
   "@privacy.text.what": {
@@ -1190,7 +1270,12 @@
   "privacy.text.until": "{time} after it was sent or dropped",
   "@privacy.text.until": {
     "description": "Public privacy page, table of what is kept, column How long: how long the text of a filed issue is kept.",
-    "placeholders": { "time": { "type": "Duration", "format": "long" } }
+    "placeholders": {
+      "time": {
+        "type": "Duration",
+        "format": "long"
+      }
+    }
   },
   "privacy.filed.what": "That you filed an issue: when, its title, what became of it, whether it was fixed, and which staff acted on it",
   "@privacy.filed.what": {

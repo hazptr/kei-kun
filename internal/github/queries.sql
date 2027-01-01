@@ -244,7 +244,7 @@ WITH words AS (
     FROM unnest(to_tsvector('simple', sqlc.arg(title)::text))
     WHERE length(lexeme) >= 3
 )
-SELECT i.number, i.title, i.state, i.state_reason
+SELECT i.number, i.title, i.state
 FROM github_items i, words w
 WHERE i.guild_id = $1 AND i.repo = $2 AND NOT i.is_pr
   AND (i.state = 'open' OR i.closed_at > sqlc.narg(closed_after)::timestamptz)

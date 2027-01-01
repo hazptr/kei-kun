@@ -42,15 +42,15 @@ type card struct {
 	token string
 	pr    *i18n.Printer
 	since time.Time
-	ready bool   // Discord has the answer, so it can be edited
-	shown reason // why it says the filing waits
+	ready bool // Discord has the answer, so it can be edited
+	waits bool // it says that the filing waits
 }
 
 // addCard registers the message about filing number before anything can happen to it.
-func (s *Service) addCard(number int64, i discord.Interaction, pr *i18n.Printer, shown reason) {
+func (s *Service) addCard(number int64, i discord.Interaction, pr *i18n.Printer, waits bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cards[number] = &card{app: i.ApplicationID(), token: i.Token(), pr: pr, since: s.Now(), shown: shown}
+	s.cards[number] = &card{app: i.ApplicationID(), token: i.Token(), pr: pr, since: s.Now(), waits: waits}
 }
 
 // readyCard notes that Discord has the message; dropCard that it doesn't, or isn't needed.
@@ -81,7 +81,7 @@ func (s *Service) cardOf(number int64) (c card, ok, pending bool) {
 }
 
 // tellStep tells members and the mod log what became of filings, each once, and members whose card
-// can still be edited why theirs waits.
+// can still be edited that theirs waits.
 func (s *Service) tellStep(ctx context.Context) (time.Time, error) {
 	rows, err := listUntold(ctx, s.Pool, s.GuildID, s.stamp(), maxUntold)
 	if err != nil {
@@ -152,7 +152,7 @@ func nonceOf(f *untold) string {
 	return "f" + strconv.FormatInt(f.number, 36) + "-" + strconv.FormatInt(f.finished.UnixMilli(), 36)
 }
 
-// tellWaiting shows on the cards why their filings wait, and forgets those too old to edit.
+// tellWaiting shows on the cards that their filings wait, and forgets those too old to edit.
 func (s *Service) tellWaiting(ctx context.Context) error {
 	s.mu.Lock()
 	maps.DeleteFunc(s.cards, func(_ int64, c *card) bool { return s.Now().Sub(c.since) >= cardFor })
@@ -166,15 +166,14 @@ func (s *Service) tellWaiting(ctx context.Context) error {
 		return err
 	}
 	for _, n := range numbers {
-		r, waits := why[n]
 		c, ok, _ := s.cardOf(n)
-		if !waits || !ok || c.shown == r {
+		if why[n] == "" || !ok || c.waits {
 			continue
 		}
-		s.editCard(ctx, &c, waitingView(c.pr, r))
+		s.editCard(ctx, &c, text(c.pr, msgToldWaiting()))
 		s.mu.Lock()
 		if have := s.cards[n]; have != nil {
-			have.shown = r // also after a failure: the outcome is what matters
+			have.waits = true // also after a failure: the outcome is what matters
 		}
 		s.mu.Unlock()
 	}

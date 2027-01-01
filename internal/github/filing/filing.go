@@ -125,7 +125,6 @@ type Duplicate struct {
 	Number int
 	Title  string
 	Closed bool
-	Reason string // GitHub's state_reason of a closed one; "" unknown
 }
 
 // Look is what likely duplicates are looked for by.
@@ -133,7 +132,6 @@ type Look struct {
 	Repo  int64
 	Title string
 	Body  string // as it would be filed; "" when it can't be written
-	Pkg   string // the extension it is about, whatever Title and Body name; "" unknown
 	// ClosedAfter is since when closed ones count; nil for open ones only.
 	ClosedAfter *time.Time
 	Limit       int
@@ -142,26 +140,28 @@ type Look struct {
 // Index finds likely duplicates among the issues the bot indexes (the github module's).
 type Index interface {
 	// Similar are the repository's issues that l may repeat, the best first: those whose title shares words
-	// with l's and open ones about the same extension, closed ones last. searched is false when the repository
-	// can't be searched.
-	Similar(ctx context.Context, q db.DBTX, l *Look) (found []Duplicate, searched bool, err error)
+	// with l's and open ones about the same extension, closed ones last; none when the repository can't be
+	// searched.
+	Similar(ctx context.Context, q db.DBTX, l *Look) ([]Duplicate, error)
 	// Extension is the name of the one extension the repository's form fields name in l's body, when l's title
 	// doesn't name it; "" otherwise, and where the repository can't be searched or its issues aren't tied to
 	// extensions.
 	Extension(ctx context.Context, q db.DBTX, l *Look) (string, error)
-	// Fields are which of a form's headings the repository's settings name for the extension and for its
-	// language; -1 for none, and where its issues aren't tied to extensions.
-	Fields(ctx context.Context, q db.DBTX, repo int64, headings []string) (extension, language int, err error)
+	// Field is which of a form's headings the repository's settings name for the extension; -1 for none, and where
+	// its issues aren't tied to extensions.
+	Field(ctx context.Context, q db.DBTX, repo int64, headings []string) (int, error)
+	// Names reports whether text names extensions: one, or several.
+	Names(text string) bool
 	// Unsearched is why repository repo can't be searched; the zero Msg when it can.
 	Unsearched(ctx context.Context, q db.DBTX, repo int64) (core.Msg, error)
 }
 
 // extensions is the extension index (extindex.Service).
 type extensions interface {
-	Configured() (n int, valid bool)
 	Filter() extindex.Filter
 	Search(ctx context.Context, q db.DBTX, in extindex.SearchQuery) ([]extindex.Found, error)
 	Exact(ctx context.Context, q db.DBTX, in extindex.ExactQuery) ([]extindex.Found, error)
+	Close(ctx context.Context, q db.DBTX, in extindex.CloseQuery) ([]extindex.Found, error)
 	Row(ctx context.Context, q db.DBTX, id int64, f extindex.Filter) (extindex.Found, bool, error)
 }
 

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,7 +12,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/github/issueform"
-	"github.com/hazptr/kei-kun/internal/githubapi/ghhttp"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // offer is a form a member can fill in.
@@ -25,7 +24,7 @@ type offer struct {
 	target target
 	// closedWithin is how far back closed issues count as likely duplicates; 0 none.
 	closedWithin time.Duration
-	// extensionSearch: its extension is searched for before the first page.
+	// extensionSearch: the member is asked which extension they mean when theirs isn't recognized.
 	extensionSearch bool
 }
 
@@ -117,33 +116,44 @@ func layOut(o *offer, body string) *sheet {
 // step is how far a page is.
 type step struct {
 	answered bool
-	missing  int
+	missing  int // the first part whose answer is missing; -1 none
 }
 
-func (st step) done() bool { return st.answered && st.missing == 0 }
+func (st step) done() bool { return st.answered && st.missing < 0 }
+
+func unfinished(steps []step) bool {
+	return slices.ContainsFunc(steps, func(st step) bool { return !st.done() })
+}
 
 // steps are the pages' states for d.
 func (sh *sheet) steps(d *draft) []step {
 	missing := sh.form.Missing(d.title, sh.form.Answers(d.kept))
 	out := make([]step, len(sh.pages))
 	for i, page := range sh.pages {
-		seen := map[int]bool{}
-		for _, part := range page {
-			if part.Kind == issueform.Show || seen[part.Element] {
+		out[i].missing = -1
+		for n, part := range page {
+			if part.Kind == issueform.Show {
 				continue
 			}
-			seen[part.Element] = true
 			if part.Element == issueform.TitleField {
 				out[i].answered = out[i].answered || d.title != ""
 			} else if _, ok := d.kept[sh.keys[part.Element]]; ok {
 				out[i].answered = true
 			}
-			if slices.Contains(missing, part.Element) {
-				out[i].missing++
+			if out[i].missing < 0 && slices.Contains(missing, part.Element) {
+				out[i].missing = n
 			}
 		}
 	}
 	return out
+}
+
+// asked is the question of part p.
+func (sh *sheet) asked(pr *i18n.Printer, p *issueform.Part) string {
+	if p.Element == issueform.TitleField {
+		return pr.Text(msgFieldTitle())
+	}
+	return p.Label
 }
 
 // rendered is an issue as it would be sent, with what the member agrees to by submitting it.
@@ -154,24 +164,26 @@ type rendered struct {
 	login   string
 	member  issueform.Reporter // as shown; empty when they aren't
 	issue   newIssue
-	repeat  [32]byte
-	hash    string // over all of it but form and login
+	// answered is its text as the member is shown it.
+	answered string
+	repeat   [32]byte
+	hash     string // over issue, target, account and member
 }
 
 // entry is what d is filed under. It is worked out once in a step and passed on: what the extensions are
 // called can change at any time.
 type entry struct {
-	title   string          // not neutralised yet
-	written issueform.Issue // without mark, number and reporter; empty when it can't be written
+	title   string            // not neutralised yet
+	written issueform.Written // without mark, number and reporter; empty when it can't be written
 }
 
 // entry puts the name of the extension that d's answers name before its title, unless the title names it,
-// was set in the preview, belongs to a form with one of its own, or gets too long.
+// belongs to a form with one of its own, or gets too long.
 func (s *Service) entry(ctx context.Context, q db.DBTX, sh *sheet, d *draft) (entry, error) {
 	report := issueform.Report{Title: d.title, Answers: sh.form.Answers(d.kept)}
 	written, err := sh.form.Write(report)
 	typed := entry{title: d.title, written: written}
-	if err != nil || d.titleKept || strings.TrimSpace(sh.form.Title) != "" {
+	if err != nil || strings.TrimSpace(sh.form.Title) != "" {
 		return typed, nil //nolint:nilerr // render says what is wrong
 	}
 	name, err := s.Index.Extension(ctx, q, &Look{Repo: sh.target.id, Title: d.title, Body: written.Body})
@@ -197,6 +209,7 @@ func (s *Service) render(sh *sheet, d *draft, title string, a *account, member i
 	if err != nil {
 		return nil, err //nolint:wrapcheck // read by the caller
 	}
+	r.answered = storable(issue.Answered)
 	r.issue = newIssue{
 		Title: storable(issue.Title), Body: storable(issue.Body), Labels: some(sh.form.Labels), Assignees: some(sh.form.Assignees),
 		Type: sh.form.IssueType,
@@ -216,19 +229,3 @@ func some(list []string) []string {
 }
 
 var discordFile = regexp.MustCompile(`(?i)\b(?:cdn|media|images-ext-\d+)\.discordapp\.(?:com|net)/`)
-
-// maxLink bounds a link: a button takes no longer one.
-const maxLink = 512
-
-// searchURL is GitHub's own search of a repository's issues for title, its last words left out where
-// they don't fit.
-func searchURL(repo, title string) string {
-	words := strings.Fields(title)
-	for {
-		u := ghhttp.RepoURL(repo) + "/issues?q=" + url.QueryEscape(strings.TrimSpace("is:issue "+strings.Join(words, " ")))
-		if len(u) <= maxLink || len(words) == 0 {
-			return u
-		}
-		words = words[:len(words)-1]
-	}
-}

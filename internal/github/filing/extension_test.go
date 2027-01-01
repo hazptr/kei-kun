@@ -10,10 +10,9 @@ import (
 	"github.com/disgoorg/disgo/discord"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
-	"github.com/hazptr/kei-kun/internal/github/issueform"
-	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 const (
@@ -41,7 +40,7 @@ func (e *env) readyExt(form string) {
 	e.gh.repos[0].files["report.yml"] = form
 	e.ready("report.yml")
 	e.set.Forms[0].ExtensionSearch = true
-	e.index.extFields, e.index.langFields = []string{"Source", "extension"}, []string{"LANGUAGE"}
+	e.index.extFields = []string{"Source", "extension"}
 	e.lists(extRepo, extOther)
 	e.store(extRepo, extension("org.example.scans", "App: Example Scans", "es-419"), extension("org.example.reader", "Other Reader", "en", "fr"))
 }
@@ -72,10 +71,10 @@ func (e *env) remove(pkg string) {
 	extindextest.Remove(e.t, e.pool, testGuild, extRepo, e.clk.Now(), pkg)
 }
 
-// find starts an issue and searches for typed.
-func (e *env) find(typed string) shown {
+// about writes a report about typed and returns the message before sending.
+func (e *env) about(typed string) shown {
 	e.t.Helper()
-	return e.fill(alice, e.command(alice, "new", "").modal, false, typed)
+	return e.fill(alice, e.start(alice), false, "No pages", typed, "", "x")
 }
 
 // values are what a modal's text inputs start with.
@@ -100,9 +99,6 @@ func wantValues(t *testing.T, what string, got shown, want ...string) {
 	}
 }
 
-// isSearch reports whether m asks for the extension.
-func isSearch(m *discord.ModalCreate) bool { return m != nil && strings.Contains(m.CustomID, pathFind) }
-
 func (e *env) drafts() (n int) {
 	e.t.Helper()
 	if err := e.pool.QueryRow(e.t.Context(), `SELECT count(*) FROM github_drafts`).Scan(&n); err != nil {
@@ -111,48 +107,180 @@ func (e *env) drafts() (n int) {
 	return n
 }
 
-// TestPickExtension walks from the posted button to the issue: the search is answered in a message of the
-// member's own, the one picked fills in page 1, both editable, and nothing is stored before that is submitted.
-func TestPickExtension(t *testing.T) {
+// questionOf is what the message before sending says above its list; "" when it doesn't ask.
+func questionOf(s shown) string {
+	_, rest, _ := strings.Cut(s.text, "**Did you mean one of these extensions?**\n")
+	line, _, _ := strings.Cut(rest, "\n")
+	return line
+}
+
+// wantQuestion checks that s asks about typed and offers the choices want; none without.
+func (e *env) wantQuestion(what string, s shown, typed string, want ...string) {
+	e.t.Helper()
+	line := ""
+	if len(want) > 0 {
+		line = "You wrote: " + typed + ". Pick yours in the list below. Not there? Just go on."
+	}
+	if got := questionOf(s); got != line || !slices.Equal(s.picks, want) || s.buttons["Send"] == "" {
+		e.t.Errorf("%s: asks %q with %q, want %q with %q", what, got, s.picks, line, want)
+	}
+}
+
+// TestTypedExtension walks from the posted button to the issue: a name spelled wrong is asked about in the one
+// message, a pick keeps what was typed, and it is what is sent.
+func TestTypedExtension(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.readyExt(extForm)
+	e.store(extRepo, extension("org.example.soft", "Exemplaria", "id"))
+	soft := e.choice(extRepo, "org.example.soft")
 	e.public = true
 	m := e.press(alice, idPrefix+pathStart).modal
-	if !isSearch(m) || m.Title != "Report" {
-		t.Fatalf("starts with %+v", m)
-	}
-	found := e.fill(alice, m, true, "example")
+	wantValues(t, "the window", shown{modal: m}, "", "", "", "")
+	review := e.fill(alice, m, true, "No pages", "exemplria 1.4.3", "", "x")
 	e.public = false
-	scans := e.choice(extRepo, "org.example.scans")
-	if found.kind != discord.InteractionResponseTypeCreateMessage || !slices.Contains(found.picks, scans) || found.buttons["Search again"] == "" || found.buttons["Not listed"] == "" {
-		t.Fatalf("found %+v", found)
+	if review.kind != discord.InteractionResponseTypeCreateMessage || !slices.Equal(review.rows, []string{"Pick your extension", "Send | Change something"}) {
+		t.Errorf("review %+v", review)
 	}
-	if again := e.press(alice, found.buttons["Search again"]).modal; !isSearch(again) {
-		t.Errorf("searches again with %+v", again)
-	} else if got := e.fill(alice, again, true, "reader"); got.kind != discord.InteractionResponseTypeUpdateMessage || len(got.picks) != 1 {
-		t.Errorf("found again %+v", got)
+	e.wantQuestion("a typo", review, "exemplria 1.4.3", soft)
+
+	picked := e.pick(alice, review.buttons["select"], soft)
+	if !strings.HasPrefix(picked.text, "**Got it: Exemplaria. Your report is NOT sent yet.**\n") ||
+		!strings.Contains(picked.text, "### Extension\n\nExemplaria (exemplria 1.4.3)\n") || !slices.Equal(picked.rows, []string{"Send | Change something"}) {
+		t.Fatalf("picked %+v", picked)
 	}
-	wantValues(t, "not listed", e.press(alice, found.buttons["Not listed"]), "", "", "", "")
-	wantValues(t, "several languages", e.pick(alice, found.buttons["select"], e.choice(extRepo, "org.example.reader")), "", "Other Reader", "", "")
-	page := e.pick(alice, found.buttons["select"], scans)
-	wantValues(t, "picked", page, "", "Example Scans", "Latin American Spanish", "")
-	if l, ok := page.modal.Components[1].(discord.LabelComponent); !ok || l.Description != "Name and version · Newest: 1.6.5" {
-		t.Errorf("the extension's field: %+v", page.modal.Components[1])
+	// Pressed twice, or in a message from before, it doesn't nest.
+	if again := e.pick(alice, review.buttons["select"], soft); !strings.HasPrefix(again.text, textUnsent) || strings.Count(again.text, "Exemplaria (") != 1 {
+		t.Errorf("picked twice: %q", again.text)
 	}
-	if n := e.drafts(); n != 0 {
-		t.Errorf("%d drafts stored before page 1", n)
+	if got := e.press(alice, review.buttons["Send"]); !strings.HasPrefix(got.text, textChanged) {
+		t.Errorf("sent from the message before the pick: %q", got.text)
 	}
-	preview := e.fill(alice, page.modal, true, "No pages", "Example Scans 1.6.4", "Spanish", "x")
-	if !strings.Contains(preview.text, "### Extension\n\nExample Scans 1.6.4\n\n### Language\n\nSpanish") {
-		t.Errorf("preview %q", preview.text)
-	}
-	e.press(alice, preview.buttons["Submit"])
+	page := e.press(alice, picked.buttons["Change something"])
+	wantValues(t, "changed", page, "No pages", "Exemplaria (exemplria 1.4.3)", "", "x")
+	e.press(alice, e.fill(alice, page.modal, true, "No pages", "Exemplaria (exemplria 1.4.3)", "", "more").buttons["Send"])
 	e.work()
 	e.wantMade("No pages")
+	if body := e.gh.made[0].in.Body; !strings.Contains(body, "### Extension\n\nExemplaria (exemplria 1.4.3)\n") || !strings.Contains(body, "more") {
+		t.Errorf("made %q", body)
+	}
 }
 
-// TestWhichForms: the forms an issue starts with the search for, and the fields a pick fills in.
+// TestUnrecognized: what is asked for what is typed.
+func TestUnrecognized(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.readyExt(extForm)
+	for i, url := range []string{extRepo, extRepo, extOther} { // three packages of one name
+		e.store(url, extension(fmt.Sprintf("org.example.hub%d", i), "Hub Site", "en"))
+	}
+	e.store(extRepo, extension("org.example.twin", "Twin Site", "en"), extension("org.example.plain", "Plain (unofficial)", "en"),
+		extension("org.example.gone", "Gone Site", "en"), extension("org.example.soft", "Exemplaria", "id"),
+		extindex.Package{Pkg: "org.example.adult", Name: "Adult Place", Version: "1", Code: 1, Content: extindex.ContentNSFW})
+	e.store(extOther, extension("org.example.twin", "Twin Site", "en")) // one package in two repositories
+	e.remove("org.example.gone")
+	set := e.exts.Current()
+	set.Content = extindex.ContentHideNSFW
+	e.exts.Set(set)
+	scans, soft, twin := e.choice(extRepo, "org.example.scans"), e.choice(extRepo, "org.example.soft"), e.choice(extRepo, "org.example.twin")
+	hub, plain := e.choice(extRepo, "org.example.hub0"), e.choice(extRepo, "org.example.plain")
+	e.index.names = []string{"Reader and Scans"}
+
+	for typed, want := range map[string][]string{
+		"Example Scans":            nil,
+		"example scans 1.4.3":      nil, // the version aside
+		"Example Scans v1.4 (en)":  nil,
+		"[EN] Example Scans":       nil,
+		"Plain (unofficial)":       nil,
+		"Plain (unofficial) 1.2.3": nil,
+		"Twin Site":                nil,
+		"Hub Site":                 nil,
+		"Adult Place":              nil, // hidden, yet listed
+		"Other Reader and Scans":   nil, // both, as the index reads it
+		"org.example.scans":        nil,
+		"":                         nil,
+		"1.6.74":                   nil,
+		"v1.6.74":                  nil,
+		"!!!":                      nil,
+		"😀":                        nil,
+		"n/a":                      nil,
+		"zzz":                      nil,
+		"id:1":                     nil,
+		"adult":                    nil, // never offered
+		"Gone Site":                nil,
+		"scans":                    {scans},
+		"Scans 1.4 (latest)":       {scans},
+		"twin":                     {twin}, // a name once
+		"hub":                      {hub},
+		"exemplria":                {soft},
+		"Exempl ria":               {soft},
+		"plain":                    {plain},
+	} {
+		e.wantQuestion(typed, e.about(typed), discordfmt.Inline(typed), want...)
+	}
+
+	for i := range 30 {
+		e.store(extRepo, extension(fmt.Sprintf("org.example.many%d", i), fmt.Sprintf("Many %d", i), "en"))
+	}
+	if got := e.about("many"); len(got.picks) != maxOffered {
+		t.Errorf("%d to pick from", len(got.picks))
+	}
+}
+
+// TestPicked: what a pick does once the answer, or the extension, is another one than when the list was shown.
+func TestPicked(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.readyExt(extForm)
+	scans, reader := e.choice(extRepo, "org.example.scans"), e.choice(extRepo, "org.example.reader")
+	shows := func(what string, got shown, first, answer string) {
+		t.Helper()
+		if !strings.HasPrefix(got.text, first+"\n") || !strings.Contains(got.text, "### Extension\n\n"+answer+"\n") {
+			t.Errorf("%s: %q, want the answer %q", what, got.text, answer)
+		}
+	}
+	review := e.about("scans")
+	e.fill(alice, e.press(alice, review.buttons["Change something"]).modal, true, "No pages", "Other Reader 1.2", "", "x")
+	shows("named since", e.pick(alice, review.buttons["select"], scans), textUnsent, "Other Reader 1.2")
+	e.fill(alice, e.press(alice, review.buttons["Change something"]).modal, true, "No pages", "read", "", "x")
+	shows("another typo since", e.pick(alice, review.buttons["select"], reader), "**Got it: Other Reader. Your report is NOT sent yet.**", "Other Reader (read)")
+	e.fill(alice, e.press(alice, review.buttons["Change something"]).modal, true, "No pages", "", "", "x")
+	shows("emptied since", e.pick(alice, review.buttons["select"], scans), textUnsent, "_No response_")
+
+	review = e.about("scans")
+	for _, id := range []string{"id:0", "id:x", "id:99999999999999999999", "scans"} {
+		shows(id, e.pick(alice, review.buttons["select"], id), textUnsent, "scans")
+	}
+	e.remove("org.example.scans")
+	got := e.pick(alice, review.buttons["select"], scans)
+	shows("removed since", got, textUnsent, "scans")
+	if len(got.picks) != 0 {
+		t.Errorf("a removed one is offered: %+v", got)
+	}
+	e.set.Forms[0].ExtensionSearch = false
+	shows("switched off since", e.pick(alice, review.buttons["select"], reader), textUnsent, "scans")
+}
+
+// TestLongAnswer: an answer that has no room for the name isn't asked about: it would be too long to change.
+func TestLongAnswer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.readyExt(strings.Replace(extForm, "type: input", "type: textarea", 1))
+	scans := e.choice(extRepo, "org.example.scans")
+	room := maxTextInput - len("Example Scans ()")
+	long := func(n int) string { return "scans (" + strings.Repeat("x", n-len("scans ()")) + ")" }
+	fits := e.about(long(room))
+	if !slices.Equal(fits.picks, []string{scans}) {
+		t.Fatalf("with room: asks %q", questionOf(fits))
+	}
+	picked := e.pick(alice, fits.buttons["select"], scans)
+	if v := values(t, e.press(alice, picked.buttons["Change something"]).modal); len([]rune(v[1])) != maxTextInput || !strings.HasSuffix(v[1], "x))") {
+		t.Errorf("an answer of %d", len([]rune(v[1])))
+	}
+	e.wantQuestion("without", e.about(long(room+1)), "")
+}
+
+// TestWhichForms: the forms whose field is asked about, and filled in from the command's option.
 func TestWhichForms(t *testing.T) {
 	t.Parallel()
 	field := func(typ, label string) string {
@@ -165,25 +293,22 @@ func TestWhichForms(t *testing.T) {
 	for _, tt := range []struct {
 		name, form string
 		with       func(e *env)
-		want       []string // page 1 once picked; nil: no search
+		filled     []string // the window's texts with the command's option
+		asks       bool
 	}{
-		{"switch off", extForm, func(e *env) { e.set.Forms[0].ExtensionSearch = false }, nil},
-		{"field gone", form(field("input", "What")), nil, nil},
-		{"not tied to extensions", extForm, func(e *env) { e.index.extFields = nil }, nil},
-		{"no repositories", extForm, func(e *env) { e.lists() }, nil},
-		{"nothing listed", extForm, func(e *env) { e.remove("org.example.scans"); e.remove("org.example.reader") }, nil},
+		{"a line", extForm, nil, []string{"", "Example Scans", "", ""}, true},
+		{"a text", form(field("textarea", "Extension")), nil, []string{"", "Example Scans"}, true},
+		{"switch off", extForm, func(e *env) { e.set.Forms[0].ExtensionSearch = false }, []string{"", "Example Scans", "", ""}, false},
+		{"field gone", form(field("input", "What")), nil, []string{"", ""}, false},
+		{"not tied to extensions", extForm, func(e *env) { e.index.extFields = nil }, []string{"", "", "", ""}, false},
+		{"no repositories", extForm, func(e *env) { e.lists() }, []string{"", "", "", ""}, false},
 		{"index invalid", extForm, func(e *env) {
 			e.s.Extensions = extindex.New(nil, []core.Problem{core.NoStatus()}, e.pool, testGuild, nil, e.clk.Now, e.s.Log)
-		}, nil},
-		{"a dropdown", form(field("dropdown", "Extension"), field("input", "What")), nil, nil},
-		{"hidden", form(field("input", `"<!-- Extension -->"`), field("input", "What")), func(e *env) { e.index.extFields = []string{"<!-- Extension -->"} }, nil},
-		{"on page 2", form(field("input", "A"), field("input", "B"), field("input", "C"), field("input", "D"), field("input", "Extension")), nil, nil},
-		{"two of one label", form(field("input", "Extension"), field("textarea", "Extension")), nil, []string{"", "Example Scans", ""}},
-		{"the first is a dropdown", form(field("dropdown", "Extension"), field("input", "extension")), nil, nil},
-		{"the first label wins", form(field("input", "EXTENSION"), field("input", "source")), nil, []string{"", "", "Example Scans"}},
-		{"one field for both", extForm, func(e *env) { e.index.langFields = e.index.extFields }, []string{"", "Example Scans", "", ""}},
-		{"language on page 2", form(field("input", "Extension"), field("input", "B"), field("input", "C"), field("input", "D"), field("input", "Language")), nil, []string{"", "Example Scans", "", "", ""}},
-		{"language a dropdown", form(field("input", "Extension"), field("dropdown", "Language")), nil, []string{"", "Example Scans"}},
+		}, []string{"", "Example Scans", "", ""}, true}, // what is stored counts, as for /ext
+		{"a dropdown", form(field("dropdown", "Extension"), field("input", "What")), nil, []string{"", ""}, false},
+		{"hidden", form(field("input", `"<!-- Extension -->"`), field("input", "What")), func(e *env) { e.index.extFields = []string{"<!-- Extension -->"} }, []string{"", ""}, false},
+		{"two of one label", form(field("input", "Extension"), field("textarea", "Extension")), nil, []string{"", "Example Scans", ""}, true},
+		{"the first label wins", form(field("input", "EXTENSION"), field("input", "source")), nil, []string{"", "", "Example Scans"}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -193,17 +318,46 @@ func TestWhichForms(t *testing.T) {
 			if tt.with != nil {
 				tt.with(e)
 			}
-			if m := e.command(alice, "new", "").modal; m == nil || isSearch(m) != (tt.want != nil) {
-				t.Errorf("starts with %+v", m)
-			}
 			got := e.commandWith(alice, "new", map[string]string{"extension": scans})
-			if tt.want != nil {
-				wantValues(t, "named", got, tt.want...)
-			} else if v := strings.Join(values(t, got.modal), ""); v != "" {
-				t.Errorf("filled in %q", v)
+			wantValues(t, "named", got, tt.filled...)
+			answers := make([]any, len(inputs(got.modal)))
+			for i := range answers {
+				answers[i] = "scans"
+			}
+			if c, ok := inputs(got.modal)[1].(discord.StringSelectMenuComponent); ok {
+				answers[1] = []string{c.Options[0].Value}
+			}
+			if review := e.fill(alice, got.modal, false, answers...); (len(review.picks) > 0) != tt.asks || review.buttons["Send"] == "" {
+				t.Errorf("review %+v", review)
 			}
 		})
 	}
+}
+
+// TestExtensionOnPage2: a field on a later page is asked about once it is filled in, and a pick writes there.
+func TestExtensionOnPage2(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	form := "name: Report\nbody:\n"
+	for _, l := range []string{"A", "B", "C", "D", "Extension"} {
+		form += "  - type: input\n    attributes: {label: " + l + "}\n"
+	}
+	e.readyExt(form)
+	scans := e.choice(extRepo, "org.example.scans")
+	start := e.commandWith(alice, "new", map[string]string{"extension": scans})
+	wantValues(t, "page 1", start, "", "", "", "", "")
+	card := e.fill(alice, start.modal, false, "No pages", "", "", "", "")
+	if len(card.picks) != 0 || card.buttons["Next questions"] == "" {
+		t.Fatalf("page 1 of 2: %+v", card)
+	}
+	review := e.fill(alice, e.press(alice, card.buttons["Next questions"]).modal, true, "scans")
+	e.wantQuestion("page 2", review, "scans", scans)
+	picked := e.pick(alice, review.buttons["select"], scans)
+	if !strings.Contains(picked.text, "### Extension\n\nExample Scans (scans)\n") {
+		t.Errorf("picked %q", picked.text)
+	}
+	parts := e.press(alice, picked.buttons["Change something"])
+	wantValues(t, "changed", e.press(alice, parts.buttons["2: Extension"]), "Example Scans (scans)")
 }
 
 // TestFormsExtension: the page offers the switch for a form that is on and has the field.
@@ -246,18 +400,15 @@ func TestNamedExtension(t *testing.T) {
 		t.Helper()
 		return e.commandWith(alice, "new", map[string]string{"extension": v})
 	}
-	wantValues(t, "typed", named("other reader"), "", "Other Reader", "", "")
-	wantValues(t, "its package", named("org.example.reader"), "", "Other Reader", "", "")
-	for v, found := range map[string]int{
-		"Twin Site": 2, "exam": 1, "Gone Site": 0, "Adult Site": 0, "no such": 0, "!!!": 0, gone: 0, adult: 0,
-		"id:0": 0, "id:99999999999999999999": 0, "id:9223372036854775807": 0, "id:x": 0,
+	for v, want := range map[string]string{
+		e.choice(extRepo, "org.example.scans"): "Example Scans", "other reader": "other reader", "!!!": "!!!", "exam": "exam",
+		gone: "", adult: "", "id:9223372036854775807": "",
 	} {
-		got := named(v)
-		if len(got.picks) != found || (got.text == "Not found.") != (found == 0) || got.buttons["Not listed"] == "" {
-			t.Errorf("%q: %+v, want %d to pick from", v, got, found)
-		}
+		wantValues(t, v, named(v), "", want, "", "")
 	}
-
+	if n := e.drafts(); n != 0 {
+		t.Errorf("%d drafts stored before the window was sent", n)
+	}
 	focus := func(form, ext string) shown {
 		t.Helper()
 		return e.interact(4, alice, fmt.Sprintf(`{"type":1,"id":"4","name":"issue","options":[{"type":1,"name":"new","options":[
@@ -275,223 +426,83 @@ func TestNamedExtension(t *testing.T) {
 	}
 }
 
-// TestExtensionThroughPicker: the extension named with the command outlives the choice of the form, and is
-// ignored by one without the search.
+// TestExtensionThroughPicker: the extension named with the command outlives the choice of the form, and the
+// draft in the way.
 func TestExtensionThroughPicker(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.readyExt(extForm)
 	e.set.Forms = append(e.set.Forms, FormRef{Form: "example/app/bug.yml"})
-	for _, typed := range []string{"Example Scans", e.choice(extRepo, "org.example.scans")} {
-		pick := e.commandWith(alice, "new", map[string]string{"extension": typed})
+	for typed, want := range map[string]string{
+		"a/b 100% (é)": "a/b 100% (é)", e.choice(extRepo, "org.example.scans"): "Example Scans",
+		strings.Repeat("é", 30): "", // no room in a custom ID
+	} {
+		options := map[string]string{"extension": typed}
+		pick := e.commandWith(alice, "new", options)
 		if len(pick.picks) != 2 {
 			t.Fatalf("picker %+v", pick)
 		}
-		wantValues(t, "with the search", e.pick(alice, pick.buttons["select"], pick.picks[0]), "", "Example Scans", "Latin American Spanish", "")
-		wantValues(t, "without", e.pick(alice, pick.buttons["select"], pick.picks[1]), "", "")
-	}
-	pick := e.commandWith(alice, "new", map[string]string{"extension": "example"})
-	if m := e.pick(alice, pick.buttons["select"], pick.picks[0]).modal; !isSearch(m) {
-		t.Errorf("none named: %+v", m)
+		wantValues(t, "with the field", e.pick(alice, pick.buttons["select"], pick.picks[0]), "", want, "", "")
+		page := e.pick(alice, pick.buttons["select"], pick.picks[1])
+		wantValues(t, "without", page, "", "")
+
+		e.fill(alice, page.modal, true, "Broken", "x")
+		back := e.commandWith(alice, "new", options)
+		pick = e.press(alice, back.buttons["Delete it and start a new one"])
+		if len(pick.picks) != 2 {
+			t.Fatalf("picker anew %+v", pick)
+		}
+		wantValues(t, "anew", e.pick(alice, pick.buttons["select"], pick.picks[0]), "", want, "", "")
 	}
 }
 
-// TestSearchText: a search without a word finds nothing rather than everything.
-func TestSearchText(t *testing.T) {
+// TestLargestMessage: everything at its longest still fits, and the checkboxes stay whole.
+func TestLargestMessage(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.readyExt(extForm)
-	e.store(extRepo, extension("org.example.twin", "Twin Site", "en"))
-	e.store(extOther, extension("org.example.twin", "Twin Site", "en"))
-	for typed, want := range map[string]int{"!!!": 0, "😀": 0, " ": 0, "id:1": 0, "zzz": 0, "scans": 1, "twin": 2} {
-		if got := e.find(typed); len(got.picks) != want || got.kind != discord.InteractionResponseTypeCreateMessage {
-			t.Errorf("%q found %+v", typed, got)
+	boxes := ""
+	for i := range 5 {
+		boxes += fmt.Sprintf("        - {label: \"%d%s\", required: true}\n", i, strings.Repeat("_w*", 98)) // 297 and a line end each
+	}
+	e.readyExt("name: Report\nbody:\n  - type: textarea\n    attributes: {label: Extension}\n  - type: textarea\n    attributes: {label: What}\n" +
+		"  - type: checkboxes\n    attributes:\n      label: Terms\n      options:\n" + boxes)
+	for i := range 12 {
+		e.store(extRepo, extension(fmt.Sprintf("org.example.long%d", i), fmt.Sprintf("Long %d %s", i, strings.Repeat("*", 90)), "en"))
+	}
+	e.set.ShowReporter, e.set.Forms[0].ClosedWithin, e.nick = true, 30*24*time.Hour, strings.Repeat("*", 32)
+	for i := range 5 {
+		e.index.found = append(e.index.found, Duplicate{Number: 1234567 + i, Title: strings.Repeat("*_`", 85)})
+	}
+	got := e.fill(alice, e.start(alice), false, strings.Repeat("*", 256), "long "+strings.Repeat("*", 300),
+		"https://cdn.discordapp.com/"+strings.Repeat("*", 3900)) // look checks the limits
+	if len(got.rows) != 3 || len(got.picks) != maxOffered || got.files != 1 || got.buttons["Send"] == "" {
+		t.Fatalf("largest %+v", got)
+	}
+	if n := strings.Count(got.text, "_w*"); n != 5*98 {
+		t.Errorf("%d of the checkboxes' words", n)
+	}
+	for _, want := range []string{"Same as #1234567", "Same as #1234571", "Links to files on Discord stop working after a while."} {
+		if !strings.Contains(got.text+fmt.Sprint(got.buttons), want) {
+			t.Errorf("lacks %q", want)
 		}
 	}
-	for i := range 30 {
-		e.store(extRepo, extension(fmt.Sprintf("org.example.many%d", i), fmt.Sprintf("Many %d", i), "en"))
-	}
-	if got := e.find("many"); len(got.picks) != maxMatches {
-		t.Errorf("%d to pick from", len(got.picks))
-	}
 }
 
-// TestStepsBeforePage1: each step, also of an old message, shows the draft there is and leaves it as it is, and
-// is refused to who may not file now.
-func TestStepsBeforePage1(t *testing.T) {
+// TestShownAnswers: what the form hides and the boxes Send confirms are in the issue, not a second time above them.
+func TestShownAnswers(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.readyExt(extForm)
-	e.index.known = []Duplicate{{Number: 7, Title: "Old"}}
-	scans := e.choice(extRepo, "org.example.scans")
-	search := e.command(alice, "new", "").modal
-	found := e.fill(alice, search, false, "example")
-	known := e.pick(alice, found.buttons["select"], scans)
-	page := e.press(alice, known.buttons["Continue"]).modal
-	steps := map[string]func() shown{
-		"search":       func() shown { return e.fill(alice, search, true, "example") },
-		"pick":         func() shown { return e.pick(alice, found.buttons["select"], scans) },
-		"Search again": func() shown { return e.press(alice, found.buttons["Search again"]) },
-		"Not listed":   func() shown { return e.press(alice, found.buttons["Not listed"]) },
-		"Continue":     func() shown { return e.press(alice, known.buttons["Continue"]) },
-		"command":      func() shown { return e.commandWith(alice, "new", map[string]string{"extension": scans}) },
+	e.gh.repos[0].files["bug.yml"] = simpleForm + "  - type: checkboxes\n    attributes: {label: Terms, options: [{label: I searched, required: true}]}\n" +
+		"  - type: input\n    attributes: {label: \"<!-- footer -->\", value: made here}\n"
+	e.ready("bug.yml")
+	got := e.fill(alice, e.command(alice, "new", "").modal, false, "Broken", "x")
+	if strings.Contains(got.text, "footer") || strings.Contains(got.text, "### Terms") || strings.Contains(got.text, "[x]") || got.files != 0 ||
+		strings.Count(got.text, "I searched") != 1 {
+		t.Errorf("shown %q", got.text)
 	}
-	refused := func(what, want string) {
-		t.Helper()
-		for name, step := range steps {
-			if got := step(); got.modal != nil || !strings.Contains(got.text, want) {
-				t.Errorf("%s, %s: %+v, want %q", what, name, got, want)
-			}
-		}
-	}
-	on := e.set
-	e.set.Mode = ModeOff
-	refused("off", "Off.")
-	e.set = on
-	e.set.Mode = ModeTrusted
-	refused("not selected", "Not allowed.")
-	e.set = on
-	e.set.MemberAge = 10 * 365 * 24 * time.Hour
-	refused("over a limit", "<t:")
-	e.set = on
-	e.set.Forms = nil
-	refused("form off", "No forms.")
-	e.set = on
-
-	e.fill(alice, page, false, "", "Mine", "", "")
-	refused("with a draft", "Page 1: 1 missing")
-	if d, err := e.s.draftOf(t.Context(), e.pool, alice); err != nil || d == nil || d.size() != len("Mine") {
-		t.Errorf("draft %+v, %v", d, err)
-	}
-	card := e.command(alice, "new", "")
-	e.press(alice, card.buttons["Discard"])
-
-	// Removed since its message was shown; and with the search switched off the form starts as any.
-	e.remove("org.example.scans")
-	for _, name := range []string{"pick", "Continue"} {
-		if got := steps[name](); got.text != "Not found." || got.buttons["Search again"] == "" {
-			t.Errorf("%s of a removed one: %+v", name, got)
-		}
-	}
-	e.set.Forms = []FormRef{{Form: "example/app/report.yml"}}
-	for _, name := range []string{"pick", "Search again", "Not listed", "Continue"} {
-		wantValues(t, "switched off, "+name, steps[name](), "", "", "", "")
-	}
-}
-
-// TestKnownIssues: the open issues of the extension picked come before page 1, as staff left them.
-func TestKnownIssues(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.readyExt(extForm)
-	scans := e.choice(extRepo, "org.example.scans")
-	start := func() shown {
-		t.Helper()
-		return e.commandWith(alice, "new", map[string]string{"extension": scans})
-	}
-	page := func(title string) *discord.ModalCreate {
-		t.Helper()
-		e.index.known = nil
-		m := start().modal
-		e.press(bob, e.fill(bob, m, false, title, "x", "", title).buttons["Submit"])
-		return m
-	}
-	page("Closed by staff")
-	page("Removed by staff")
-	e.workFor(time.Minute)
-	e.wantMade("Closed by staff", "Removed by staff")
-	e.sql(`UPDATE github_filings SET closed_at = $1 WHERE issue = 100`, e.clk.Now())
-	e.sql(`UPDATE github_filings SET closed_at = $1, removed_at = $1, body = NULL WHERE issue = 101`, e.clk.Now())
-	e.index.known = []Duplicate{{Number: 100, Title: "Closed by staff"}, {Number: 101, Title: "Removed by staff"}}
-	wantValues(t, "none left", start(), "", "Example Scans", "Latin American Spanish", "")
-
-	for i := range 6 {
-		e.index.known = append(e.index.known, Duplicate{Number: i + 1, Title: fmt.Sprintf("Open %d", i+1)})
-	}
-	got := start()
-	if !strings.HasPrefix(got.text, "Known issues: Example Scans\n") || strings.Count(got.text, "/issues/") != 5 ||
-		!strings.Contains(got.text, "Open 5") || strings.Contains(got.text, "staff") || len(got.buttons) != 2 {
-		t.Errorf("known %+v", got)
-	}
-	wantValues(t, "Continue", e.press(alice, got.buttons["Continue"]), "", "Example Scans", "Latin American Spanish", "")
-	if l := e.index.picked; l.Repo != e.index.asked.Repo || l.Repo == 0 || l.Pkg != "org.example.scans" || l.Limit != maxLook {
-		t.Errorf("looked for %+v", l)
-	}
-	again := e.press(alice, got.buttons["Search again"]).modal
-	if !isSearch(again) {
-		t.Fatalf("searches again with %+v", again)
-	}
-	if other := e.fill(alice, again, true, "reader"); other.kind != discord.InteractionResponseTypeUpdateMessage || len(other.picks) != 1 {
-		t.Errorf("another one %+v", other)
-	}
-	e.index.searched = false
-	wantValues(t, "not searched", start(), "", "Example Scans", "Latin American Spanish", "")
-}
-
-// TestKnownIssuesDeletedMember: the issue of a member whose data was deleted has no title left, and isn't known
-// for whatever extension is picked next.
-func TestKnownIssuesDeletedMember(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.readyExt(extForm)
-	page := e.commandWith(bob, "new", map[string]string{"extension": e.choice(extRepo, "org.example.reader")}).modal
-	e.press(bob, e.fill(bob, page, false, "No pages", "Other Reader", "", "x").buttons["Submit"])
+	e.press(alice, got.buttons["Send"])
 	e.work()
-	e.wantMade("No pages")
-	if err := DeleteMember(t.Context(), e.pool, bob, true); err != nil {
-		t.Fatal(err)
-	}
-	e.index.known = []Duplicate{{Number: 7, Title: "Old"}}
-	got := e.commandWith(alice, "new", map[string]string{"extension": e.choice(extRepo, "org.example.scans")})
-	if strings.Count(got.text, "/issues/") != 1 || !strings.Contains(got.text, "/issues/7") {
-		t.Errorf("known %q", got.text)
-	}
-}
-
-func TestLanguageName(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		langs []string
-		want  string
-	}{
-		{[]string{"en"}, "English"},
-		{[]string{"es-419"}, "Latin American Spanish"},
-		{[]string{"pt-BR"}, "Brazilian Portuguese"},
-		{[]string{"pt-br"}, "Brazilian Portuguese"},
-		{[]string{"zh-Hans"}, "Simplified Chinese"},
-		{[]string{"zh-TW"}, "Chinese (Taiwan)"},
-		{[]string{"und"}, ""},
-		{[]string{"all"}, ""},
-		{[]string{"en", "fr"}, ""},
-		{nil, ""},
-		{[]string{"other"}, ""},
-		{[]string{"qaa"}, ""},
-		{[]string{"??"}, ""},
-	} {
-		if got := languageName(&extindex.Package{Langs: tt.langs}); got != tt.want {
-			t.Errorf("%q is %q, want %q", tt.langs, got, tt.want)
-		}
-	}
-}
-
-// TestNewestVersion: the version is added to the field's own description where both fit.
-func TestNewestVersion(t *testing.T) {
-	t.Parallel()
-	pr := i18ntest.Catalog(t).Printer()
-	const added = " · Newest: 1.6.5"
-	fits := strings.Repeat("a", 100-len([]rune(added)))
-	for _, tt := range []struct{ name, description, want string }{
-		{"none", "", "Newest: 1.6.5"},
-		{"both", "Name and version", "Name and version" + added},
-		{"100 characters", fits, fits + added},
-		{"101 characters", fits + "a", fits + "a"},
-		{"shown above the field", strings.Repeat("a", 101), ""},
-	} {
-		sh := layOut(&offer{}, "name: x\nbody:\n  - type: input\n    attributes: {label: Extension, description: \""+tt.description+"\"}\n")
-		n := slices.IndexFunc(sh.pages[0], func(p issueform.Part) bool { return p.Kind == issueform.Line })
-		describe(pr, sh.pages[0], n, "1.6.5")
-		if got := sh.pages[0][n].Description; got != tt.want {
-			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
-		}
+	if body := e.gh.made[0].in.Body; !strings.Contains(body, "### <!-- footer -->") || !strings.Contains(body, "### Terms\n\n- [x] I searched") {
+		t.Errorf("made %q", body)
 	}
 }
